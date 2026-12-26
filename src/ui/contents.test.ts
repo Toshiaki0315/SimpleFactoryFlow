@@ -4,7 +4,7 @@ import { nodeOf, snapshotOf } from "../../tests/snapshot";
 import type { NodeKind } from "../generated/NodeKind";
 import type { Offer } from "../generated/Offer";
 import type { StageSummary } from "../generated/StageSummary";
-import { guidePanel, phasePanel, stagePanel } from "./contents";
+import { guidePanel, openFailedPanel, phasePanel, stagePanel } from "./contents";
 
 const stages: StageSummary[] = [
   { id: "stage-1", name: "町工場", targetShipped: 100 },
@@ -106,6 +106,14 @@ describe("クリア", () => {
       expect(panel(170.5, 170.5)?.[1]).toEqual({ label: "自己ベスト", value: "2分50秒" });
     });
 
+    test("同時に動く別のアプリが縮めた最短は、今回の更新とは言わない", () => {
+      const facts = phasePanel(snapshotOf({ ...cleared, elapsedSeconds: 180 }), stages, {
+        before: { clearCount: 2, bestTimeSeconds: 200 },
+        after: { clearCount: 4, bestTimeSeconds: 150 },
+      })?.facts;
+      expect(facts?.[1]).toEqual({ label: "自己ベスト", value: "2分30秒" });
+    });
+
     test("初めてのクリアは、更新とは言わない", () => {
       expect(panel(170.5)?.[1]).toEqual({ label: "自己ベスト", value: "2分50秒" });
     });
@@ -186,6 +194,13 @@ describe("初回の案内", () => {
     expect(details[2]).toContain("Shift+クリック");
     for (const detail of details) expect(detail.length).toBeLessThanOrEqual(60);
   });
+});
+
+test("ステージを読めなければ、もう一度読むボタンだけを置く", () => {
+  const { title, cards, buttons } = openFailedPanel();
+  expect(title).toBe("ステージを読み込めません");
+  expect(cards).toEqual([]);
+  expect(buttons).toEqual([{ label: "もう一度", action: { type: "open" } }]);
 });
 
 describe("ステージの選択", () => {

@@ -10,6 +10,7 @@ import { Wiring } from "./input/wiring";
 import {
   type Action,
   guidePanel,
+  openFailedPanel,
   type PanelContent,
   phasePanel,
   type RecordChange,
@@ -51,9 +52,16 @@ export class App {
     this.#wiring = new Wiring(game, (message) => {
       this.#notice.show(message);
     });
-    this.#speed = new SpeedControl((speed) => {
-      this.#showSpeed(speed);
-      game.setSpeed(speed).catch(this.#refused);
+    this.#speed = new SpeedControl({
+      send: game.setSpeed,
+      show: (speed) => {
+        this.#showSpeed(speed);
+      },
+      refused: (error) => {
+        this.#refused(error);
+        // 止められなかったら、進んでいるゲームを隠さない
+        if (this.#latest?.phase === "PLAYING" && this.#speed.current !== 0) this.#panel.hide();
+      },
     });
     this.#hud = new Hud(hud, (speed) => {
       this.#speed.set(speed);
@@ -72,9 +80,14 @@ export class App {
     document.addEventListener("visibilitychange", this.#pauseIfHidden);
   }
 
-  /** ステージの一覧と記録を読み、選ぶ画面を開く。 */
+  /** ステージの一覧と記録を読み、選ぶ画面を開く。一覧を読めなければ、読み直す画面を開く。 */
   async open(): Promise<void> {
-    this.#stages = await game.listStages();
+    try {
+      this.#stages = await game.listStages();
+    } catch {
+      this.#panel.show(openFailedPanel());
+      return;
+    }
     await this.#loadRecords();
     this.#panel.show(stagePanel(this.#stages));
   }
@@ -97,6 +110,8 @@ export class App {
         undo();
         this.#showSpeed(this.#speed.current);
       }
+      // 待つ間に前のゲームが終わっていれば、その結果を示す
+      game.catchUp();
       throw error;
     }
   }
@@ -189,6 +204,10 @@ export class App {
         this.#attempt(this.start(action.stageId), () => {
           this.#panel.reopen();
         });
+        break;
+      case "open":
+        this.#panel.hide();
+        void this.open();
         break;
       case "stages":
         this.#panel.show(stagePanel(this.#stages));

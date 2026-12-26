@@ -129,4 +129,37 @@ describe("ゲームの開始", () => {
     expect(previous.mock.calls).toEqual([[snapshotAt(9)]]);
     expect(current).not.toHaveBeenCalled();
   });
+
+  test("始めるのを待つ間に届いた前のゲームの状態は、始められなかったら、最後の1つを伝え直せる", async () => {
+    const responses = [null, Promise.reject(new Error("断る"))];
+    const calls = mockRust(() => responses.shift());
+    const [previous, current] = [vi.fn(), vi.fn()];
+    await game.startGame("stage-1", previous);
+    const starting = game.startGame("stage-9", current);
+    send(calls[0], 0, snapshotAt(8));
+    send(calls[0], 1, snapshotAt(9));
+    expect(previous).not.toHaveBeenCalled();
+    await expect(starting).rejects.toThrow("断る");
+
+    game.catchUp();
+    expect(previous.mock.calls).toEqual([[snapshotAt(9)]]);
+    // 伝え直すのは1回だけ。そのあとに届いた分より、前へ戻さない
+    game.catchUp();
+    send(calls[0], 2, snapshotAt(10));
+    game.catchUp();
+    expect(previous.mock.calls).toEqual([[snapshotAt(9)], [snapshotAt(10)]]);
+    expect(current).not.toHaveBeenCalled();
+  });
+
+  test("始められたら、待つ間に届いた前のゲームの状態は捨てる", async () => {
+    const calls = mockRust();
+    const [previous, current] = [vi.fn(), vi.fn()];
+    await game.startGame("stage-1", previous);
+    const starting = game.startGame("stage-1", current);
+    send(calls[0], 0, snapshotAt(9));
+    await starting;
+    game.catchUp();
+    expect(previous).not.toHaveBeenCalled();
+    expect(current).not.toHaveBeenCalled();
+  });
 });

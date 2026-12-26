@@ -54,11 +54,13 @@ function rustPackages() {
     }));
 }
 
-/** 画面に入る npm の部品。 */
+/** 画面に入る npm の部品。部品が使う部品も含め、開発だけで使うものは除く。 */
 function npmPackages() {
-  return Object.keys(readJson(join(ROOT, "package.json")).dependencies).map((name) => {
-    const folder = join(ROOT, "node_modules", name);
-    const { version, license } = readJson(join(folder, "package.json"));
+  const { packages: installed } = readJson(join(ROOT, "package-lock.json"));
+  const used = Object.keys(installed).filter((path) => path !== "" && !installed[path].dev);
+  return used.map((path) => {
+    const folder = join(ROOT, path);
+    const { name, version, license } = readJson(join(folder, "package.json"));
     const url = `https://www.npmjs.com/package/${name}/v/${version}`;
     return { name, version, license, url, texts: textsIn(folder) };
   });
@@ -74,11 +76,14 @@ function supplement(item, all) {
     (license === "MPL-2.0" ? lenders[0] : undefined);
   if (lender) return lender.texts;
   if (/\bMIT\b/.test(license)) {
-    const holder = authors.length > 0 ? authors.join(", ") : `the ${name} authors`;
     const [, ...body] = readFileSync(join(ROOT, "LICENSE"), "utf8")
       .trim()
       .split(/^Copyright.*$/m);
-    return [`MIT License\n\nCopyright (c) ${holder}${body.join("")}`];
+    // 著作権者は分からないので、作らずに、分かることだけを書く
+    const note =
+      "この部品には、ライセンスの本文と著作権表示が入っていません。MIT License の標準の文面を示します。\n" +
+      `部品の情報にある作者: ${authors.length > 0 ? authors.join(", ") : "記載なし"}`;
+    return [`${note}\n\nMIT License${body.join("")}`];
   }
   throw new Error(`${name} ${version}（${license}）のライセンスの本文が見つかりません`);
 }

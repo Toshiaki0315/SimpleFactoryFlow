@@ -1,7 +1,8 @@
+use crate::config::GameConfig;
 use crate::item::ItemKind;
 use crate::node::NodeKind;
 use crate::state::{Game, Phase};
-use crate::tests::{DISPATCH, SPEED, STOCK, game_with, id, item, node, node_mut, run};
+use crate::tests::{DISPATCH, SPEED, STOCK, game_with, id, item, node, node_mut, run, ticks};
 use crate::upgrade::Upgrade;
 
 /// 1日の長さ（秒）。
@@ -151,5 +152,28 @@ fn 選んだ種類によらず週が変わる() {
         game.offers = vec![upgrade];
         assert_eq!(game.choose_upgrade(upgrade), Ok(()));
         assert_eq!(date(&game), (2, 1), "{upgrade:?}");
+    }
+}
+
+#[test]
+fn 本番の数値で_日付と週末がちょうどの刻みで切り替わる() {
+    let mut config = GameConfig::embedded().unwrap();
+    config.balance.overflow_duration = f64::INFINITY;
+    config.stages[0].target_shipped = u32::MAX;
+    let day = ticks(config.balance.day_seconds);
+    let mut game = Game::new(&config, &config.stages[0].id, 1).unwrap();
+    for week in 0..5 {
+        for passed in 1..=config.balance.days_per_week {
+            let date = game.day();
+            for _ in 1..day {
+                game.step();
+            }
+            assert_eq!((game.day(), game.phase()), (date, Phase::Playing));
+            game.step();
+            let ended = passed == config.balance.days_per_week;
+            assert_eq!(game.phase() == Phase::Upgrade, ended, "{week}週 {passed}日");
+            assert!(ended || game.day() == date + 1, "{week}週 {passed}日");
+        }
+        game.choose_upgrade(Upgrade::ConveyorStock).unwrap();
     }
 }

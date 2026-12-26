@@ -8,6 +8,7 @@ import type { SpeedControl } from "./speed";
 import type { Wiring } from "./wiring";
 
 const wiring = {
+  dragging: false,
   press: vi.fn<Wiring["press"]>(),
   move: vi.fn<Wiring["move"]>(),
   leave: vi.fn<Wiring["leave"]>(),
@@ -25,7 +26,11 @@ const point = { x: 20, y: 40 };
 
 beforeEach(() => {
   vi.resetAllMocks();
-  wiring.press.mockReturnValue(true);
+  wiring.dragging = false;
+  wiring.press.mockImplementation(() => {
+    wiring.dragging = true;
+    return true;
+  });
 });
 
 describe("ポインタの操作", () => {
@@ -48,9 +53,47 @@ describe("ポインタの操作", () => {
   test("ドラッグが始まったら、画面の外で離しても受け取れるように捕捉する", () => {
     fire(canvas, "pointerdown", at);
     expect(canvas.captured).toEqual([5]);
+    wiring.dragging = false;
     wiring.press.mockReturnValue(false);
     fire(canvas, "pointerdown", { ...at, pointerId: 6 });
     expect(canvas.captured).toEqual([5]);
+  });
+
+  test("ドラッグ中は、ほかのポインタの操作を受け取らない", () => {
+    fire(canvas, "pointerdown", at);
+    const other = { ...at, pointerId: 6 };
+    for (const type of [
+      "pointerdown",
+      "pointermove",
+      "pointerup",
+      "pointercancel",
+      "pointerleave",
+    ]) {
+      fire(canvas, type, other);
+    }
+    fire(canvas, "pointerdown", { ...other, shiftKey: true });
+    expect(wiring.press).toHaveBeenCalledTimes(1);
+    for (const call of [wiring.move, wiring.release, wiring.cancel, wiring.leave, wiring.remove]) {
+      expect(call).not.toHaveBeenCalled();
+    }
+    // 始めたポインタは、そのまま続けられる
+    fire(canvas, "pointermove", at);
+    fire(canvas, "pointerup", at);
+    expect(wiring.move).toHaveBeenCalledTimes(1);
+    expect(wiring.release).toHaveBeenCalledTimes(1);
+
+    // Esc などでドラッグが終わっていれば、離すのを待たずに受け取る
+    wiring.dragging = false;
+    fire(canvas, "pointerdown", other);
+    expect(wiring.press).toHaveBeenCalledTimes(2);
+  });
+
+  test("ドラッグ中に別のボタンも押し、そのボタンを最後に離したら、取り消す", () => {
+    fire(canvas, "pointerdown", at);
+    // 途中で押したボタンや先に離したボタンは、pointermove としてだけ届く
+    fire(canvas, "pointerup", { ...at, button: 2 });
+    expect(wiring.release).not.toHaveBeenCalled();
+    expect(wiring.cancel).toHaveBeenCalledTimes(1);
   });
 
   test("Shift を押しながらクリックすると、撤去だけをする", () => {
@@ -110,6 +153,29 @@ describe("キー操作", () => {
     const event = fire(target, "keydown", { code: "Space" });
     expect(speed.toggle).toHaveBeenCalledTimes(1);
     expect(event.defaultPrevented).toBe(true);
+  });
+
+  test("Tab でボタンに焦点を移したら、Space はボタンを押すのに残し、ほかのキーは受け取る", () => {
+    const button = Object.assign(new EventTarget(), {
+      matches: (selector: string) => selector === "button",
+    });
+    listenKeys(button, () => playing, speed as unknown as SpeedControl, asWiring);
+    fire(button, "keydown", { code: "Tab" });
+    expect(fire(button, "keydown", { code: "Space" }).defaultPrevented).toBe(false);
+    expect(speed.toggle).not.toHaveBeenCalled();
+    fire(button, "keydown", { code: "Digit2" });
+    expect(speed.set.mock.calls).toEqual([[2]]);
+
+    // マウスで押したボタンにも焦点は残るが、続けて押す Space は一時停止に使う
+    fire(button, "pointerdown", at);
+    expect(fire(button, "keydown", { code: "Space" }).defaultPrevented).toBe(true);
+    expect(speed.toggle).toHaveBeenCalledTimes(1);
+  });
+
+  test("Tab のあとでも、焦点がボタンになければ、Space で一時停止する", () => {
+    fire(target, "keydown", { code: "Tab" });
+    fire(target, "keydown", { code: "Space" });
+    expect(speed.toggle).toHaveBeenCalledTimes(1);
   });
 
   test.each([

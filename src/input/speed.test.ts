@@ -3,10 +3,28 @@ import { describe, expect, test } from "vitest";
 import type { Speed } from "../generated/Speed";
 import { SpeedControl } from "./speed";
 
-/** 伝えた速度を順に記録する。 */
-function recorded(): { control: SpeedControl; applied: Speed[] } {
-  const applied: Speed[] = [];
-  return { control: new SpeedControl((speed) => applied.push(speed)), applied };
+/** 伝えた速度を順に記録する。`refuse` に入れた速度は、断られたことにする。 */
+function recorded() {
+  const [applied, shown, refused, refuse]: [Speed[], Speed[], unknown[], Set<Speed>] = [
+    [],
+    [],
+    [],
+    new Set(),
+  ];
+  const control = new SpeedControl({
+    send: (speed) => {
+      applied.push(speed);
+      return refuse.has(speed) ? Promise.reject(new Error(speed.toString())) : Promise.resolve();
+    },
+    show: (speed) => shown.push(speed),
+    refused: (error) => refused.push(error),
+  });
+  return { control, applied, shown, refused, refuse };
+}
+
+/** 伝えた結果が届くまで待つ。 */
+async function settled(): Promise<void> {
+  for (let i = 0; i < 5; i += 1) await Promise.resolve();
 }
 
 describe("再生速度", () => {
@@ -120,5 +138,83 @@ describe("画面を開いている間の停止", () => {
     control.reset();
     control.restore();
     expect(applied).toEqual([2, 0]);
+  });
+});
+
+describe("速度の変更を断られたとき", () => {
+  test("実際の速度の表示に戻し、理由を伝える", async () => {
+    const { control, shown, refused, refuse } = recorded();
+    control.set(2);
+    await settled();
+    refuse.add(0);
+    control.toggle();
+    expect(shown).toEqual([2, 0]);
+    await settled();
+    expect(shown).toEqual([2, 0, 2]);
+    expect(control.current).toBe(2);
+    expect(refused).toEqual([new Error("0")]);
+    // 表示と同じく、動いているものとして次の操作を受ける
+    refuse.clear();
+    control.toggle();
+    expect(control.current).toBe(0);
+  });
+
+  test("速くできなければ、一時停止から戻すときも前の速度にする", async () => {
+    const { control, applied, refuse } = recorded();
+    refuse.add(2);
+    control.set(2);
+    await settled();
+    control.toggle();
+    control.toggle();
+    expect(applied).toEqual([2, 0, 1]);
+  });
+
+  test("再開できなければ、止まったままと示し、選んだ速度でやり直せる", async () => {
+    const { control, applied, shown, refuse } = recorded();
+    control.set(2);
+    control.suspend();
+    await settled();
+    refuse.add(2);
+    control.restore();
+    await settled();
+    expect(shown.at(-1)).toBe(0);
+    refuse.clear();
+    control.toggle();
+    expect(applied).toEqual([2, 0, 2, 2]);
+  });
+
+  test("画面を開くために止められなければ、止めていない扱いにする", async () => {
+    const { control, applied, refuse } = recorded();
+    refuse.add(0);
+    control.suspend();
+    await settled();
+    expect(control.current).toBe(1);
+    control.restore();
+    expect(applied).toEqual([0]);
+  });
+
+  test("あとから別の速度を伝えていれば、その結果に任せる", async () => {
+    const { control, shown, refused, refuse } = recorded();
+    refuse.add(2);
+    control.set(2);
+    control.set(0);
+    await settled();
+    expect(shown).toEqual([2, 0]);
+    expect(control.current).toBe(0);
+    expect(refused).toEqual([]);
+  });
+
+  test("やり直したあとに届いた、前のゲームの結果では変えない", async () => {
+    const { control, shown, refused, refuse } = recorded();
+    refuse.add(0);
+    control.toggle();
+    const undo = control.reset();
+    await settled();
+    expect(control.current).toBe(1);
+    expect(shown).toEqual([0]);
+    expect(refused).toEqual([]);
+    // 前のゲームに戻れば、その結果を反映している
+    undo();
+    expect(control.current).toBe(1);
   });
 });

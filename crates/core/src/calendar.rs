@@ -2,7 +2,7 @@
 
 use crate::node::NodeKind;
 use crate::state::{Game, Phase};
-use crate::step::TICK_SECONDS;
+use crate::step::{TICK_SECONDS, has_passed};
 
 impl Game {
     /// 何週目か。1 から始まる。
@@ -18,7 +18,7 @@ impl Game {
     /// 日付を1刻み進め、週が終わったら週末カイゼンに入る。
     pub(crate) fn advance_day(&mut self) {
         self.day_timer += TICK_SECONDS;
-        if self.day_timer < self.balance.day_seconds {
+        if !has_passed(self.day_timer, self.balance.day_seconds) {
             return;
         }
         self.day_timer -= self.balance.day_seconds;

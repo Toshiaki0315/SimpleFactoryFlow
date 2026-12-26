@@ -44,6 +44,11 @@ export class Wiring {
     return this.#latest?.phase === "PLAYING";
   }
 
+  /** ドラッグ中か。 */
+  get dragging(): boolean {
+    return this.#drag !== undefined;
+  }
+
   /** 画面に重ねて見せる、操作の途中の様子。 */
   get overlay(): Overlay {
     const drag = this.#drag;
@@ -113,12 +118,15 @@ export class Wiring {
   #ask(drag: Drag): void {
     drag.requests += 1;
     const request = drag.requests;
-    this.#commands
-      .connectionCandidates(drag.from)
-      .then((candidates) => {
+    this.#commands.connectionCandidates(drag.from).then(
+      (candidates) => {
         if (request === drag.requests) drag.candidates = candidates;
-      })
-      .catch(this.#refused);
+      },
+      (error: unknown) => {
+        // 終わったドラッグの失敗は、もう操作に関わらない
+        if (request === drag.requests && drag === this.#drag) this.#refused(error);
+      },
+    );
   }
 
   readonly #refused = (error: unknown): void => {

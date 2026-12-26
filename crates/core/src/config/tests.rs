@@ -282,6 +282,32 @@ fn 出現範囲の逆転と盤面からのはみ出しを拒否する() {
 }
 
 #[test]
+fn 強化のはずが遅くなる倍率を拒否する() {
+    for field in [
+        "upgradeBeltSpeedMultiplier",
+        "upgradeProcessSpeedMultiplier",
+        "upgradeShippingSpeedMultiplier",
+    ] {
+        let load = |value| load_with_balance(&format!("/{field}"), json!(value));
+        assert_eq!(invalid_field(load(0.99)), field);
+        assert!(load(1.0).is_ok());
+    }
+}
+
+#[test]
+fn 通常より長い_間隔の下限を拒否する() {
+    for (min, normal) in [
+        ("nodeSpawnIntervalMin", "nodeSpawnIntervalSeconds"),
+        ("supplyIntervalMin", "spawnSupplyInterval"),
+    ] {
+        let normal = parsed(BALANCE_JSON)[normal].as_f64().unwrap();
+        let load = |value| load_with_balance(&format!("/{min}"), json!(value));
+        assert_eq!(invalid_field(load(normal + 0.1)), min);
+        assert!(load(normal).is_ok());
+    }
+}
+
+#[test]
 fn 後工程の重みがすべて0なら拒否する() {
     let weights = json!({ "SUPPLY": 45, "PROCESS": 0, "PACKING": 0, "SHIPPING": 0 });
     assert_eq!(

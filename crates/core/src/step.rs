@@ -6,6 +6,13 @@ use crate::state::{Game, Phase};
 
 /// 1刻みの長さ（秒）。再生速度を変えても、この長さは変えない。
 pub const TICK_SECONDS: f64 = 1.0 / 30.0;
+/// 刻みを足し合わせた時間に含まれうる、小数の誤差（秒）。1刻みより十分に短い。
+const TIME_ERROR: f64 = 1e-6;
+
+/// 刻みを足し合わせた時間 `elapsed` が、`duration` に達したか。小数の誤差で1刻み遅れないようにする。
+pub(crate) fn has_passed(elapsed: f64, duration: f64) -> bool {
+    elapsed > duration - TIME_ERROR
+}
 
 impl Game {
     /// ゲームを1刻み進める。
@@ -23,6 +30,10 @@ impl Game {
         self.finish_removals();
         self.work_nodes();
         self.check_clear();
+        // 時間が止まるので、送り出しも過密ゲージも進めない
+        if self.phase != Phase::Playing {
+            return;
+        }
         self.dispatch_items();
         self.update_overflow();
     }
@@ -92,7 +103,7 @@ impl Node {
     fn finish_work(&mut self, speed: f64) -> bool {
         let interval = self.interval / speed;
         self.work_timer += TICK_SECONDS;
-        if self.work_timer < interval {
+        if !has_passed(self.work_timer, interval) {
             return false;
         }
         self.work_timer -= interval;
