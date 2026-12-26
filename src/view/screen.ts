@@ -1,7 +1,7 @@
 import type { Snapshot } from "../generated/Snapshot";
 import type { Speed } from "../generated/Speed";
 import { fitBoard, pixelSize, type Point, toBoard } from "./board";
-import { drawScene } from "./draw";
+import { drawScene, type Motion } from "./draw";
 import { Playback } from "./playback";
 import { type Overlay, sceneOf } from "./scene";
 
@@ -58,8 +58,10 @@ export class BoardScreen {
 
     this.#fitPixels();
     const fit = fitBoard(this.#canvas, frame.board);
-    const blink = this.#reducedMotion.matches ? undefined : now / 1000;
-    drawScene(this.#context, this.#canvas, fit, sceneOf(frame, this.overlay()), blink);
+    const motion: Motion | undefined = this.#reducedMotion.matches
+      ? undefined
+      : { seconds: now / 1000, travel: this.#playback.travel };
+    drawScene(this.#context, this.#canvas, fit, sceneOf(frame, this.overlay()), motion);
   };
 
   /** Canvas の画素を、画面の画素と1対1にする。大きさを変えると絵が消えるため、違うときだけ直す。 */

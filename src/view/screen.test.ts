@@ -167,6 +167,25 @@ describe("描画の繰り返し", () => {
   });
 });
 
+test("ベルトの桟を物資に合わせて流し、「視差効果を減らす」の間は止める", () => {
+  const { element, calls } = fakeCanvas(1200, 772);
+  const screen = new BoardScreen(element);
+  for (const seconds of [0, 0.1]) screen.show(movingAt(seconds, seconds / 10));
+  /** 次に描いたときの、桟のずれ。 */
+  const offset = (now: number) => {
+    calls.length = 0;
+    nextFrame(now);
+    const strokes = calls.filter((call) => call.name === "stroke");
+    return strokes.find((call) => call.style.lineDash.length > 0)?.style.lineDashOffset;
+  };
+  const start = offset(0) ?? NaN;
+  // 毎秒 100px のベルトが、0.05 秒ぶん進む
+  expect(offset(50)).toBeCloseTo(start - 5);
+  motion.matches = true;
+  expect(offset(60)).toBeCloseTo(start);
+  expect(offset(70)).toBeCloseTo(start);
+});
+
 test("「視差効果を減らす」の間は点滅を止め、設定を戻すとまた点滅する", () => {
   const { element, calls } = fakeCanvas(1200, 772);
   const screen = new BoardScreen(element);

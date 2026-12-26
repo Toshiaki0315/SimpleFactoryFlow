@@ -23,14 +23,26 @@ const WHITE = "#ffffff";
 const ALERT = "#c93636";
 const LABEL = "#5f666d";
 const GO = "#1b7a43";
+const BELT = "#3a4046";
+const SLAT = "#626a72";
 
 const FONT = "system-ui, sans-serif";
 
 /** 背景の格子の間隔（盤面の px）。 */
 const GRID_STEP = 60;
 
+/** ベルトの幅。両脇の枠を含む。指しているラインは `BELT_HOVER` だけ太くする。 */
+const BELT_WIDTH = 20;
+const BELT_HOVER = 8;
+/** ベルトの片側の、枠の太さ。 */
+const BELT_FRAME = 3;
+
+/** ベルトを横切る桟の、太さと間。撤去中は、ベルトを `DRAINING_DASH` で途切れさせる。 */
+const SLAT_DASH = [2, 12] as const;
+const DRAINING_DASH = [10, 8] as const;
+
 /** 物資の大きさ。中心から縁までの長さ。 */
-const MOVING_SIZE = 13;
+const MOVING_SIZE = 15;
 const STOCK_SIZE = 6;
 
 /** 過密ゲージの半径。ノードの形の外側に置く。 */
@@ -45,29 +57,37 @@ const CAUSE_RADIUS = NODE_RADIUS + 32;
 /** 強調した矢印が点滅する速さ（ラジアン／秒）。 */
 const BLINK_SPEED = 8;
 
+/** 飾りの動きの進み具合。 */
+export interface Motion {
+  /** 点滅に使う時刻（秒）。 */
+  readonly seconds: number;
+  /** ベルトが進んだ距離（盤面の px）。 */
+  readonly travel: number;
+}
+
 /**
  * 盤面を描く。
  *
- * `pixels` は Canvas の画素数、`fit` は盤面を画素に直す倍率と余白、`seconds` は点滅に使う時刻。
- * 点滅させないときは `undefined` にする。
+ * `pixels` は Canvas の画素数、`fit` は盤面を画素に直す倍率と余白。
+ * 飾りを動かさないときは、`motion` を `undefined` にする。
  */
 export function drawScene(
   context: Context,
   pixels: Size,
   fit: BoardFit,
   scene: Scene,
-  seconds: number | undefined,
+  motion: Motion | undefined,
 ): void {
   drawBackground(context, pixels, fit);
   context.setTransform(fit.scale, 0, 0, fit.scale, fit.offsetX, fit.offsetY);
   const causes = scene.nodes.filter((node) => node.cause);
   for (const target of scene.targets) drawTarget(context, target);
   for (const node of causes) drawCause(context, node);
-  for (const line of scene.lines) drawLine(context, line);
+  for (const line of scene.lines) drawLine(context, line, motion?.travel ?? 0);
   if (scene.preview) drawPreview(context, scene.preview);
   // 強調した矢印が、ほかの矢印に隠れないようにする
   const arrows = [...scene.arrows].sort((a, b) => Number(a.emphasized) - Number(b.emphasized));
-  for (const arrow of arrows) drawArrow(context, arrow, seconds);
+  for (const arrow of arrows) drawArrow(context, arrow, motion?.seconds);
   for (const item of scene.items) drawItem(context, item, MOVING_SIZE);
   for (const node of scene.nodes) drawNode(context, node);
   if (scene.preview?.note !== undefined) {
@@ -95,17 +115,29 @@ function drawBackground(context: Context, pixels: Size, fit: BoardFit): void {
   context.restore();
 }
 
-function drawLine(context: Context, line: LineShape): void {
+/** ラインを、ラインの色の枠が付いたベルトコンベアとして描く。`travel` はベルトが進んだ距離。 */
+function drawLine(context: Context, line: LineShape, travel: number): void {
+  const width = BELT_WIDTH + (line.hovered ? BELT_HOVER : 0);
   context.save();
-  context.strokeStyle = line.color;
-  context.lineWidth = line.hovered ? 13 : 8;
-  context.lineCap = "round";
-  context.globalAlpha = line.draining ? 0.3 : 0.85;
-  if (line.draining) context.setLineDash([4, 14]);
   context.beginPath();
   context.moveTo(line.from.x, line.from.y);
   context.lineTo(line.to.x, line.to.y);
+  if (line.draining) {
+    context.globalAlpha = 0.35;
+    context.setLineDash([...DRAINING_DASH]);
+  }
+  context.strokeStyle = line.color;
+  context.lineWidth = width;
   context.stroke();
+  context.strokeStyle = BELT;
+  context.lineWidth = width - BELT_FRAME * 2;
+  context.stroke();
+  if (!line.draining) {
+    context.setLineDash([...SLAT_DASH]);
+    context.lineDashOffset = -travel % (SLAT_DASH[0] + SLAT_DASH[1]);
+    context.strokeStyle = SLAT;
+    context.stroke();
+  }
   context.restore();
 }
 
@@ -232,6 +264,8 @@ function drawLabel(context: Context, { label, full }: NodeShape): void {
     context.fill();
     context.fillStyle = WHITE;
   } else {
+    // 暗いベルトと重なっても読めるように、文字の間まで埋める
+    context.lineWidth = 7;
     context.strokeText(label, right, baseline);
     context.fillStyle = LABEL;
   }

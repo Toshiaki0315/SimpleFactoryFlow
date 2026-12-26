@@ -14,6 +14,7 @@ export function snapshotOf(changes: Partial<Snapshot> = {}): Snapshot {
     day: 1,
     shippedCount: 0,
     conveyorStock: 65,
+    beltSpeed: 100,
     maxConnections: 12,
     nodes: [],
     lines: [],

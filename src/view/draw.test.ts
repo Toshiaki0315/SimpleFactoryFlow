@@ -4,7 +4,7 @@ import { type Call, fakeContext, tracedPoints } from "../../tests/canvas";
 import { nodeOf, snapshotOf } from "../../tests/snapshot";
 import type { ItemKind } from "../generated/ItemKind";
 import type { NodeKind } from "../generated/NodeKind";
-import { drawScene } from "./draw";
+import { drawScene, type Motion } from "./draw";
 import {
   type ArrowShape,
   type ItemShape,
@@ -26,23 +26,26 @@ const empty: Scene = {
   preview: undefined,
 };
 
+/** 描き始めの時刻の、動きの進み具合。 */
+const still: Motion = { seconds: 0, travel: 0 };
+
 /** 描いた命令のうち、名前が一致するもの。 */
 function named(calls: Call[], ...names: string[]): Call[] {
   return calls.filter((call) => names.includes(call.name));
 }
 
 /** 指定したものだけがある盤面を描き、何もない盤面との差を返す。 */
-function draw(parts: Partial<Scene>, seconds = 0): Call[] {
+function draw(parts: Partial<Scene>, seconds = 0, travel = 0): Call[] {
   const [target, base] = [fakeContext(), fakeContext()];
-  drawScene(target.context, pixels, fit, { ...empty, ...parts }, seconds);
-  drawScene(base.context, pixels, fit, empty, seconds);
+  drawScene(target.context, pixels, fit, { ...empty, ...parts }, { seconds, travel });
+  drawScene(base.context, pixels, fit, empty, { seconds, travel });
   return target.calls.slice(base.calls.length);
 }
 
 /** 背景の色。 */
 function paper(): string | undefined {
   const { context, calls } = fakeContext();
-  drawScene(context, pixels, fit, empty, 0);
+  drawScene(context, pixels, fit, empty, still);
   return named(calls, "fillRect")[0]?.style.fillStyle;
 }
 
@@ -145,7 +148,7 @@ const ITEM_KINDS: ItemKind[] = ["raw", "processed", "packed"];
 describe("背景", () => {
   test("Canvas 全体を塗り直してから、盤面を画素に直す変換をかける", () => {
     const { context, calls } = fakeContext();
-    drawScene(context, pixels, fit, empty, 0);
+    drawScene(context, pixels, fit, empty, still);
     expect(named(calls, "setTransform", "fillRect").slice(0, 2)).toMatchObject([
       { name: "setTransform", args: [1, 0, 0, 1, 0, 0] },
       { name: "fillRect", args: [0, 0, 2400, 1544] },
@@ -156,7 +159,7 @@ describe("背景", () => {
   test("格子線は、半端な倍率でも画素の境目にそろえる", () => {
     const { context, calls } = fakeContext();
     const uneven = { scale: 1.37, offsetX: 10.3, offsetY: 7.7 };
-    drawScene(context, pixels, uneven, empty, 0);
+    drawScene(context, pixels, uneven, empty, still);
     const grid = named(calls, "fillRect").slice(1);
     expect(grid.length).toBeGreaterThan(10);
     for (const line of grid) {
@@ -185,6 +188,49 @@ describe("ライン", () => {
       strokeStyle: "#2f80ed",
       lineDash: [],
     });
+  });
+
+  test("ラインの色の枠の中に、暗いベルトの面と、桟を重ねる", () => {
+    const [frame, surface, slats, ...rest] = named(draw({ lines: [line] }), "stroke").map(
+      (call) => call.style,
+    );
+    expect(rest).toEqual([]);
+    expect(surface?.lineDash).toEqual([]);
+    // 枠は、両脇に 2px 以上見せる
+    expect(surface?.lineWidth).toBeLessThanOrEqual((frame?.lineWidth ?? NaN) - 4);
+    expect(luminance(surface?.strokeStyle)).toBeLessThan(luminance(frame?.strokeStyle));
+    // 桟は、ベルトを横切る短い線。面からはみ出さない
+    const [length = NaN, gap = NaN] = slats?.lineDash ?? [];
+    expect(length).toBeLessThan(gap / 2);
+    expect(slats?.lineWidth).toBe(surface?.lineWidth);
+    // 見えるが、上を流れる物資の白い縁ほどは目立たせない
+    const seen = contrast(slats?.strokeStyle, surface?.strokeStyle);
+    expect(seen).toBeGreaterThan(1.3);
+    expect(seen).toBeLessThan(contrast("#ffffff", surface?.strokeStyle) / 3);
+  });
+
+  test("桟は、ベルトが進んだ分だけ、送り先へ動く", () => {
+    const slats = (travel: number) =>
+      named(draw({ lines: [line] }, 0, travel), "stroke").at(-1)?.style;
+    const [length = NaN, gap = NaN] = slats(0)?.lineDash ?? [];
+    const step = length + gap;
+    for (const travel of [0, 1, 5, step + 1, step * 1000 + 3]) {
+      // 破線の始まりをずらす量は、負なら終点の側へ動く
+      const moved = -(slats(travel)?.lineDashOffset ?? NaN);
+      expect((((moved - travel) % step) + step + 1) % step).toBeCloseTo(1);
+    }
+  });
+
+  test("動きを減らすときは、桟を動かさない", () => {
+    const { context, calls } = fakeContext();
+    drawScene(context, pixels, fit, { ...empty, lines: [line] }, undefined);
+    expect(named(calls, "stroke")).toEqual(named(draw({ lines: [line] }), "stroke"));
+  });
+
+  test("撤去中のラインには、桟を描かず、ベルトの面も途切れさせる", () => {
+    const strokes = named(draw({ lines: [{ ...line, draining: true }] }), "stroke");
+    expect(strokes).toHaveLength(2);
+    expect(strokes[1]?.style.lineDash).toEqual(strokes[0]?.style.lineDash);
   });
 
   test("撤去中のラインは、薄い破線にする", () => {
@@ -223,7 +269,8 @@ describe("矢印", () => {
   test("動きを減らすときは、強調した矢印を点滅させず、一番目立つ姿のまま示す", () => {
     const look = (seconds: number | undefined) => {
       const { context, calls } = fakeContext();
-      drawScene(context, pixels, fit, { ...empty, arrows: [emphasized] }, seconds);
+      const motion = seconds === undefined ? undefined : { seconds, travel: 0 };
+      drawScene(context, pixels, fit, { ...empty, arrows: [emphasized] }, motion);
       return {
         scale: named(calls, "scale")[0]?.args[0] as number,
         alpha: named(calls, "fill").at(-1)?.style.globalAlpha ?? 0,
@@ -283,10 +330,10 @@ describe("ノードと物資", () => {
     expect(new Set(shapes).size).toBe(3);
   });
 
-  test("搬送中の物資は、ラインの太さの 2.5 倍以上の大きさで、中心を位置に合わせる", () => {
+  test("搬送中の物資は、ベルトの幅より大きく、中心を位置に合わせる", () => {
     const line = { from: { x: 0, y: 0 }, to: { x: 9, y: 9 }, color: "#2f80ed" };
     const [belt] = named(draw({ lines: [{ ...line, draining: false, hovered: false }] }), "stroke");
-    const least = (belt?.style.lineWidth ?? Infinity) * 2.5;
+    const least = (belt?.style.lineWidth ?? Infinity) * 1.1;
     for (const kind of ITEM_KINDS) {
       const { left, right, top, bottom } = boxOf(draw({ items: [{ x: 100, y: 200, kind }] }));
       expect(right - left, kind).toBeGreaterThanOrEqual(least);
@@ -329,6 +376,8 @@ describe("ノードと物資", () => {
     const [edge, text] = named(draw({ nodes: [nodeShape()] }), "strokeText", "fillText");
     expect(edge).toMatchObject({ name: "strokeText", style: { strokeStyle: paper() } });
     expect(text).toMatchObject({ name: "fillText", args: edge?.args });
+    // 暗いベルトが文字の間からのぞかないように、太く縁取る
+    expect(edge?.style.lineWidth).toBeGreaterThanOrEqual(7);
   });
 
   test("満杯の名札は、塗った札に文字を抜いて示し、色がなくても見分けられる", () => {
@@ -519,9 +568,9 @@ describe("重ね方", () => {
   test("設定を残さず、続けて描いても同じ結果になる", () => {
     const { context, calls } = fakeContext();
     const dragging: Scene = { ...scene, preview: { ...preview, allowed: true, note: "5" } };
-    drawScene(context, pixels, fit, dragging, 0);
+    drawScene(context, pixels, fit, dragging, still);
     const first = calls.splice(0);
-    drawScene(context, pixels, fit, dragging, 0);
+    drawScene(context, pixels, fit, dragging, still);
     expect(first.length).toBeGreaterThan(0);
     expect(calls).toEqual(first);
   });

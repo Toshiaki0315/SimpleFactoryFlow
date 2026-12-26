@@ -7,6 +7,7 @@ interface Style {
   readonly globalAlpha: number;
   readonly lineWidth: number;
   readonly lineDash: readonly number[];
+  readonly lineDashOffset: number;
 }
 
 export interface Call {
@@ -21,6 +22,7 @@ const INITIAL: Style = {
   globalAlpha: 1,
   lineWidth: 1,
   lineDash: [],
+  lineDashOffset: 0,
 };
 
 /** 描画の命令と、そのときの設定を記録する。 */

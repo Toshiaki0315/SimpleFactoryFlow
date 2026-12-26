@@ -34,7 +34,11 @@ conveyorStock: number,
 /**
  * 接続数の上限。撤去中のラインも接続数に数える。
  */
-maxConnections: number, nodes: Array<NodeView>, 
+maxConnections: number, 
+/**
+ * 搬送の速さ（px／ゲーム内の秒）。どのラインも同じ。
+ */
+beltSpeed: number, nodes: Array<NodeView>, 
 /**
  * 接続した順に並ぶ。
  */
