@@ -57,6 +57,8 @@ function nodeShape(changes: Partial<NodeShape> = {}): NodeShape {
     label: "仕入れ 0/6",
     full: false,
     overflow: 0,
+    warned: false,
+    noExit: undefined,
     stock: [],
     cause: false,
     ...changes,
@@ -70,6 +72,14 @@ function luminance(color = ""): number {
     return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
   });
   return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+/** 赤が、緑と青よりはっきり強い色か。 */
+function isRed(color = ""): boolean {
+  const [red = NaN, green = NaN, blue = NaN] = [1, 3, 5].map((start) =>
+    parseInt(color.slice(start, start + 2), 16),
+  );
+  return red > 1.5 * Math.max(green, blue);
 }
 
 /** 2つの色の明るさの差。1（同じ）から 21（黒と白）まで。 */
@@ -357,7 +367,7 @@ describe("ノードと物資", () => {
     ).nodes;
     const [first, second] = node?.stock ?? [];
     const gap = (second?.x ?? NaN) - (first?.x ?? NaN);
-    const gauge = named(draw({ nodes: [nodeShape({ overflow: 1 })] }), "arc").find(
+    const gauge = named(draw({ nodes: [nodeShape({ overflow: 1, warned: true })] }), "arc").find(
       (call) => call.args[3] === -Math.PI / 2,
     );
     const reach = (gauge?.args[2] as number) + (gauge?.style.lineWidth ?? NaN) / 2;
@@ -401,12 +411,69 @@ describe("ノードと物資", () => {
     expect(luminance(color)).toBeGreaterThan(luminance(under));
   });
 
+  test("満杯の名札は、警告中だけ赤く塗る", () => {
+    const [calm, warned] = [false, true].map(
+      (value) =>
+        textOn(draw({ nodes: [nodeShape({ full: true, warned: value })] }), "仕入れ 0/6").under,
+    );
+    expect(isRed(warned)).toBe(true);
+    expect(isRed(calm)).toBe(false);
+  });
+
+  test("「出口なし」の札は、決めた位置に、ノードともゲージとも物資とも重ねずに描く", () => {
+    const texts = (calls: Call[]) => named(calls, "fillText").map((call) => call.args[0]);
+    expect(texts(draw({ nodes: [nodeShape()] }))).not.toContain("出口なし");
+    const node = nodeOf({ x: 200, y: 300, overflow: 1, warned: true, stranded: true });
+    const crowd = (...others: [number, number][]) => [
+      node,
+      ...others.map(([x, y], i) => nodeOf({ id: `o${i.toString()}`, x, y })),
+    ];
+    for (const nodes of [crowd(), crowd([290, 300]), crowd([290, 300], [200, 390])]) {
+      const [shape] = sceneOf(snapshotOf({ nodes })).nodes;
+      const calls = shape ? draw({ nodes: [shape] }) : [];
+      expect(texts(calls)).toContain("出口なし");
+      const [x = NaN, y = NaN, width = NaN, height = NaN] = named(calls, "roundRect")[0]
+        ?.args as number[];
+      expect({ x: x + width / 2, y: y + height / 2 }).toEqual(shape?.noExit);
+      const gauge = named(calls, "arc").find((call) => call.args[3] === -Math.PI / 2);
+      const reach = (gauge?.args[2] as number) + (gauge?.style.lineWidth ?? NaN) / 2;
+      const away = [x - 200, 300 - (y + height), y - 300];
+      expect(Math.max(...away)).toBeGreaterThan(reach);
+      // 下に置いても、保管中の物資を隠さない
+      const stock = boxOf(stockOf({ x: 200, y: 346, kind: "packed" }));
+      if (y > 300) expect(y).toBeGreaterThan(stock.bottom);
+    }
+  });
+
+  test("「出口なし」の札は、ほかのノードに隠れないように、ノードのあとに描く", () => {
+    const calls = draw({
+      nodes: [nodeShape({ noExit: { x: 280, y: 300 } }), nodeShape({ x: 290, label: "隣" })],
+    });
+    expect(named(calls, "fillText").map((call) => call.args[0])).toEqual([
+      "仕入れ 0/6",
+      "隣",
+      "出口なし",
+    ]);
+  });
+
   test("色を塗った札やアイコンの文字は、背景と 4.5:1 以上の差をつける", () => {
-    const warned = draw({ nodes: [nodeShape({ full: true, overflow: 0.5, cause: true })] });
+    const warned = draw({
+      nodes: [
+        nodeShape({
+          full: true,
+          overflow: 0.5,
+          warned: true,
+          noExit: { x: 280, y: 300 },
+          cause: true,
+        }),
+      ],
+    });
     const note = (allowed: boolean) =>
       textOn(draw({ preview: { ...preview, allowed, note: "札" } }), "札");
     for (const { color, under } of [
       textOn(warned, "仕入れ 0/6"),
+      textOn(draw({ nodes: [nodeShape({ full: true })] }), "仕入れ 0/6"),
+      textOn(warned, "出口なし"),
       textOn(warned, "!"),
       textOn(warned, "パンク"),
       note(true),
@@ -428,17 +495,30 @@ describe("過密ゲージ", () => {
     expect(gaugeEnd(draw({ nodes: [nodeShape({ overflow: 1 })] }))).toBeCloseTo(Math.PI * 1.5);
   });
 
-  test("色だけに頼らず、警告アイコンを添える", () => {
-    const texts = (overflow: number) =>
-      named(draw({ nodes: [nodeShape({ overflow })] }), "fillText").map((call) => call.args[0]);
-    expect(texts(0.01)).toContain("!");
-    expect(texts(0)).not.toContain("!");
+  /** ゲージが進んでいるノードを描く。 */
+  const rising = (warned: boolean) => draw({ nodes: [nodeShape({ overflow: 0.09, warned })] });
+
+  test("警告中は、色だけに頼らず、警告アイコンを添える", () => {
+    const texts = (warned: boolean) =>
+      named(rising(warned), "fillText").map((call) => call.args[0]);
+    expect(texts(true)).toContain("!");
+    expect(texts(false)).not.toContain("!");
+  });
+
+  test("警告の前は、赤を使わず、警告中より細いゲージだけを描く", () => {
+    const colors = (warned: boolean) =>
+      rising(warned).flatMap(({ style }) => [style.strokeStyle, style.fillStyle]);
+    expect(colors(true).some(isRed)).toBe(true);
+    expect(colors(false).some(isRed)).toBe(false);
+    const [calm, warned] = [false, true].map(
+      (value) => named(rising(value), "arc").find((call) => call.args[3] === -Math.PI / 2)?.style,
+    );
+    expect(calm?.lineWidth).toBeLessThan(warned?.lineWidth ?? NaN);
+    expect(contrast(calm?.strokeStyle, paper())).toBeGreaterThan(3);
   });
 
   test("警告中のノードは、色がなくても普段より沈まないように、外形を太くする", () => {
-    const [normal, warned] = [0, 0.01].map(
-      (overflow) => named(draw({ nodes: [nodeShape({ overflow })] }), "stroke")[0]?.style,
-    );
+    const [normal, warned] = [false, true].map((value) => named(rising(value), "stroke")[0]?.style);
     expect(warned?.strokeStyle).not.toBe(normal?.strokeStyle);
     expect(warned?.lineWidth).toBeGreaterThan(normal?.lineWidth ?? Infinity);
   });
@@ -507,7 +587,7 @@ describe("ドラッグ中の表示", () => {
 
 describe("ゲームオーバーの原因", () => {
   test("ノードのまわりを広く塗り、文字でも示す", () => {
-    const node = nodeShape({ overflow: 1 });
+    const node = nodeShape({ overflow: 1, warned: true });
     const [plain, cause] = [false, true].map((value) =>
       draw({ nodes: [{ ...node, cause: value }] }),
     );
@@ -548,7 +628,14 @@ describe("重ね方", () => {
     ],
     arrows: [{ x: 1, y: 1, angle: 0, color: "#2f80ed", emphasized: true }],
     items: [{ x: 5, y: 5, kind: "processed" }],
-    nodes: [nodeShape({ overflow: 0.5, stock: [{ x: 1, y: 2, kind: "packed" }] })],
+    nodes: [
+      nodeShape({
+        overflow: 0.5,
+        warned: true,
+        noExit: { x: 3, y: 4 },
+        stock: [{ x: 1, y: 2, kind: "packed" }],
+      }),
+    ],
     targets: [{ x: 7, y: 7, hovered: true }],
     preview: undefined,
   };

@@ -33,6 +33,8 @@ export function nodeOf(changes: Partial<NodeView> = {}): NodeView {
     items: [],
     maxCap: 6,
     overflow: 0,
+    warned: false,
+    stranded: false,
     ...changes,
   };
 }

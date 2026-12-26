@@ -194,6 +194,19 @@ fn 過密ゲージとゲームオーバーの原因を写す() {
 }
 
 #[test]
+fn 警告中と出口なしを写す() {
+    let mut game = game_with(&[("s1", Supply, 0.0), ("s2", Supply, 100.0)]);
+    let shown = |game: &Game| {
+        let nodes = game.snapshot().nodes.into_iter();
+        nodes.map(|n| (n.warned, n.stranded)).collect::<Vec<_>>()
+    };
+    assert_eq!(shown(&game), [(false, false), (false, false)]);
+    node_mut(&mut game, "s1").warned = true;
+    store(&mut game, "s2", 1);
+    assert_eq!(shown(&game), [(true, false), (false, true)]);
+}
+
+#[test]
 fn 次に流れるラインは_接続した順に交互に移る() {
     let mut game = branching(&[("s1", "p1"), ("s1", "p2"), ("s1", "p3")]);
     let shown: Vec<_> = (0..4)
@@ -257,8 +270,8 @@ fn 画面に渡す名前は仕様書と同じ() {
             "maxConnections": game.max_connections(),
             "beltSpeed": SPEED,
             "nodes": [
-                { "id": "s1", "kind": "SUPPLY", "x": 0.0, "y": 0.0, "items": [], "maxCap": CAP, "overflow": 0.0 },
-                { "id": "p1", "kind": "PROCESS", "x": 200.0, "y": 0.0, "items": ["raw"], "maxCap": CAP, "overflow": 0.0 },
+                { "id": "s1", "kind": "SUPPLY", "x": 0.0, "y": 0.0, "items": [], "maxCap": CAP, "overflow": 0.0, "warned": false, "stranded": false },
+                { "id": "p1", "kind": "PROCESS", "x": 200.0, "y": 0.0, "items": ["raw"], "maxCap": CAP, "overflow": 0.0, "warned": false, "stranded": false },
             ],
             "lines": [{
                 "id": 1, "from": "s1", "to": "p1", "draining": false, "next": true,

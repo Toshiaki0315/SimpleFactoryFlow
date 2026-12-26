@@ -48,6 +48,10 @@ const STOCK_SIZE = 6;
 /** 過密ゲージの半径。ノードの形の外側に置く。 */
 const GAUGE_RADIUS = NODE_RADIUS + 9;
 
+const LABEL_FONT = `700 11px ${FONT}`;
+/** 名札の右端と、文字の下端。真上は警告、右は送り出しの矢印が使うため、左上に置く。 */
+const LABEL_AT: Point = { x: -20, y: -36 };
+
 /** つなげる相手を囲む輪の半径。過密ゲージの外側に置く。 */
 const TARGET_RADIUS = GAUGE_RADIUS + 6;
 
@@ -90,6 +94,8 @@ export function drawScene(
   for (const arrow of arrows) drawArrow(context, arrow, motion?.seconds);
   for (const item of scene.items) drawItem(context, item, MOVING_SIZE);
   for (const node of scene.nodes) drawNode(context, node);
+  // 近くのノードに隠れないようにする
+  for (const { noExit } of scene.nodes) if (noExit) drawNoExit(context, noExit);
   if (scene.preview?.note !== undefined) {
     const { to, note } = scene.preview;
     drawTag(context, { x: to.x, y: to.y - TARGET_RADIUS - 24 }, note, previewColor(scene.preview));
@@ -232,8 +238,8 @@ function drawNode(context: Context, node: NodeShape): void {
   context.save();
   context.translate(node.x, node.y);
   // 赤は黒より明るいため、色が分からないと薄く見える。その分を太さで補う
-  context.strokeStyle = node.overflow > 0 ? ALERT : INK;
-  context.lineWidth = node.overflow > 0 ? 6 : 4;
+  context.strokeStyle = node.warned ? ALERT : INK;
+  context.lineWidth = node.warned ? 6 : 4;
   context.lineJoin = "round";
   context.fillStyle = WHITE;
   outline(context, node.kind);
@@ -242,34 +248,51 @@ function drawNode(context: Context, node: NodeShape): void {
   drawNodeIcon(context, node.kind);
 
   drawLabel(context, node);
-  if (node.overflow > 0) drawGauge(context, node.overflow);
+  if (node.overflow > 0) drawGauge(context, node);
+  if (node.warned) drawWarning(context);
   context.restore();
 
   for (const item of node.stock) drawItem(context, item, STOCK_SIZE);
 }
 
 /** 名札を書く。満杯なら塗った札にして、色が分からなくても見分けられるようにする。 */
-function drawLabel(context: Context, { label, full }: NodeShape): void {
-  // 真上は警告、右は送り出しの矢印が使うため、左上に置く
-  const [right, baseline] = [-20, -36];
-  context.font = `700 11px ${FONT}`;
+function drawLabel(context: Context, { label, full, warned }: NodeShape): void {
+  context.font = LABEL_FONT;
   context.textAlign = "right";
   context.strokeStyle = PAPER;
   if (full) {
-    const width = context.measureText(label).width + 10;
-    context.beginPath();
-    context.roundRect(right + 5 - width, baseline - 12, width, 16, 4);
-    context.fillStyle = ALERT;
-    context.stroke();
-    context.fill();
-    context.fillStyle = WHITE;
-  } else {
-    // 暗いベルトと重なっても読めるように、文字の間まで埋める
-    context.lineWidth = 7;
-    context.strokeText(label, right, baseline);
-    context.fillStyle = LABEL;
+    drawBadge(context, LABEL_AT, label, warned ? ALERT : LABEL);
+    return;
   }
-  context.fillText(label, right, baseline);
+  // 暗いベルトと重なっても読めるように、文字の間まで埋める
+  context.lineWidth = 7;
+  context.strokeText(label, LABEL_AT.x, LABEL_AT.y);
+  context.fillStyle = LABEL;
+  context.fillText(label, LABEL_AT.x, LABEL_AT.y);
+}
+
+/** 出口のラインがないことを知らせる札を、`at` を中心に描く。 */
+function drawNoExit(context: Context, at: Point): void {
+  const text = "出口なし";
+  context.save();
+  context.font = LABEL_FONT;
+  context.textAlign = "right";
+  context.strokeStyle = PAPER;
+  drawBadge(context, { x: at.x + context.measureText(text).width / 2, y: at.y + 4 }, text, INK);
+  context.restore();
+}
+
+/** 塗った札に白い文字を書く。`x` は文字の右端、`y` は下端。文字の設定は、名札のものを使う。 */
+function drawBadge(context: Context, { x, y }: Point, text: string, color: string): void {
+  const width = context.measureText(text).width + 10;
+  context.beginPath();
+  context.roundRect(x + 5 - width, y - 12, width, 16, 4);
+  context.lineWidth = 4;
+  context.stroke();
+  context.fillStyle = color;
+  context.fill();
+  context.fillStyle = WHITE;
+  context.fillText(text, x, y);
 }
 
 /** 工程ごとの、ノードの外形をたどる。 */
@@ -301,21 +324,25 @@ function outline(context: Context, kind: NodeKind): void {
   }
 }
 
-/** 過密ゲージを、真上から右回りの円弧と警告アイコンで描く。 */
-function drawGauge(context: Context, overflow: number): void {
+/** 過密ゲージを、真上から右回りの円弧で描く。警告するまでは、目立たせない。 */
+function drawGauge(context: Context, { overflow, warned }: NodeShape): void {
   const top = -Math.PI / 2;
-  context.strokeStyle = ALERT;
-  context.lineWidth = 5;
+  context.strokeStyle = warned ? ALERT : LABEL;
+  context.lineWidth = warned ? 5 : 3;
   context.beginPath();
   context.arc(0, 0, GAUGE_RADIUS, top, top + Math.PI * 2 * overflow);
   context.stroke();
+}
 
+/** 警告アイコンを、過密ゲージの上に描く。 */
+function drawWarning(context: Context): void {
   context.translate(0, -GAUGE_RADIUS - 5);
   polygon(context, [
     [0, -9],
     [9, 7],
     [-9, 7],
   ]);
+  context.strokeStyle = ALERT;
   context.lineWidth = 3;
   context.fillStyle = ALERT;
   context.fill();

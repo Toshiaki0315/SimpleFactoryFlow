@@ -4,7 +4,7 @@ import { itemOf, lineOf, nodeOf, snapshotOf } from "../../tests/snapshot";
 import type { ItemKind } from "../generated/ItemKind";
 import type { NodeKind } from "../generated/NodeKind";
 import type { Snapshot } from "../generated/Snapshot";
-import { NODE_RADIUS } from "./board";
+import { NODE_RADIUS, type Point } from "./board";
 import { type Overlay, sceneOf } from "./scene";
 
 const from = nodeOf({ id: "n1", x: 100, y: 100 });
@@ -135,6 +135,55 @@ describe("ノード", () => {
   test("過密ゲージの値をそのまま伝える", () => {
     const shown = sceneOf(snapshotOf({ nodes: [nodeOf({ overflow: 0.35 })] })).nodes;
     expect(shown[0]?.overflow).toBe(0.35);
+  });
+
+  test("警告中かを、そのまま伝える", () => {
+    const nodes = [nodeOf({ warned: true }), nodeOf({ warned: false })];
+    const shown = sceneOf(snapshotOf({ nodes })).nodes;
+    expect(shown.map((node) => node.warned)).toEqual([true, false]);
+  });
+});
+
+describe("「出口なし」の札", () => {
+  const stuck = nodeOf({ id: "n1", x: 300, y: 300, stranded: true });
+
+  /** まわりの `places` にもノードがあるときの、札の中心。 */
+  function tagWith(...places: [number, number][]): Point | undefined {
+    const others = places.map(([x, y], i) => nodeOf({ id: `o${i.toString()}`, x, y }));
+    return sceneOf(snapshotOf({ nodes: [stuck, ...others] })).nodes[0]?.noExit;
+  }
+
+  test("出口がないノードにだけ、矢印の出る右側に置く", () => {
+    const { nodes } = sceneOf(snapshotOf({ nodes: [stuck, nodeOf({ id: "n2", x: 700 })] }));
+    expect(nodes[0]?.noExit?.y).toBe(300);
+    expect(nodes[0]?.noExit?.x).toBeGreaterThan(300);
+    expect(nodes[1]?.noExit).toBeUndefined();
+  });
+
+  test("ほかのノードと重なるなら、下、上の順に空いているところへ移す", () => {
+    const toRight: [number, number] = [390, 300];
+    const toBelow: [number, number] = [300, 390];
+    const toAbove: [number, number] = [300, 210];
+    expect(tagWith(toBelow, toAbove)).toEqual(tagWith());
+    const below = tagWith(toRight);
+    expect(below?.x).toBe(300);
+    expect(below?.y).toBeGreaterThan(300);
+    const above = tagWith(toRight, toBelow);
+    expect(above?.x).toBe(300);
+    expect(above?.y).toBeLessThan(300);
+    // どこも空いていなければ、右に重ねる
+    expect(tagWith(toRight, toBelow, toAbove)).toEqual(tagWith());
+  });
+
+  test("右側のノードと少しでも重なる間は、右に置かない", () => {
+    const gaps = Array.from({ length: 12 }, (_, i) => 90 + i * 5);
+    for (const gap of gaps) {
+      const tag = tagWith([300 + gap, 300]);
+      // 札の幅の半分と、ノードの半径を足した距離
+      if (tag?.y === 300) expect(300 + gap - tag.x).toBeGreaterThanOrEqual(28 + 28);
+    }
+    expect(tagWith([300 + 90, 300])?.y).not.toBe(300);
+    expect(tagWith([300 + 145, 300])?.y).toBe(300);
   });
 });
 

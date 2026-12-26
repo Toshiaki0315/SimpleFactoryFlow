@@ -16,6 +16,18 @@ const STOCK_GAP = 13;
 const STOCK_OFFSET = NODE_RADIUS + 18;
 const STOCK_SHOWN = 10;
 
+/** 「出口なし」の札の大きさと、ノードの中心から見た置き場所。自分のノードとは重ならない。 */
+const NO_EXIT_SIZE = { width: 56, height: 16 };
+const NO_EXIT_PLACES = [
+  // 出口がなければ矢印も出ないため、まず矢印の出る右側に置く
+  { x: 74, y: 0 },
+  // 保管中の物資の下と、警告アイコンの上
+  { x: 0, y: 66 },
+  { x: 0, y: -66 },
+] as const;
+/** ほかのノードと重ならないとみなす、中心からの距離。外形の太さを含む。 */
+const NODE_CLEARANCE = NODE_RADIUS + 6;
+
 /** ラインを見分けるための色。工程や物資の意味は持たない。 */
 const LINE_COLORS = ["#2f80ed", "#f2994a", "#27ae60", "#9b51e0", "#eb5757", "#16a085"] as const;
 
@@ -58,6 +70,10 @@ export interface NodeShape extends Point {
   readonly full: boolean;
   /** 過密ゲージ。1 で満了する。 */
   readonly overflow: number;
+  /** 過密を警告しているか。 */
+  readonly warned: boolean;
+  /** 出口のラインがないことを知らせる札の中心。出口があれば `undefined`。 */
+  readonly noExit: Point | undefined;
   /** 保管中の物資。 */
   readonly stock: readonly ItemShape[];
   /** ゲームオーバーの原因になったか。 */
@@ -136,7 +152,7 @@ export function sceneOf(snapshot: Snapshot, overlay: Overlay = {}): Scene {
     lines,
     arrows,
     items,
-    nodes: snapshot.nodes.map((node) => nodeShape(node, node.id === snapshot.overflowedNode)),
+    nodes: snapshot.nodes.map((node) => nodeShape(node, snapshot)),
     ...dragShapes(snapshot, overlay),
   };
 }
@@ -190,8 +206,22 @@ function pointBetween(from: Point, to: Point, ratio: number): Point {
   return { x: from.x + (to.x - from.x) * ratio, y: from.y + (to.y - from.y) * ratio };
 }
 
-function nodeShape(node: NodeView, cause: boolean): NodeShape {
-  const { x, y, kind, items, maxCap, overflow } = node;
+/** 「出口なし」の札の中心を、ほかのノードと重ならないように決める。どこも空いていなければ、右に置く。 */
+function noExitAt(node: Point, nodes: readonly Point[]): Point {
+  const at = ({ x, y }: Point): Point => ({ x: node.x + x, y: node.y + y });
+  const free = NO_EXIT_PLACES.find((place) => !nodes.some((other) => covers(at(place), other)));
+  return at(free ?? NO_EXIT_PLACES[0]);
+}
+
+/** `place` を中心に置いた「出口なし」の札が、ノードと重なるか。 */
+function covers(place: Point, node: Point): boolean {
+  const dx = Math.max(Math.abs(node.x - place.x) - NO_EXIT_SIZE.width / 2, 0);
+  const dy = Math.max(Math.abs(node.y - place.y) - NO_EXIT_SIZE.height / 2, 0);
+  return Math.hypot(dx, dy) < NODE_CLEARANCE;
+}
+
+function nodeShape(node: NodeView, { nodes, overflowedNode }: Snapshot): NodeShape {
+  const { x, y, kind, items, maxCap, overflow, warned, stranded } = node;
   const shown = items.slice(0, STOCK_SHOWN);
   const left = x - ((shown.length - 1) * STOCK_GAP) / 2;
   return {
@@ -201,7 +231,9 @@ function nodeShape(node: NodeView, cause: boolean): NodeShape {
     label: `${NODE_NAMES[kind]} ${items.length.toString()}/${maxCap.toString()}`,
     full: items.length >= maxCap,
     overflow,
+    warned,
+    noExit: stranded ? noExitAt(node, nodes) : undefined,
     stock: shown.map((item, i) => ({ x: left + i * STOCK_GAP, y: y + STOCK_OFFSET, kind: item })),
-    cause,
+    cause: node.id === overflowedNode,
   };
 }
