@@ -180,7 +180,7 @@ describe("「出口なし」の札", () => {
     for (const gap of gaps) {
       const tag = tagWith([300 + gap, 300]);
       // 札の幅の半分と、ノードの半径を足した距離
-      if (tag?.y === 300) expect(300 + gap - tag.x).toBeGreaterThanOrEqual(28 + 28);
+      if (tag?.y === 300) expect(300 + gap - tag.x).toBeGreaterThanOrEqual(28 + NODE_RADIUS);
     }
     expect(tagWith([300 + 90, 300])?.y).not.toBe(300);
     expect(tagWith([300 + 145, 300])?.y).toBe(300);

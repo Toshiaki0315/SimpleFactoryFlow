@@ -6,7 +6,7 @@ import type { EffectShapes } from "./scene";
 const EFFECT_SECONDS = 1;
 
 /** 出荷の「+1」を置く、ノードの中心から右への長さ。出荷からはラインが出ないため、いつも空いている。 */
-const SHIPPED_OFFSET = NODE_RADIUS + 26;
+const SHIPPED_OFFSET = NODE_RADIUS + 24;
 
 interface Shown {
   readonly at: Point;
