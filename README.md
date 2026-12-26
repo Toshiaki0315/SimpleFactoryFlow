@@ -2,7 +2,7 @@
 
 工場の4工程（仕入れ → 生産 → 梱包 → 出荷）を線でつなぐ、ミニマルな物流パズルです。滞留を防ぎながら、目標の出荷数を目指します。
 
-> **状態：開発準備中。** 仕様と、挙動を確かめるための JavaScript 版プロトタイプがあります。macOS アプリ本体（Tauri v2 / Rust / TypeScript）はこれから作ります。
+> **状態：開発中。** macOS アプリ本体（Tauri v2 / Rust / TypeScript）は、空のウィンドウが開く段階です。遊べるのは、挙動を確かめるための JavaScript 版プロトタイプです。
 
 ## プロトタイプで遊ぶ
 `prototype/index.html` をブラウザで開きます。インストールは不要です。
@@ -19,11 +19,17 @@
 ## 開発に必要なもの
 - macOS 13 以降、Xcode Command Line Tools（`xcode-select --install`）
 - Rust stable（rustup）、`llvm-tools-preview`、`cargo-llvm-cov`
-- Node.js 24（Vitest 5 は 22.12 以上が必要）
+- Node.js 24（25 は Vitest 5 の対応範囲外）
 
 ```bash
 rustup component add llvm-tools-preview
 cargo install cargo-llvm-cov
+```
+
+## アプリを起動する
+```bash
+npm install
+npm run tauri dev
 ```
 
 ## 資料

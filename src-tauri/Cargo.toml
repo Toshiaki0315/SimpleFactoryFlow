@@ -1,0 +1,16 @@
+[package]
+name = "simple-factory-flow"
+description = "工場の4工程を線でつなぐ、ミニマルな物流パズル"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+name = "simple_factory_flow_lib"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }

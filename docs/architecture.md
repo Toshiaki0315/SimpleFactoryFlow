@@ -24,7 +24,7 @@ SimpleFactoryFlow/
 │   ├── view/               # 座標変換、当たり判定、補間、描画
 │   ├── ui/                 # HUD、モーダル、案内
 │   └── generated/          # Rust から生成した型（手で編集しない）
-├── crates/core/
+├── crates/core/            # パッケージ名は factory-core（Rust 標準の core と区別する）
 │   └── src/                # state, node, line, dispatch, step, spawn, upgrade, config, rng
 ├── src-tauri/
 │   ├── capabilities/
@@ -64,14 +64,15 @@ SimpleFactoryFlow/
 |---|---|---|
 | `start_game` | `stageId`, `seed?`, `onSnapshot`（Channel） | なし。既存のゲームとループは終了させる |
 | `connect_nodes` | `fromId`, `toId` | 接続結果またはエラー |
-| `check_connection` | `fromId`, `toId` | 接続可否と必要な残量（ドラッグ中の表示用） |
+| `connection_candidates` | `fromId` | 接続できる相手と必要な残量の一覧（ドラッグ中の表示用） |
+| `list_stages` | なし | ステージの一覧（ID、名前、目標出荷数） |
 | `remove_line` | `lineId` | 即完了か撤去中か |
 | `choose_upgrade` | `upgradeId` | なし |
 | `set_speed` | `0` / `1` / `2` | なし |
 | `load_records` | なし | 記録 |
 | `mark_tutorial_seen` | なし | なし |
 
-- `check_connection` は、ドラッグ先のノードが変わったときだけ呼ぶ
+- `connection_candidates` は、ドラッグの開始時と、ドラッグ中にノード数・残量・接続数が変わったときに呼ぶ。最終的な可否は `connect_nodes` が決める
 - 型は `ts-rs` で Rust から生成し、手書きの重複を避ける
 - クリア時の記録保存は Rust 側で行い、画面からは任意の記録を書き込めない
 
