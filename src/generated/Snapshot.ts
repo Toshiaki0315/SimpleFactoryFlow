@@ -36,6 +36,10 @@ conveyorStock: number,
  */
 maxConnections: number, 
 /**
+ * 1倍速のとき、実時間に対してゲーム内の時間が進む倍率。
+ */
+normalSpeed: number, 
+/**
  * 搬送の速さ（px／ゲーム内の秒）。どのラインも同じ。
  */
 beltSpeed: number, nodes: Array<NodeView>, 

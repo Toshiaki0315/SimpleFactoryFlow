@@ -308,6 +308,13 @@ fn 通常より長い_間隔の下限を拒否する() {
 }
 
 #[test]
+fn 時間が進まない1倍速を拒否する() {
+    let load = |value| load_with_balance("/normalSpeed", json!(value));
+    assert_eq!(invalid_field(load(0.0)), "normalSpeed");
+    assert!(load(0.5).is_ok());
+}
+
+#[test]
 fn 警告を出す割合が1以上なら拒否する() {
     let load = |value| load_with_balance("/overflowWarningRatio", json!(value));
     assert_eq!(invalid_field(load(1.0)), "overflowWarningRatio");

@@ -45,6 +45,8 @@
 
   // 数値の正は data/balance.json と data/stages.json。テストで一致を検証している。
   const CONFIG = {
+    // 製品版の時計だけで使う。この版は、1倍なら実時間と同じ速さで進む
+    NORMAL_SPEED: 1.5,
     WORLD_WIDTH: 1200,
     WORLD_HEIGHT: 680,
     DAY_SECONDS: 15,

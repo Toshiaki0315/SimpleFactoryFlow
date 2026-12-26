@@ -57,31 +57,44 @@ describe("物資の位置の補間", () => {
     ]);
   });
 
-  test.each<[Speed]>([[1], [2]])("届く間隔がばらついても、%d倍速で一定の速さで動く", (speed) => {
-    const playback = new Playback();
-    const [tick, frame, perSecond] = [1 / 30, 1 / 60, 0.05];
-    const gaps = [0.034, 0.048, 0.037, 0.045, 0.041];
-    const moved: number[] = [];
-    let [arrival, count, last] = [0, 0, 0];
-    for (let now = 0; now < 8; now += frame) {
-      while (arrival <= now) {
-        // Rust 側は、過ぎた時間を 1/30 秒の刻みに切り捨てて進める
-        const elapsed = Math.floor((arrival * speed) / tick) * tick;
-        playback.push(at(elapsed, itemOf({ progress: elapsed * perSecond })));
-        arrival += gaps[count++ % gaps.length] ?? tick;
+  // 最後の数は、届き方のばらつきに慣れるまで待つ秒数。間隔と刻みの組み合わせが、ひと回りする長さで変わる
+  test.each<[Speed, number, number]>([
+    [1, 1, 2],
+    [2, 1, 2],
+    [1, 1.5, 6],
+    [2, 1.5, 2],
+  ])(
+    "届く間隔がばらついても、%s倍速（1倍は実時間の%s倍）で一定の速さで動く",
+    (speed, normal, settled) => {
+      const playback = new Playback();
+      const [tick, frame, perSecond] = [1 / 30, 1 / 60, 0.05];
+      const gaps = [0.034, 0.048, 0.037, 0.045, 0.041];
+      const moved: number[] = [];
+      let [arrival, count, last] = [0, 0, 0];
+      for (let now = 0; now < 8; now += frame) {
+        while (arrival <= now) {
+          // Rust 側は、過ぎた時間を 1/30 秒の刻みに切り捨てて進める
+          const elapsed = Math.floor((arrival * speed * normal) / tick) * tick;
+          playback.push({
+            ...at(elapsed, itemOf({ progress: elapsed * perSecond })),
+            normalSpeed: normal,
+          });
+          arrival += gaps[count++ % gaps.length] ?? tick;
+        }
+        playback.advance(frame, speed);
+        const progress = shownItems(playback)?.[0]?.progress ?? Number.NaN;
+        if (now > settled) moved.push(progress - last);
+        last = progress;
       }
-      playback.advance(frame, speed);
-      const progress = shownItems(playback)?.[0]?.progress ?? Number.NaN;
-      // 始めの2秒は、届き方のばらつきに慣れるまで待つ
-      if (now > 2) moved.push(progress - last);
-      last = progress;
-    }
-    const expected = frame * speed * perSecond;
-    expect(Math.min(...moved)).toBeCloseTo(expected, 8);
-    expect(Math.max(...moved)).toBeCloseTo(expected, 8);
-    // 滑らかさのために遅れて見せるのは、実時間で 0.15 秒まで
-    expect(8 * speed * perSecond - last).toBeLessThan(0.15 * speed * perSecond + expected * 2);
-  });
+      const expected = frame * speed * normal * perSecond;
+      expect(Math.min(...moved)).toBeCloseTo(expected, 8);
+      expect(Math.max(...moved)).toBeCloseTo(expected, 8);
+      // 滑らかさのために遅れて見せるのは、実時間で 0.15 秒まで
+      expect(8 * speed * normal * perSecond - last).toBeLessThan(
+        0.15 * speed * normal * perSecond + expected * 2,
+      );
+    },
+  );
 });
 
 describe("ベルトの動き", () => {

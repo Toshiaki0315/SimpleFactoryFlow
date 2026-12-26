@@ -1,4 +1,5 @@
 {
+  "normalSpeed": 1.5,
   "worldWidth": 1200,
   "worldHeight": 680,
   "daySeconds": 15,
