@@ -22,6 +22,8 @@ pub struct Line {
     pub length: f64,
     /// 搬送中の物資。先に送り出したものから並ぶ。
     pub items: VecDeque<InTransit>,
+    /// 撤去中か。新しい物資は送らず、流れ切ったら取り除く。
+    pub draining: bool,
 }
 
 impl Line {
@@ -36,7 +38,7 @@ impl Line {
 }
 
 impl Game {
-    /// 接続できるか確かめ、必要な残量を返す。
+    /// 接続できるか確かめ、必要な残量を返す。撤去を取り消す場合は 0。
     pub fn check_connection(&self, from: &NodeId, to: &NodeId) -> Result<u32, GameError> {
         if self.phase != Phase::Playing {
             return Err(GameError::NotPlaying);
@@ -49,12 +51,17 @@ impl Game {
         if from_node.kind.next() != Some(to_node.kind) {
             return Err(GameError::WrongOrder);
         }
-        if self
+        let existing = self
             .lines
             .iter()
-            .any(|line| line.from == *from && line.to == *to)
-        {
-            return Err(GameError::AlreadyConnected);
+            .find(|line| line.from == *from && line.to == *to);
+        if let Some(line) = existing {
+            // 撤去中なら、引き直すと撤去を取り消す。接続数も残量も変わらない
+            return if line.draining {
+                Ok(0)
+            } else {
+                Err(GameError::AlreadyConnected)
+            };
         }
         if self.lines.len() >= self.max_connections as usize {
             return Err(GameError::TooManyLines);
@@ -66,10 +73,19 @@ impl Game {
         Ok(required)
     }
 
-    /// 送り元から送り先へラインを引く。
+    /// 送り元から送り先へラインを引く。撤去中の区間なら、撤去を取り消す。
     pub fn connect(&mut self, from: &NodeId, to: &NodeId) -> Result<LineId, GameError> {
         let cost = self.check_connection(from, to)?;
         let length = self.node(from)?.distance_to(self.node(to)?);
+        self.reset_dispatch_order(from);
+        let removing = self
+            .lines
+            .iter_mut()
+            .find(|line| line.from == *from && line.to == *to);
+        if let Some(line) = removing {
+            line.draining = false;
+            return Ok(line.id);
+        }
         let id = LineId(self.next_line_id);
         self.next_line_id += 1;
         self.conveyor_stock -= cost;
@@ -80,13 +96,13 @@ impl Game {
             cost,
             length,
             items: VecDeque::new(),
+            draining: false,
         });
-        self.reset_dispatch_order(from);
         Ok(id)
     }
 
     /// ラインの構成が変わったら、送り元の順番を先頭に戻す。
-    fn reset_dispatch_order(&mut self, from: &NodeId) {
+    pub(crate) fn reset_dispatch_order(&mut self, from: &NodeId) {
         for node in self.nodes.iter_mut().filter(|node| node.id == *from) {
             node.next_line = 0;
         }

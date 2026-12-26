@@ -21,6 +21,9 @@ pub enum GameError {
     /// プレイ中ではない。
     NotPlaying,
     UnknownNode,
+    UnknownLine,
+    /// すでに撤去中。
+    AlreadyRemoving,
     SameNode,
     /// 次の工程への接続ではない。
     WrongOrder,

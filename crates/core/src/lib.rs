@@ -7,6 +7,7 @@ mod dispatch;
 pub mod item;
 pub mod line;
 pub mod node;
+pub mod removal;
 pub mod state;
 pub mod step;
 

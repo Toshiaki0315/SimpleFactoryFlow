@@ -14,6 +14,7 @@ impl Game {
             return;
         }
         self.move_items();
+        self.finish_removals();
         self.work_nodes();
         self.dispatch_items();
     }

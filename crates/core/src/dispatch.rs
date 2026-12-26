@@ -19,11 +19,11 @@ impl Game {
         }
     }
 
-    /// 順番のラインから1周し、送り先に空きがある最初のラインへ1個送る。
+    /// 撤去中のラインを除き、順番のラインから1周して、送り先に空きがある最初のラインへ1個送る。
     fn dispatch_from(&mut self, index: usize) {
         let node = &self.nodes[index];
         let outgoing: Vec<usize> = (0..self.lines.len())
-            .filter(|&line| self.lines[line].from == node.id)
+            .filter(|&line| self.lines[line].from == node.id && !self.lines[line].draining)
             .collect();
         let turn = (0..outgoing.len())
             .map(|skipped| (node.next_line + skipped) % outgoing.len())
@@ -41,7 +41,7 @@ impl Game {
         }
     }
 
-    /// 送り先の「保管数＋そこへ搬送中の数」が上限未満か。
+    /// 送り先の「保管数＋そこへ搬送中の数」が上限未満か。撤去中のラインで搬送中の物資も数える。
     fn has_room(&self, line: &Line) -> bool {
         let in_transit: usize = self
             .lines

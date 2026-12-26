@@ -25,7 +25,7 @@ SimpleFactoryFlow/
 │   ├── ui/                 # HUD、モーダル、案内
 │   └── generated/          # Rust から生成した型（手で編集しない）
 ├── crates/core/            # パッケージ名は factory-core（Rust 標準の core と区別する）
-│   └── src/                # state, node, item, line, dispatch, step, spawn, upgrade, config, rng
+│   └── src/                # state, node, item, line, removal, dispatch, step, spawn, upgrade, config, rng
 ├── src-tauri/
 │   ├── capabilities/
 │   ├── tauri.conf.json
@@ -38,7 +38,7 @@ SimpleFactoryFlow/
 ## 3. crates/core
 - 設定は `GameConfig::embedded()` で読み込む。負の値、知らない項目、存在しないノード ID などは `ConfigError` で拒否する。初期ラインの工程順と残量は、ラインを引く規則（`connect`）で確かめる
 - 主な入口：`Game::new(config, stage_id, seed)`、`step()`、`connect(from, to)`、`remove(line_id)`、`choose_upgrade(id)`、`snapshot()`
-- 接続の可否は `check_connection(from, to)` だけで判定し、`connect` と初期ラインも同じ判定を通す
+- 接続の可否は `check_connection(from, to)` だけで判定し、`connect` と初期ラインも同じ判定を通す。撤去中の区間は必要な残量を 0 とし、`connect` で撤去を取り消す
 - 操作の失敗は `Result<_, GameError>`。画面の日本語文言は TypeScript 側でエラー種別から決める
 - 乱数はシード付きの自前または `rand_chacha`。プロトタイプと同じ乱数列にする必要はない
 - ID は型で区別する（`NodeId`、`LineId`）
