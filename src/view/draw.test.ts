@@ -1,10 +1,18 @@
 import { describe, expect, test } from "vitest";
 
-import { type Call, fakeContext } from "../../tests/canvas";
+import { type Call, fakeContext, tracedPoints } from "../../tests/canvas";
+import { nodeOf, snapshotOf } from "../../tests/snapshot";
 import type { ItemKind } from "../generated/ItemKind";
 import type { NodeKind } from "../generated/NodeKind";
 import { drawScene } from "./draw";
-import type { ArrowShape, NodeShape, PreviewShape, Scene } from "./scene";
+import {
+  type ArrowShape,
+  type ItemShape,
+  type NodeShape,
+  type PreviewShape,
+  type Scene,
+  sceneOf,
+} from "./scene";
 
 const pixels = { width: 2400, height: 1544 };
 const fit = { scale: 2, offsetX: 0, offsetY: 92 };
@@ -80,6 +88,59 @@ function textOn(calls: Call[], text: string): { color?: string; under?: string }
 function shapeOf(calls: Call[]): string {
   return JSON.stringify(calls.map(({ name, args }) => [name, args]));
 }
+
+interface Box {
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly bottom: number;
+}
+
+/** 描いたものを囲む四角。 */
+function boxOf(calls: Call[]): Box {
+  const points = tracedPoints(calls);
+  const [xs, ys] = [points.map(({ x }) => x), points.map(({ y }) => y)];
+  return {
+    left: Math.min(...xs),
+    right: Math.max(...xs),
+    top: Math.min(...ys),
+    bottom: Math.max(...ys),
+  };
+}
+
+/** 最初に塗るまでの命令。物資とノードでは、輪郭になる。 */
+function silhouette(calls: Call[]): Call[] {
+  return calls.slice(0, calls.findIndex((call) => call.name === "fill") + 1);
+}
+
+/** ノードの中の絵の命令。輪郭と名札のあいだに描く。 */
+function iconOf(kind: NodeKind): Call[] {
+  const calls = draw({ nodes: [nodeShape({ x: 0, y: 0, kind })] });
+  // 輪郭は、塗ってから縁を描く
+  const start = silhouette(calls).length + 1;
+  const end = calls.findIndex((call) => call.name === "strokeText");
+  return calls.slice(start, end);
+}
+
+/** 保管中の物資を描いた命令。 */
+function stockOf(item: ItemShape): Call[] {
+  const plain = draw({ nodes: [nodeShape()] });
+  return draw({ nodes: [nodeShape({ stock: [item] })] }).slice(plain.length);
+}
+
+/** 点から、右回りの凸多角形の一番近い辺までの長さ。外側なら負になる。 */
+function depthIn(outline: { x: number; y: number }[], point: { x: number; y: number }): number {
+  const depths = outline.flatMap((from, i) => {
+    const to = outline[(i + 1) % outline.length] ?? from;
+    const [dx, dy] = [to.x - from.x, to.y - from.y];
+    const length = Math.hypot(dx, dy);
+    return length === 0 ? [] : [(dx * (point.y - from.y) - dy * (point.x - from.x)) / length];
+  });
+  return Math.min(...depths);
+}
+
+const NODE_KINDS: NodeKind[] = ["SUPPLY", "PROCESS", "PACKING", "SHIPPING"];
+const ITEM_KINDS: ItemKind[] = ["raw", "processed", "packed"];
 
 describe("背景", () => {
   test("Canvas 全体を塗り直してから、盤面を画素に直す変換をかける", () => {
@@ -192,29 +253,76 @@ describe("矢印", () => {
 
 describe("ノードと物資", () => {
   test("工程ごとに、違う形にする", () => {
-    const kinds: NodeKind[] = ["SUPPLY", "PROCESS", "PACKING", "SHIPPING"];
-    const shapes = kinds.map((kind) => shapeOf(draw({ nodes: [nodeShape({ kind })] })));
+    const shapes = NODE_KINDS.map((kind) =>
+      shapeOf(silhouette(draw({ nodes: [nodeShape({ kind })] }))),
+    );
     expect(new Set(shapes).size).toBe(4);
   });
 
-  test("物資の種類ごとに、違う形にする", () => {
-    const kinds: ItemKind[] = ["raw", "processed", "packed"];
-    const shapes = kinds.map((kind) => shapeOf(draw({ items: [{ x: 10, y: 20, kind }] })));
+  test("工程の絵は、工程ごとに違い、小さくても見分けられる大きさにする", () => {
+    expect(new Set(NODE_KINDS.map((kind) => shapeOf(iconOf(kind)))).size).toBe(4);
+    for (const kind of NODE_KINDS) {
+      const { left, right, top, bottom } = boxOf(iconOf(kind));
+      expect(right - left, kind).toBeGreaterThanOrEqual(24);
+      expect(bottom - top, kind).toBeGreaterThanOrEqual(20);
+    }
+  });
+
+  test("工程の絵は、外形の線に触れないように、内側に収める", () => {
+    for (const kind of NODE_KINDS) {
+      const outline = tracedPoints(silhouette(draw({ nodes: [nodeShape({ x: 0, y: 0, kind })] })));
+      const depths = tracedPoints(iconOf(kind)).map((point) => depthIn(outline, point));
+      expect(Math.min(...depths), kind).toBeGreaterThanOrEqual(4);
+    }
+  });
+
+  test("物資の種類ごとに、輪郭だけでも見分けられる形にする", () => {
+    const shapes = ITEM_KINDS.map((kind) =>
+      shapeOf(silhouette(draw({ items: [{ x: 10, y: 20, kind }] }))),
+    );
     expect(new Set(shapes).size).toBe(3);
   });
 
-  test("加工品はひし形、箱は正方形にする", () => {
-    const turns = (kind: ItemKind) =>
-      named(draw({ items: [{ x: 10, y: 20, kind }] }), "rotate").map((call) => call.args[0]);
-    expect(turns("processed")).toEqual([Math.PI / 4]);
-    expect(turns("packed")).toEqual([]);
+  test("搬送中の物資は、ラインの太さの 2.5 倍以上の大きさで、中心を位置に合わせる", () => {
+    const line = { from: { x: 0, y: 0 }, to: { x: 9, y: 9 }, color: "#2f80ed" };
+    const [belt] = named(draw({ lines: [{ ...line, draining: false, hovered: false }] }), "stroke");
+    const least = (belt?.style.lineWidth ?? Infinity) * 2.5;
+    for (const kind of ITEM_KINDS) {
+      const { left, right, top, bottom } = boxOf(draw({ items: [{ x: 100, y: 200, kind }] }));
+      expect(right - left, kind).toBeGreaterThanOrEqual(least);
+      expect(bottom - top, kind).toBeGreaterThanOrEqual(least);
+      expect(Math.abs((left + right) / 2 - 100), kind).toBeLessThan(1);
+      expect(Math.abs((top + bottom) / 2 - 200), kind).toBeLessThan(1);
+    }
   });
 
-  test("保管中の物資は、搬送中の物資より小さく描く", () => {
-    const item = { x: 10, y: 20, kind: "raw" as const };
-    const [moving] = named(draw({ items: [item] }), "arc");
-    const stored = named(draw({ nodes: [nodeShape({ stock: [item] })] }), "arc").at(-1);
-    expect(stored?.args[2]).toBeLessThan(moving?.args[2] as number);
+  test("物資は、ラインの色に埋もれないように、白く縁取ってから塗る", () => {
+    for (const kind of ITEM_KINDS) {
+      const [edge, body] = named(draw({ items: [{ x: 10, y: 20, kind }] }), "stroke", "fill");
+      expect(edge, kind).toMatchObject({ name: "stroke", style: { strokeStyle: "#ffffff" } });
+      expect(body?.name, kind).toBe("fill");
+    }
+  });
+
+  test("保管中の物資は、搬送中と同じ絵を小さくし、隣とも過密ゲージとも重ねない", () => {
+    const [node] = sceneOf(
+      snapshotOf({ nodes: [nodeOf({ x: 200, y: 300, items: ["raw", "raw"] })] }),
+    ).nodes;
+    const [first, second] = node?.stock ?? [];
+    const gap = (second?.x ?? NaN) - (first?.x ?? NaN);
+    const gauge = named(draw({ nodes: [nodeShape({ overflow: 1 })] }), "arc").find(
+      (call) => call.args[3] === -Math.PI / 2,
+    );
+    const reach = (gauge?.args[2] as number) + (gauge?.style.lineWidth ?? NaN) / 2;
+    for (const kind of ITEM_KINDS) {
+      const item = { x: 200, y: first?.y ?? NaN, kind };
+      const [moving, stored] = [draw({ items: [item] }), stockOf(item)];
+      expect(named(stored, "fill"), kind).toHaveLength(named(moving, "fill").length);
+      const [large, small] = [boxOf(moving), boxOf(stored)];
+      expect(small.right - small.left, kind).toBeLessThan((large.right - large.left) / 2);
+      expect(small.right - small.left, kind).toBeLessThan(gap);
+      expect(small.top, kind).toBeGreaterThan(300 + reach);
+    }
   });
 
   test("名札は、ラインと重なっても読めるように、背景の色で縁取ってから書く", () => {
@@ -369,7 +477,7 @@ describe("ゲームオーバーの原因", () => {
     ) as [Call[], Call[]];
     expect(named(cause, "stroke")).toHaveLength(named(plain, "stroke").length);
     const top = named(cause, "roundRect")[0]?.args[1] as number;
-    expect(top).toBeGreaterThan(346 + 4);
+    expect(top).toBeGreaterThan(boxOf(stockOf({ x: 200, y: 346, kind: "packed" })).bottom);
   });
 
   test("文字は、ほかのノードに隠れないように、最後に描く", () => {

@@ -16,11 +16,11 @@ function nextFrame(now: number): void {
   for (const frame of frames.splice(0)) frame(now);
 }
 
-/** 搬送中の物資（最初に描く円）を置いた x 座標。 */
+/** 搬送中の物資（最初に描く白い縁取り）を置いた x 座標。 */
 function itemX(calls: Call[]): unknown {
   const beforeItem = calls.slice(
     0,
-    calls.findIndex((call) => call.name === "arc"),
+    calls.findIndex((call) => call.name === "stroke" && call.style.strokeStyle === "#ffffff"),
   );
   return beforeItem.filter((call) => call.name === "translate").at(-1)?.args[0];
 }
