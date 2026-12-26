@@ -8,8 +8,9 @@
   - `npm run check` は 0-2 で用意するため、0-1 ではビルド、型検査、起動の確認で代える
 - [x] **0-2 テスト・静的検査**：`CLAUDE.md` のコマンドをすべて用意する
   - 完了条件：Rust と TypeScript に最小のテストがあり、`npm run check` が通る。カバレッジを 80% 未満にすると失敗することを確認した
-- [ ] **0-3 CI**：GitHub Actions の macOS 環境で `npm run check` と、署名なしのビルドを行う
+- [x] **0-3 CI**：GitHub Actions の macOS 環境で `npm run check` と、署名なしのビルドを行う
   - 完了条件：push と PR で動き、成功する
+  - 両方の成功を確認した後、二重の実行を避けるため、push での実行は `main` だけに絞った
 
 ## Phase 1：ゲームのルール（crates/core）
 - [ ] **1-1 数値の読み込み**：`data/*.json` を読み、不正な値を拒否する
