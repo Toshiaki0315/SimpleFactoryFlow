@@ -37,6 +37,11 @@ jobs:
           tool: cargo-llvm-cov
       - run: npm ci
       - run: npm run check
+      # テストのたびに書き出されるので、Rust の型を変えてコミットし忘れると差が出る
+      - name: 生成した型がコミット済みか確かめる
+        run: |
+          git add --intent-to-add src/generated
+          git diff --exit-code -- src/generated
 
   build:
     name: 署名なしのビルド

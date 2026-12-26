@@ -3,13 +3,14 @@
 use std::collections::VecDeque;
 use std::fmt;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::config::InitialNode;
 use crate::item::{Item, ItemKind};
 
 /// ノードの種類。工程の順に並べる。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum NodeKind {
     Supply,
@@ -44,8 +45,8 @@ impl NodeKind {
 }
 
 /// ノードの ID。
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize)]
-#[serde(transparent)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct NodeId(pub String);
 
 impl fmt::Display for NodeId {

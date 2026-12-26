@@ -31,7 +31,7 @@ Rust の単体テストは `node.rs` に対する `node/tests.rs` のように�
 | 層 | 主なテスト |
 |---|---|
 | `crates/core` | ルールの単体テスト、不変条件、長時間シミュレーション |
-| `src-tauri` | `session` と `storage` を Tauri なしで検証。保存は一時フォルダを使う |
+| `src-tauri` | `clock`、`session`、`storage` を Tauri なしで検証。保存は一時フォルダを使う。`commands` は `tauri::test` の模擬の画面から呼ぶ |
 | `src/view`、`src/input` | 座標変換、当たり判定、補間、操作の変換を純粋関数として検証 |
 | 描画 | 描く内容を決める処理を分けて検証。Canvas は模擬の context で呼び出しを確認 |
 | `src/bridge` | `@tauri-apps/api/mocks` で invoke を模擬 |

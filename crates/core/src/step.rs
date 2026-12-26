@@ -11,6 +11,7 @@ impl Game {
     /// ゲームを1刻み進める。
     pub fn step(&mut self) {
         if self.phase == Phase::Playing {
+            self.ticks += 1;
             self.advance_day();
         }
         // 週末になった刻みでは、日付のほかは何も進めない

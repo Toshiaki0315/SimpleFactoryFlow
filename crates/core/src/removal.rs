@@ -1,10 +1,14 @@
 //! ラインの撤去。
 
+use serde::Serialize;
+
 use crate::line::LineId;
 use crate::state::{Game, GameError, Phase};
 
 /// 撤去を指示した結果。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
 pub enum Removal {
     /// その場で完了した。
     Completed,

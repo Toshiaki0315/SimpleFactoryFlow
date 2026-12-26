@@ -2,12 +2,15 @@
 
 use std::collections::VecDeque;
 
+use serde::{Deserialize, Serialize};
+
 use crate::item::{InTransit, Item};
 use crate::node::{Node, NodeId};
 use crate::state::{Game, GameError, Phase};
 
 /// ラインの ID。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct LineId(pub u32);
 
 /// ノードどうしをつなぐライン。
@@ -37,7 +40,30 @@ impl Line {
     }
 }
 
+/// 接続できる相手。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct Candidate {
+    pub to: NodeId,
+    /// 必要な残量。撤去を取り消す場合は 0。
+    pub cost: u32,
+}
+
 impl Game {
+    /// 接続できる相手と、必要な残量の一覧。
+    pub fn connection_candidates(&self, from: &NodeId) -> Vec<Candidate> {
+        self.nodes
+            .iter()
+            .filter_map(|node| {
+                let cost = self.check_connection(from, &node.id).ok()?;
+                Some(Candidate {
+                    to: node.id.clone(),
+                    cost,
+                })
+            })
+            .collect()
+    }
+
     /// 接続できるか確かめ、必要な残量を返す。撤去を取り消す場合は 0。
     pub fn check_connection(&self, from: &NodeId, to: &NodeId) -> Result<u32, GameError> {
         if self.phase != Phase::Playing {

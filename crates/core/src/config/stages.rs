@@ -1,14 +1,14 @@
 use std::collections::HashSet;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::Balance;
 use super::error::{ConfigError, require, require_positive};
 use crate::node::{NodeId, NodeKind};
 
 /// ステージの ID。
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize)]
-#[serde(transparent)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct StageId(pub String);
 
 /// ステージごとの目標と難しさ。

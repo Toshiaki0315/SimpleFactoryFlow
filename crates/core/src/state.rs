@@ -1,5 +1,7 @@
 //! ゲームの状態。
 
+use serde::Serialize;
+
 use crate::config::{Balance, GameConfig, Stage, StageId};
 use crate::line::Line;
 use crate::node::{Node, NodeId, PerKind};
@@ -7,17 +9,22 @@ use crate::rng::Rng;
 use crate::upgrade::Upgrade;
 
 /// ゲームの進行状態。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Phase {
     Playing,
     /// 週末カイゼンの選択中。
     Upgrade,
     Clear,
+    #[serde(rename = "GAMEOVER")]
     GameOver,
 }
 
 /// 操作を受け付けない理由。画面の文言は TypeScript 側で決める。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum GameError {
     UnknownStage,
     /// プレイ中ではない。
@@ -48,6 +55,8 @@ pub struct Game {
     pub(crate) balance: Balance,
     pub(crate) stage: Stage,
     pub(crate) phase: Phase,
+    /// 開始してから進めた刻みの数。
+    pub(crate) ticks: u64,
     pub(crate) nodes: Vec<Node>,
     pub(crate) lines: Vec<Line>,
     pub(crate) conveyor_stock: u32,
@@ -84,6 +93,7 @@ impl Game {
             balance: config.balance.clone(),
             stage: stage.clone(),
             phase: Phase::Playing,
+            ticks: 0,
             nodes: config.initial_nodes.iter().map(Node::from).collect(),
             lines: Vec::new(),
             conveyor_stock: config.balance.initial_conveyor_stock,

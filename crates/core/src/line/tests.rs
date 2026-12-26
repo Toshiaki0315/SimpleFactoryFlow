@@ -1,7 +1,9 @@
-use super::LineId;
+use super::{Candidate, LineId};
+use crate::item::{InTransit, ItemKind};
 use crate::node::NodeKind;
+use crate::removal::Removal;
 use crate::state::{Game, GameError, Phase};
-use crate::tests::{STOCK, UNIT, game_with, id};
+use crate::tests::{STOCK, UNIT, game_with, id, item};
 
 /// 各工程のノードを2つずつ置く。
 fn two_of_each() -> Game {
@@ -169,5 +171,66 @@ fn プレイ中以外は接続を拒否する() {
         let mut game = two_of_each();
         game.phase = phase;
         assert_rejected(&mut game, "s1", "p1", GameError::NotPlaying);
+    }
+}
+
+/// 候補の送り先と、必要な残量。
+fn candidates(game: &Game, from: &str) -> Vec<(String, u32)> {
+    let candidates = game.connection_candidates(&id(from)).into_iter();
+    candidates
+        .map(|Candidate { to, cost }| (to.0, cost))
+        .collect()
+}
+
+fn pairs(expected: &[(&str, u32)]) -> Vec<(String, u32)> {
+    expected
+        .iter()
+        .map(|&(to, cost)| (to.to_owned(), cost))
+        .collect()
+}
+
+#[test]
+fn 接続の候補は_次の工程でまだつないでいない相手と必要な残量になる() {
+    let mut game = two_of_each();
+    assert_eq!(candidates(&game, "s1"), pairs(&[("p1", 3), ("p2", 4)]));
+    assert_eq!(candidates(&game, "k2"), pairs(&[("t1", 3), ("t2", 3)]));
+    assert_eq!(candidates(&game, "t1"), []);
+    assert_eq!(candidates(&game, "unknown"), []);
+
+    game.connect(&id("s1"), &id("p1")).unwrap();
+    assert_eq!(candidates(&game, "s1"), pairs(&[("p2", 4)]));
+}
+
+#[test]
+fn 接続の候補は_残量や接続数が足りなければ減る() {
+    let mut game = two_of_each();
+    game.conveyor_stock = 3;
+    assert_eq!(candidates(&game, "s1"), pairs(&[("p1", 3)]));
+
+    game.connect(&id("s2"), &id("p1")).unwrap();
+    game.conveyor_stock = STOCK;
+    game.max_connections = 1;
+    assert_eq!(candidates(&game, "s1"), []);
+}
+
+#[test]
+fn 撤去中の区間は_残量0の候補になる() {
+    let mut game = two_of_each();
+    let line = game.connect(&id("s1"), &id("p1")).unwrap();
+    game.lines[0].items.push_back(InTransit {
+        item: item(1, ItemKind::Raw),
+        progress: 0.0,
+    });
+    assert_eq!(game.remove(line), Ok(Removal::Draining));
+    game.conveyor_stock = 0;
+    assert_eq!(candidates(&game, "s1"), pairs(&[("p1", 0)]));
+}
+
+#[test]
+fn プレイ中以外は_接続の候補がない() {
+    let mut game = two_of_each();
+    for phase in [Phase::Upgrade, Phase::Clear, Phase::GameOver] {
+        game.phase = phase;
+        assert_eq!(candidates(&game, "s1"), []);
     }
 }

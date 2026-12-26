@@ -11,6 +11,7 @@ pub mod line;
 pub mod node;
 pub mod removal;
 mod rng;
+pub mod snapshot;
 mod spawn;
 pub mod state;
 pub mod step;

@@ -25,11 +25,11 @@ SimpleFactoryFlow/
 │   ├── ui/                 # HUD、モーダル、案内
 │   └── generated/          # Rust から生成した型（手で編集しない）
 ├── crates/core/            # パッケージ名は factory-core（Rust 標準の core と区別する）
-│   └── src/                # state, node, item, line, removal, dispatch, ending, calendar, step, spawn, upgrade, config, rng
+│   └── src/                # state, node, item, line, removal, dispatch, ending, calendar, step, spawn, upgrade, snapshot, config, rng
 ├── src-tauri/
 │   ├── capabilities/
 │   ├── tauri.conf.json
-│   └── src/                # main, lib, commands, session, storage
+│   └── src/                # main, lib, commands, session, clock, storage
 ├── data/                   # balance.json, stages.json（include_str! で埋め込む）
 ├── docs/
 └── prototype/              # JavaScript 版の参考実装
@@ -57,25 +57,30 @@ SimpleFactoryFlow/
 ## 4. ゲームループ
 - 固定刻み 1/30 秒。2倍速は1回あたりの刻みを増やす（刻み幅は変えない）
 - Rust のループが実時間をためて必要回数だけ `step()` を呼ぶ。遅れが 0.25 秒を超えた分は捨てる
-- 各回の終わりにスナップショットを Tauri v2 の `Channel` で送る
+- 各回の終わりに、前回から変化があればスナップショットを Tauri v2 の `Channel` で送る。停止中も、配線を変えれば届く
+- スナップショットが届く間隔は一定ではない（実測で毎秒25回ほど）。補間は届いた回数ではなく `elapsedSeconds` を基準にする
 - TypeScript は `requestAnimationFrame` で、直近2つのスナップショットの間を補間して描く
+- やり直すときは、前のループが終わるのを待ってから次を始める。始めた直後は1倍速にする
+- 前のゲームの送信済みの分があとから届くことがあるため、`src/bridge` で捨てる
 - 状態は `Mutex` で守り、ロックしたまま送信やファイル操作をしない
 
 ## 5. コマンド
 | コマンド | 引数 | 戻り値 |
 |---|---|---|
 | `start_game` | `stageId`, `seed?`, `onSnapshot`（Channel） | なし。既存のゲームとループは終了させる |
-| `connect_nodes` | `fromId`, `toId` | 接続結果またはエラー |
+| `connect_nodes` | `fromId`, `toId` | ラインの ID |
 | `connection_candidates` | `fromId` | 接続できる相手と必要な残量の一覧（ドラッグ中の表示用） |
 | `list_stages` | なし | ステージの一覧（ID、名前、目標出荷数） |
 | `remove_line` | `lineId` | 即完了か撤去中か |
 | `choose_upgrade` | `upgradeId` | なし |
-| `set_speed` | `0` / `1` / `2` | なし |
+| `set_speed` | `speed`（`0` / `1` / `2`） | なし |
 | `load_records` | なし | 記録 |
 | `mark_tutorial_seen` | なし | なし |
 
 - `connection_candidates` は、ドラッグの開始時と、ドラッグ中にノード数・残量・接続数が変わったときに呼ぶ。最終的な可否は `connect_nodes` が決める
-- 型は `ts-rs` で Rust から生成し、手書きの重複を避ける
+- 操作を断ったときは、`{ "kind": "wrong_order" }` の形のエラー（`GameError`）で失敗する。残量不足だけは必要な量 `required` も付く
+- 型は `ts-rs` で Rust から生成し、手書きの重複を避ける。`ts-rs` はテストのときだけ使い、アプリには含めない
+- 生成した型は `cargo test` のたびに `src/generated/` へ書き出す（置き場所は `.cargo/config.toml`）。Rust の型を変えたら一緒にコミットする。忘れると CI が失敗する
 - クリア時の記録保存は Rust 側で行い、画面からは任意の記録を書き込めない
 
 ## 6. 保存

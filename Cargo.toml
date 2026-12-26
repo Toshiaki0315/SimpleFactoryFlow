@@ -8,6 +8,10 @@ edition = "2024"
 rust-version = "1.92"
 publish = false
 
+[workspace.dependencies]
+# テストのときだけ使い、アプリには含めない
+ts-rs = "12"
+
 [workspace.lints.clippy]
 unwrap_used = "deny"
 expect_used = "deny"

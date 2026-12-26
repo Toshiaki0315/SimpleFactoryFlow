@@ -2,6 +2,7 @@
 
 use crate::item::InTransit;
 use crate::line::Line;
+use crate::node::Node;
 use crate::state::Game;
 use crate::step::TICK_SECONDS;
 
@@ -19,17 +20,13 @@ impl Game {
         }
     }
 
-    /// 撤去中のラインを除き、順番のラインから1周して、送り先に空きがある最初のラインへ1個送る。
+    /// 順番のラインから1周して、送り先に空きがある最初のラインへ1個送る。
     fn dispatch_from(&mut self, index: usize) {
-        let node = &self.nodes[index];
-        let outgoing: Vec<usize> = (0..self.lines.len())
-            .filter(|&line| self.lines[line].from == node.id && !self.lines[line].draining)
-            .collect();
-        let turn = (0..outgoing.len())
-            .map(|skipped| (node.next_line + skipped) % outgoing.len())
-            .find(|&turn| self.has_room(&self.lines[outgoing[turn]]));
+        let outgoing = self.outgoing(&self.nodes[index]);
         // すべて満杯なら、順番も進めずに待つ
-        let Some(turn) = turn else { return };
+        let Some(turn) = self.open_turn(&self.nodes[index], &outgoing) else {
+            return;
+        };
 
         let node = &mut self.nodes[index];
         if let Some(item) = node.output.pop_front() {
@@ -39,6 +36,27 @@ impl Game {
                 progress: 0.0,
             });
         }
+    }
+
+    /// 次に物資が流れるライン。すべて満杯なら、順番のラインを返す。
+    pub(crate) fn next_line(&self, node: &Node) -> Option<&Line> {
+        let outgoing = self.outgoing(node);
+        let turn = self.open_turn(node, &outgoing).unwrap_or(node.next_line);
+        outgoing.get(turn).map(|&line| &self.lines[line])
+    }
+
+    /// ノードから出るラインの位置。接続した順に並び、撤去中のものは含まない。
+    fn outgoing(&self, node: &Node) -> Vec<usize> {
+        (0..self.lines.len())
+            .filter(|&line| self.lines[line].from == node.id && !self.lines[line].draining)
+            .collect()
+    }
+
+    /// 順番のラインから1周して、送り先に空きがある最初のラインの順番を返す。
+    fn open_turn(&self, node: &Node, outgoing: &[usize]) -> Option<usize> {
+        (0..outgoing.len())
+            .map(|skipped| (node.next_line + skipped) % outgoing.len())
+            .find(|&turn| self.has_room(&self.lines[outgoing[turn]]))
     }
 
     /// 送り先の「保管数＋そこへ搬送中の数」が上限未満か。撤去中のラインで搬送中の物資も数える。

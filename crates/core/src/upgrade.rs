@@ -1,9 +1,13 @@
 //! 週末カイゼン。
 
+use serde::{Deserialize, Serialize};
+
 use crate::state::{Game, GameError, Phase};
 
 /// 週末カイゼンの種類。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
 pub enum Upgrade {
     /// コンベア増強。
     ConveyorStock,
