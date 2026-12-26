@@ -44,6 +44,8 @@ pub struct Game {
     pub(crate) conveyor_stock: u32,
     pub(crate) max_connections: u32,
     pub(crate) next_line_id: u32,
+    pub(crate) shipped_count: u32,
+    pub(crate) next_item_id: u64,
 }
 
 impl Game {
@@ -63,6 +65,8 @@ impl Game {
             conveyor_stock: config.balance.initial_conveyor_stock,
             max_connections: config.balance.initial_max_connections,
             next_line_id: 1,
+            shipped_count: 0,
+            next_item_id: 1,
         };
         for connection in &config.initial_connections {
             game.connect(&connection.from, &connection.to)?;
@@ -91,6 +95,11 @@ impl Game {
 
     pub fn lines(&self) -> &[Line] {
         &self.lines
+    }
+
+    /// 出荷数。
+    pub fn shipped_count(&self) -> u32 {
+        self.shipped_count
     }
 
     /// コンベアの残量。

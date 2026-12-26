@@ -1,10 +1,12 @@
 //! ノードの種類と ID。
 
+use std::collections::VecDeque;
 use std::fmt;
 
 use serde::Deserialize;
 
 use crate::config::InitialNode;
+use crate::item::{Item, ItemKind};
 
 /// ノードの種類。工程の順に並べる。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -23,6 +25,16 @@ impl NodeKind {
             Self::Supply => Some(Self::Process),
             Self::Process => Some(Self::Packing),
             Self::Packing => Some(Self::Shipping),
+            Self::Shipping => None,
+        }
+    }
+
+    /// この工程が作る物資。出荷は何も作らない。
+    pub fn product(self) -> Option<ItemKind> {
+        match self {
+            Self::Supply => Some(ItemKind::Raw),
+            Self::Process => Some(ItemKind::Processed),
+            Self::Packing => Some(ItemKind::Packed),
             Self::Shipping => None,
         }
     }
@@ -46,6 +58,28 @@ pub struct Node {
     pub kind: NodeKind,
     pub x: f64,
     pub y: f64,
+    /// 保管数の上限。
+    pub max_cap: u32,
+    /// 仕入れは作成の間隔、ほかの工程は加工の間隔（秒）。
+    pub interval: f64,
+    /// 加工を待つ物資。先頭が加工中。
+    pub input: VecDeque<Item>,
+    /// 送り出しを待つ物資。
+    pub output: VecDeque<Item>,
+    pub(crate) work_timer: f64,
+    pub(crate) dispatch_timer: f64,
+}
+
+impl Node {
+    /// 保管数（入力待ちと出力待ちの合計）。
+    pub fn stored(&self) -> usize {
+        self.input.len() + self.output.len()
+    }
+
+    /// 中心間の距離（px）。
+    pub(crate) fn distance_to(&self, other: &Self) -> f64 {
+        (other.x - self.x).hypot(other.y - self.y)
+    }
 }
 
 impl From<&InitialNode> for Node {
@@ -55,6 +89,12 @@ impl From<&InitialNode> for Node {
             kind: node.kind,
             x: node.x,
             y: node.y,
+            max_cap: node.max_cap,
+            interval: node.interval,
+            input: VecDeque::new(),
+            output: VecDeque::new(),
+            work_timer: 0.0,
+            dispatch_timer: 0.0,
         }
     }
 }

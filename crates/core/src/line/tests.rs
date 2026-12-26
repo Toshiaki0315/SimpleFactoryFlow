@@ -1,34 +1,7 @@
 use super::LineId;
-use crate::config::{GameConfig, InitialNode};
-use crate::node::{NodeId, NodeKind};
+use crate::node::NodeKind;
 use crate::state::{Game, GameError, Phase};
-
-const STOCK: u32 = 1000;
-const UNIT: f64 = 35.0;
-
-fn id(name: &str) -> NodeId {
-    NodeId(name.to_owned())
-}
-
-/// 指定したノードだけを置き、ラインのないゲームを始める。
-fn game_with(nodes: &[(&str, NodeKind, f64)]) -> Game {
-    let mut config = GameConfig::embedded().unwrap();
-    config.balance.initial_conveyor_stock = STOCK;
-    config.balance.stock_unit_pixels = UNIT;
-    config.initial_connections.clear();
-    config.initial_nodes = nodes
-        .iter()
-        .map(|&(name, kind, x)| InitialNode {
-            id: id(name),
-            kind,
-            x,
-            y: 0.0,
-            max_cap: 6,
-            interval: 1.0,
-        })
-        .collect();
-    Game::new(&config, &config.stages[0].id).unwrap()
-}
+use crate::tests::{STOCK, UNIT, game_with, id};
 
 /// 各工程のノードを2つずつ置く。
 fn two_of_each() -> Game {

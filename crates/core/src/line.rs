@@ -1,5 +1,8 @@
 //! ラインの接続。
 
+use std::collections::VecDeque;
+
+use crate::item::{InTransit, Item};
 use crate::node::{Node, NodeId};
 use crate::state::{Game, GameError, Phase};
 
@@ -8,13 +11,28 @@ use crate::state::{Game, GameError, Phase};
 pub struct LineId(pub u32);
 
 /// ノードどうしをつなぐライン。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Line {
     pub id: LineId,
     pub from: NodeId,
     pub to: NodeId,
     /// 引いたときに消費した残量。
     pub cost: u32,
+    /// ノードの中心間の距離（px）。
+    pub length: f64,
+    /// 搬送中の物資。先に送り出したものから並ぶ。
+    pub items: VecDeque<InTransit>,
+}
+
+impl Line {
+    /// 搬送中の物資を `distance` px 進め、着いたものを取り出す。
+    pub(crate) fn advance(&mut self, distance: f64) -> impl Iterator<Item = Item> {
+        for moving in &mut self.items {
+            moving.progress += distance / self.length;
+        }
+        let arrived = self.items.partition_point(|moving| moving.progress >= 1.0);
+        self.items.drain(..arrived).map(|moving| moving.item)
+    }
 }
 
 impl Game {
@@ -51,6 +69,7 @@ impl Game {
     /// 送り元から送り先へラインを引く。
     pub fn connect(&mut self, from: &NodeId, to: &NodeId) -> Result<LineId, GameError> {
         let cost = self.check_connection(from, to)?;
+        let length = self.node(from)?.distance_to(self.node(to)?);
         let id = LineId(self.next_line_id);
         self.next_line_id += 1;
         self.conveyor_stock -= cost;
@@ -59,13 +78,16 @@ impl Game {
             from: from.clone(),
             to: to.clone(),
             cost,
+            length,
+            items: VecDeque::new(),
         });
         Ok(id)
     }
 
     fn connection_cost(&self, from: &Node, to: &Node) -> u32 {
-        let distance = (to.x - from.x).hypot(to.y - from.y);
-        (distance / self.balance.stock_unit_pixels).ceil().max(1.0) as u32
+        (from.distance_to(to) / self.balance.stock_unit_pixels)
+            .ceil()
+            .max(1.0) as u32
     }
 }
 

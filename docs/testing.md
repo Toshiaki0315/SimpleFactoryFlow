@@ -25,7 +25,7 @@ GitHub Actions（`.github/workflows/ci.yml`）が、`main` への push と PR �
 
 `coverage.include` に `src/**/*.ts` を指定し、テストのないファイルも集計に含める。
 
-Rust の単体テストは `node.rs` に対する `node/tests.rs` のように別ファイルに置く。同じファイルに書くと、必ず実行されるテストの行まで集計に入り、製品コードの率が高く見えるため。
+Rust の単体テストは `node.rs` に対する `node/tests.rs` のように別ファイルに置く。同じファイルに書くと、必ず実行されるテストの行まで集計に入り、製品コードの率が高く見えるため。複数のテストで使う部品は `crates/core/src/tests.rs` に置く。
 
 ## 3. 層ごとの方針
 | 層 | 主なテスト |

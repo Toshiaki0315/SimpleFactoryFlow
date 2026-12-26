@@ -25,7 +25,7 @@ SimpleFactoryFlow/
 │   ├── ui/                 # HUD、モーダル、案内
 │   └── generated/          # Rust から生成した型（手で編集しない）
 ├── crates/core/            # パッケージ名は factory-core（Rust 標準の core と区別する）
-│   └── src/                # state, node, line, dispatch, step, spawn, upgrade, config, rng
+│   └── src/                # state, node, item, line, dispatch, step, spawn, upgrade, config, rng
 ├── src-tauri/
 │   ├── capabilities/
 │   ├── tauri.conf.json

@@ -1,0 +1,88 @@
+//! 1刻み分の進行。
+
+use crate::item::{Item, ItemId};
+use crate::node::{Node, NodeKind};
+use crate::state::{Game, Phase};
+
+/// 1刻みの長さ（秒）。再生速度を変えても、この長さは変えない。
+pub const TICK_SECONDS: f64 = 1.0 / 30.0;
+
+impl Game {
+    /// ゲームを1刻み進める。
+    pub fn step(&mut self) {
+        if self.phase != Phase::Playing {
+            return;
+        }
+        self.move_items();
+        self.work_nodes();
+        self.dispatch_items();
+    }
+
+    /// 搬送中の物資を進め、着いたものを送り先に渡す。
+    fn move_items(&mut self) {
+        let distance = self.balance.base_belt_speed * TICK_SECONDS;
+        for node in &mut self.nodes {
+            for line in self.lines.iter_mut().filter(|line| line.to == node.id) {
+                node.input.extend(line.advance(distance));
+            }
+        }
+    }
+
+    /// 各ノードの生成・加工・出荷を進める。
+    fn work_nodes(&mut self) {
+        for node in &mut self.nodes {
+            if node.kind == NodeKind::Supply {
+                if node.supply(ItemId(self.next_item_id)) {
+                    self.next_item_id += 1;
+                }
+            } else if node.process() {
+                self.shipped_count += 1;
+            }
+        }
+    }
+}
+
+impl Node {
+    /// 仕入れを1刻み進める。`id` の原材料を作ったら `true` を返す。
+    fn supply(&mut self, id: ItemId) -> bool {
+        // 上限の間は作成タイマーも止める
+        if self.stored() >= self.max_cap as usize || !self.finish_work() {
+            return false;
+        }
+        let made = self.kind.product().map(|kind| Item { id, kind });
+        self.output.extend(made);
+        true
+    }
+
+    /// 加工か出荷を1刻み進める。物資を出荷したら `true` を返す。
+    fn process(&mut self) -> bool {
+        if self.input.is_empty() {
+            self.work_timer = 0.0;
+            return false;
+        }
+        if !self.finish_work() {
+            return false;
+        }
+        let done = self.input.pop_front();
+        match self.kind.product() {
+            Some(kind) => {
+                self.output.extend(done.map(|item| Item { kind, ..item }));
+                false
+            }
+            None => true,
+        }
+    }
+
+    /// 作業の時間を1刻み進め、1個分が終わったら `true` を返す。
+    fn finish_work(&mut self) -> bool {
+        self.work_timer += TICK_SECONDS;
+        if self.work_timer < self.interval {
+            return false;
+        }
+        self.work_timer -= self.interval;
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests;
