@@ -6,6 +6,7 @@ use crate::node::{Node, NodeId, NodeKind};
 use crate::state::Game;
 use crate::step::TICK_SECONDS;
 
+pub const SEED: u64 = 1;
 pub const STOCK: u32 = 1000;
 pub const UNIT: f64 = 35.0;
 /// ノードの保管上限。
@@ -24,13 +25,14 @@ pub fn id(name: &str) -> NodeId {
 }
 
 /// 指定したノードだけを置き、ラインのないゲームを始める。数値の調整に影響されない。
-/// 長く動かせるように、クリアにもゲームオーバーにもならない設定にする。
+/// 長く動かせるように、週末にもクリアにもゲームオーバーにもならない設定にする。
 pub fn game_with(nodes: &[(&str, NodeKind, f64)]) -> Game {
     let mut config = GameConfig::embedded().unwrap();
     config.balance.initial_conveyor_stock = STOCK;
     config.balance.stock_unit_pixels = UNIT;
     config.balance.dispatch_interval = DISPATCH;
     config.balance.base_belt_speed = SPEED;
+    config.balance.day_seconds = f64::INFINITY;
     config.balance.overflow_duration = f64::INFINITY;
     config.stages[0].target_shipped = u32::MAX;
     config.initial_connections.clear();
@@ -45,7 +47,7 @@ pub fn game_with(nodes: &[(&str, NodeKind, f64)]) -> Game {
             interval: INTERVAL,
         })
         .collect();
-    Game::new(&config, &config.stages[0].id).unwrap()
+    Game::new(&config, &config.stages[0].id, SEED).unwrap()
 }
 
 /// 指定した秒数だけ進める。

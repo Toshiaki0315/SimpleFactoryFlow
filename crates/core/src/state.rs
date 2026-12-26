@@ -2,7 +2,9 @@
 
 use crate::config::{Balance, GameConfig, Stage, StageId};
 use crate::line::Line;
-use crate::node::{Node, NodeId};
+use crate::node::{Node, NodeId, PerKind};
+use crate::rng::Rng;
+use crate::upgrade::Upgrade;
 
 /// ゲームの進行状態。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,6 +22,10 @@ pub enum GameError {
     UnknownStage,
     /// プレイ中ではない。
     NotPlaying,
+    /// 週末カイゼンの選択中ではない。
+    NotUpgrading,
+    /// 提示していないカイゼン。
+    NotOffered,
     UnknownNode,
     UnknownLine,
     /// すでに撤去中。
@@ -49,11 +55,20 @@ pub struct Game {
     pub(crate) next_line_id: u32,
     pub(crate) shipped_count: u32,
     pub(crate) next_item_id: u64,
+    pub(crate) rng: Rng,
+    pub(crate) week: u32,
+    pub(crate) day: u32,
+    pub(crate) day_timer: f64,
+    pub(crate) offers: Vec<Upgrade>,
+    /// カイゼンで上がった搬送の速さの倍率。
+    pub(crate) belt_speed: f64,
+    /// カイゼンで上がった作業の速さの倍率。
+    pub(crate) work_speed: PerKind<f64>,
 }
 
 impl Game {
-    /// ステージの初期配置でゲームを始める。
-    pub fn new(config: &GameConfig, stage_id: &StageId) -> Result<Self, GameError> {
+    /// ステージの初期配置でゲームを始める。同じシードと操作なら、同じ結果になる。
+    pub fn new(config: &GameConfig, stage_id: &StageId, seed: u64) -> Result<Self, GameError> {
         let stage = config
             .stages
             .iter()
@@ -70,6 +85,18 @@ impl Game {
             next_line_id: 1,
             shipped_count: 0,
             next_item_id: 1,
+            rng: Rng::new(seed),
+            week: 1,
+            day: 1,
+            day_timer: 0.0,
+            offers: Vec::new(),
+            belt_speed: 1.0,
+            work_speed: PerKind {
+                supply: 1.0,
+                process: 1.0,
+                packing: 1.0,
+                shipping: 1.0,
+            },
         };
         for connection in &config.initial_connections {
             game.connect(&connection.from, &connection.to)?;

@@ -120,5 +120,16 @@ pub struct PerKind<T> {
     pub shipping: T,
 }
 
+impl<T> PerKind<T> {
+    pub(crate) fn get(&self, kind: NodeKind) -> &T {
+        match kind {
+            NodeKind::Supply => &self.supply,
+            NodeKind::Process => &self.process,
+            NodeKind::Packing => &self.packing,
+            NodeKind::Shipping => &self.shipping,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;
