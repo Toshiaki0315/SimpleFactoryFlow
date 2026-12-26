@@ -12,7 +12,7 @@ TDD（Red → Green → Refactor）で進める。カバレッジは **Rust・Ty
 cargo llvm-cov --workspace --fail-under-lines 80 --ignore-filename-regex 'src-tauri/src/(main|lib)\.rs'
 ```
 
-GitHub Actions（`.github/workflows/ci.yml`）が、`main` への push と PR の更新のたびに `npm run check`、プロトタイプのテスト（数値が `data/*.json` と同じかを含む）、配布物の作成・検査（`npm run dist`）を macOS で実行する。1つのジョブで順に行い、前の検査に失敗したら、配布物は作らない。
+GitHub Actions（`.github/workflows/ci.yml`）が、`main` への push と PR の更新のたびに `npm run check`、起動の確認そのもののテスト（`npm run test:scripts`）、プロトタイプのテスト（数値が `data/*.json` と同じかを含む）、配布物の作成・検査（`npm run dist`）、できた `.app` の起動の確認（`scripts/verify-launch.sh`）を macOS で実行する。1つのジョブで順に行い、前の検査に失敗したら、配布物は作らない。
 
 80% は下限であり目標ではない。`crates/core` はルールの中心なので 90% 以上を目安にする。
 
@@ -39,8 +39,8 @@ TypeScript のテストで使う部品（スナップショット、描画の命
 | `src/ui`、`src/app.ts` | 画面に出す内容は純粋関数として検証。組み立てと画面の切り替えは、部品の代わりと模擬の invoke で確認 |
 | `index.html`、`src/style.css` | 読み上げに必要な属性と指定が残っているかを、`src/page.test.ts` で文字として確認 |
 | `src/bridge` | `@tauri-apps/api/mocks` で invoke を模擬 |
-| 配布物 | `scripts/verify-bundle.sh` で、`.app` と `.dmg` の署名、必要な macOS、使うライブラリ、ライセンス表示などを確認。版と権限は `src/distribution.test.ts` |
-| 実機 | 見た目、操作感、トラックパッド、VoiceOver での読み上げ、`.app` の起動は手動で確認 |
+| 配布物 | `scripts/verify-bundle.sh` で、`.app` と `.dmg` の署名、必要な macOS、使うライブラリ、ライセンス表示などを確認。起動は `scripts/verify-launch.sh`（7 を参照）。版と権限は `src/distribution.test.ts` |
+| 実機 | 見た目、操作感、トラックパッド、VoiceOver での読み上げ、`.dmg` からのインストールと初回の警告は手動で確認 |
 
 macOS の Tauri では公式の WebDriver による自動操作が使えない前提で、E2E は必須にしない。
 
@@ -70,3 +70,25 @@ cargo test -p factory-core 難易度 -- --nocapture
 - 放置は全ステージで必ずゲームオーバー
 - ステージ1は、6秒に1手でクリア率 90% 以上
 - クリア率はステージ1 > 2 > 3
+
+## 7. 配布物の起動の確認
+`npm run dist` か `make app` のあとに実行する。ゲームのウィンドウが数秒だけ出る。
+```bash
+scripts/verify-launch.sh
+```
+- `.app` の実行ファイルを起動し、30秒以内にウィンドウが出て、その5秒後も動いていてウィンドウがあれば成功とする。待つ秒数は環境変数 `LAUNCH_TIMEOUT` で変えられる
+- 一時的なホーム（`HOME` と `CFFIXED_USER_HOME`）で動かすため、遊んだ記録には触れない
+- 終わらせるのは、自分が起動したプロセスだけ。開発版などが同時に動いていても止めない
+- ウィンドウの中身、Finder から開いたときの動き、Gatekeeper の警告は調べない
+- スクリプト自体は `npm run test:scripts` で確かめる。アプリの代わりのスクリプトを使うため、画面がなくても動く
+
+## 8. 道具の版
+手元と CI で結果が変わらないように、版を固定する。固定されているかは `src/toolchain.test.ts` で確かめる。
+
+| 道具 | 版を書く場所 | 手元での扱い |
+|---|---|---|
+| Rust（clippy、rustfmt、llvm-tools を含む） | `rust-toolchain.toml` | rustup が、この版を選ぶ。なければダウンロードする（約122MB、展開後は約610MB） |
+| `cargo-llvm-cov` | `.github/workflows/ci.yml` | 固定しない。結果が CI と違うときは、版をそろえて比べる |
+| Node.js | `.github/workflows/ci.yml` | 固定しない。24 を使う |
+
+上げるときは、版だけを変えるブランチを作り、`npm run check` と `npm run dist` が通ることを確かめる。`cargo-llvm-cov` は、同じファイルで使う `taiki-e/install-action` が新しい版を知らないことがあるので、一緒に上げる。

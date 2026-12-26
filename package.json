@@ -15,6 +15,7 @@
     "dist": "scripts/dist.sh",
     "test": "vitest run",
     "test:rust": "cargo test --workspace",
+    "test:scripts": "node --test scripts/verify-launch.test.mjs",
     "coverage": "npm run coverage:ts && npm run coverage:rust",
     "coverage:ts": "vitest run --coverage",
     "coverage:rust": "cargo llvm-cov --workspace --fail-under-lines 80 --ignore-filename-regex 'src-tauri/src/(main|lib)\\.rs'",
