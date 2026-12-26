@@ -98,6 +98,10 @@ pub struct NodeView {
     pub warned: bool,
     /// 送り出しを待つ物資があるのに、出口のラインがないか。
     pub stranded: bool,
+    /// 出荷した数。
+    pub shipped: u32,
+    /// 引いたラインが効いて、滞留が減った回数。
+    pub relieved: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -110,6 +114,8 @@ pub struct LineView {
     pub draining: bool,
     /// 送り元から次に物資が流れるラインか。
     pub next: bool,
+    /// 撤去が終わったときに返る残量。
+    pub refund: u32,
     /// 搬送中の物資。先に送り出したものから並ぶ。
     pub items: Vec<ItemView>,
 }
@@ -170,6 +176,8 @@ impl NodeView {
             overflow: node.overflow,
             warned: node.warned,
             stranded,
+            shipped: node.shipped,
+            relieved: node.relieved,
         }
     }
 }
@@ -192,6 +200,7 @@ impl LineView {
             to: line.to.clone(),
             draining: line.draining,
             next,
+            refund: line.cost,
             items: line.items.iter().map(ItemView::from).collect(),
         }
     }

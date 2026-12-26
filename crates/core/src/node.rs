@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::InitialNode;
 use crate::item::{Item, ItemKind};
+use crate::relief::ReliefWatch;
 
 /// ノードの種類。工程の順に並べる。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -74,6 +75,11 @@ pub struct Node {
     pub overflow: f64,
     /// 過密を警告しているか。
     pub warned: bool,
+    /// 出荷した数。
+    pub shipped: u32,
+    /// 引いたラインが効いて、滞留が減った回数。
+    pub relieved: u32,
+    pub(crate) relief: Option<ReliefWatch>,
     pub(crate) work_timer: f64,
     pub(crate) dispatch_timer: f64,
     /// 次に送る順番。このノードから出るラインを、接続した順に数えた位置。
@@ -115,6 +121,9 @@ impl From<&InitialNode> for Node {
             output: VecDeque::new(),
             overflow: 0.0,
             warned: false,
+            shipped: 0,
+            relieved: 0,
+            relief: None,
             work_timer: 0.0,
             dispatch_timer: 0.0,
             next_line: 0,

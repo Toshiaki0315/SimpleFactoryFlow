@@ -15,6 +15,12 @@ pub struct Balance {
     pub overflow_cooldown_rate: f64,
     /// 過密ゲージがこの割合を超えたら警告する。
     pub overflow_warning_ratio: f64,
+    /// ラインの効果を見始める、送り元の保管数。
+    pub relief_min_stored: u32,
+    /// 引いたときの保管数がこの割合以下に減ったら、効いたとみなす。
+    pub relief_ratio: f64,
+    /// ラインの効果を見る時間。
+    pub relief_seconds: f64,
     pub dispatch_interval: f64,
     pub base_belt_speed: f64,
     pub stock_unit_pixels: f64,
@@ -52,6 +58,8 @@ impl Balance {
             ("daySeconds", self.day_seconds),
             ("daysPerWeek", self.days_per_week.into()),
             ("overflowDuration", self.overflow_duration),
+            ("reliefMinStored", self.relief_min_stored.into()),
+            ("reliefSeconds", self.relief_seconds),
             ("dispatchInterval", self.dispatch_interval),
             ("baseBeltSpeed", self.base_belt_speed),
             ("stockUnitPixels", self.stock_unit_pixels),
@@ -72,6 +80,7 @@ impl Balance {
         for (field, value) in [
             ("overflowCooldownRate", self.overflow_cooldown_rate),
             ("overflowWarningRatio", self.overflow_warning_ratio),
+            ("reliefRatio", self.relief_ratio),
             ("nodeSpawnWeeklyReduction", self.node_spawn_weekly_reduction),
             ("spawnMinCapacityRatio", self.spawn_min_capacity_ratio),
             ("spawnMinDistance", self.spawn_min_distance),
@@ -83,6 +92,11 @@ impl Balance {
             self.overflow_warning_ratio < 1.0,
             "overflowWarningRatio",
             "満了する前に警告できるように、1 未満の値が必要です",
+        )?;
+        require(
+            self.relief_ratio < 1.0,
+            "reliefRatio",
+            "減ったことを見分けられるように、1 未満の値が必要です",
         )?;
 
         for (field, value) in [

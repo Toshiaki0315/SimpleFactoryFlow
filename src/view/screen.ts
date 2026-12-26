@@ -2,6 +2,7 @@ import type { Snapshot } from "../generated/Snapshot";
 import type { Speed } from "../generated/Speed";
 import { fitBoard, pixelSize, type Point, toBoard } from "./board";
 import { drawScene, type Motion } from "./draw";
+import { Effects } from "./effects";
 import { Playback } from "./playback";
 import { type Overlay, sceneOf } from "./scene";
 
@@ -18,6 +19,7 @@ export class BoardScreen {
   /** 「視差効果を減らす」の設定。遊んでいる間に変わることもある。 */
   readonly #reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   #playback = new Playback();
+  #effects = new Effects();
   /** 前に描いた時刻（ミリ秒）。 */
   #last: number | undefined;
 
@@ -32,6 +34,7 @@ export class BoardScreen {
   /** 新しいゲームに備える。前のゲームの表示は引き継がず、1倍速に戻す。 */
   reset(): void {
     this.#playback = new Playback();
+    this.#effects = new Effects();
     this.speed = 1;
   }
 
@@ -55,13 +58,17 @@ export class BoardScreen {
     this.#playback.advance(seconds, this.speed);
     const frame = this.#playback.frame();
     if (!frame) return;
+    // 描いていなかった間に起きたことも、見せ始めから見せる
+    this.#effects.advance(seconds);
+    this.#effects.push(frame);
 
     this.#fitPixels();
     const fit = fitBoard(this.#canvas, frame.board);
     const motion: Motion | undefined = this.#reducedMotion.matches
       ? undefined
       : { seconds: now / 1000, travel: this.#playback.travel };
-    drawScene(this.#context, this.#canvas, fit, sceneOf(frame, this.overlay()), motion);
+    const scene = sceneOf(frame, this.overlay(), this.#effects.shapes);
+    drawScene(this.#context, this.#canvas, fit, scene, motion);
   };
 
   /** Canvas の画素を、画面の画素と1対1にする。大きさを変えると絵が消えるため、違うときだけ直す。 */

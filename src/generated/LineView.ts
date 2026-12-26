@@ -13,6 +13,10 @@ draining: boolean,
  */
 next: boolean, 
 /**
+ * 撤去が終わったときに返る残量。
+ */
+refund: number, 
+/**
  * 搬送中の物資。先に送り出したものから並ぶ。
  */
 items: Array<ItemView>, };

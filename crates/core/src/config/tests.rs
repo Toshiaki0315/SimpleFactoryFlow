@@ -316,6 +316,20 @@ fn 警告を出す割合が1以上なら拒否する() {
 }
 
 #[test]
+fn ラインの効果を見分けられない数値を拒否する() {
+    for (field, bad, good) in [
+        ("reliefMinStored", json!(0), json!(1)),
+        ("reliefRatio", json!(1.0), json!(0.99)),
+        ("reliefRatio", json!(-0.1), json!(0.0)),
+        ("reliefSeconds", json!(0), json!(0.1)),
+    ] {
+        let load = |value| load_with_balance(&format!("/{field}"), value);
+        assert_eq!(invalid_field(load(bad)), field);
+        assert!(load(good).is_ok(), "{field}");
+    }
+}
+
+#[test]
 fn 後工程の重みがすべて0なら拒否する() {
     let weights = json!({ "SUPPLY": 45, "PROCESS": 0, "PACKING": 0, "SHIPPING": 0 });
     assert_eq!(

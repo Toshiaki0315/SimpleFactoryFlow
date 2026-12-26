@@ -167,6 +167,51 @@ describe("描画の繰り返し", () => {
   });
 });
 
+describe("手応え", () => {
+  const shipped = (count: number) =>
+    snapshotOf({ nodes: [nodeOf({ kind: "SHIPPING", shipped: count })] });
+
+  /** 次に描いたときに、「+1」があるか。 */
+  function floating(calls: Call[], now: number): boolean {
+    calls.length = 0;
+    nextFrame(now);
+    return calls.some((call) => call.name === "fillText" && call.args[0] === "+1");
+  }
+
+  test("届いた状態が変わると出し、停止中でも実時間で消す", () => {
+    const { element, calls } = fakeCanvas(1200, 772);
+    const screen = new BoardScreen(element);
+    screen.speed = 0;
+    screen.show(shipped(0));
+    expect(floating(calls, 1000)).toBe(false);
+    screen.show(shipped(1));
+    expect(floating(calls, 1016)).toBe(true);
+    expect(floating(calls, 1900)).toBe(true);
+    expect(floating(calls, 2100)).toBe(false);
+  });
+
+  test("しばらく描いていなくても、見せ始めから見せる", () => {
+    const { element, calls } = fakeCanvas(1200, 772);
+    const screen = new BoardScreen(element);
+    screen.show(shipped(0));
+    nextFrame(1000);
+    screen.show(shipped(1));
+    expect(floating(calls, 9000)).toBe(true);
+  });
+
+  test("やり直したら、前のゲームの表示も比較も引き継がない", () => {
+    const { element, calls } = fakeCanvas(1200, 772);
+    const screen = new BoardScreen(element);
+    screen.show(shipped(0));
+    nextFrame(1000);
+    screen.show(shipped(1));
+    expect(floating(calls, 1008)).toBe(true);
+    screen.reset();
+    screen.show(shipped(2));
+    expect(floating(calls, 1016)).toBe(false);
+  });
+});
+
 test("ベルトの桟を物資に合わせて流し、「視差効果を減らす」の間は止める", () => {
   const { element, calls } = fakeCanvas(1200, 772);
   const screen = new BoardScreen(element);

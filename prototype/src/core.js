@@ -53,6 +53,10 @@
     OVERFLOW_COOLDOWN_RATE: 0.35,
     // 製品版の表示だけで使う。この版の画面は、ゲージが出たらすぐ赤くする
     OVERFLOW_WARNING_RATIO: 0.1,
+    // 製品版の「線の効果」の表示だけで使う
+    RELIEF_MIN_STORED: 3,
+    RELIEF_RATIO: 0.5,
+    RELIEF_SECONDS: 10,
     DISPATCH_INTERVAL: 0.55,
     BASE_BELT_SPEED: 155,
     STOCK_UNIT_PIXELS: 35,

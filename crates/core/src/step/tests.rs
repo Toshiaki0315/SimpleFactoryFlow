@@ -4,7 +4,8 @@ use crate::node::{Node, NodeKind};
 use crate::state::{Game, Phase};
 use crate::step::TICK_SECONDS;
 use crate::tests::{
-    CAP, DISPATCH, INTERVAL, SPEED, game_with, id, in_transit, item, node, node_mut, run, ticks,
+    CAP, DISPATCH, INTERVAL, SPEED, game_with, id, in_transit, item, node, node_mut, run, store,
+    ticks,
 };
 
 /// 間隔ちょうどの前後を見分けるための、わずかな時間（秒）。
@@ -105,6 +106,22 @@ fn 出荷は間隔ごとに箱を1個出荷する() {
     run(&mut game, INTERVAL);
     assert_eq!(game.shipped_count(), 2);
     assert_eq!(node(&game, "t").stored(), 0);
+}
+
+#[test]
+fn 出荷した数を_ノードごとに数える() {
+    let mut game = game_with(&[
+        ("t1", NodeKind::Shipping, 0.0),
+        ("t2", NodeKind::Shipping, 100.0),
+        ("k", NodeKind::Packing, 200.0),
+    ]);
+    store(&mut game, "t1", 3);
+    store(&mut game, "t2", 1);
+    store(&mut game, "k", 2);
+    run(&mut game, INTERVAL * 2.0 + MARGIN);
+    let counts: Vec<u32> = game.nodes().iter().map(|node| node.shipped).collect();
+    assert_eq!(counts, [2, 1, 0], "加工では数えない");
+    assert_eq!(game.shipped_count(), 3);
 }
 
 #[test]

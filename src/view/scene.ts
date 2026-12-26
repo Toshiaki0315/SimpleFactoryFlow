@@ -108,8 +108,27 @@ export interface Overlay {
     | undefined;
 }
 
+/** 手応えとして、浮かべて見せる短い文。 */
+export interface FloatShape extends Point {
+  readonly text: string;
+  /** 見せ始めを 0、消えるときを 1 とした進み具合。 */
+  readonly progress: number;
+}
+
+/** 線が効いたノードから広げる輪。 */
+export interface PulseShape extends Point {
+  /** 見せ始めを 0、消えるときを 1 とした進み具合。 */
+  readonly progress: number;
+}
+
+/** 手応えとして、短い間だけ見せるもの。 */
+export interface EffectShapes {
+  readonly floats: readonly FloatShape[];
+  readonly pulses: readonly PulseShape[];
+}
+
 /** 盤面に描くもの。位置は盤面の座標で表す。 */
-export interface Scene {
+export interface Scene extends EffectShapes {
   readonly lines: readonly LineShape[];
   readonly arrows: readonly ArrowShape[];
   readonly items: readonly ItemShape[];
@@ -118,8 +137,12 @@ export interface Scene {
   readonly preview: PreviewShape | undefined;
 }
 
-/** スナップショットと操作の途中の様子から、盤面に描くものを決める。 */
-export function sceneOf(snapshot: Snapshot, overlay: Overlay = {}): Scene {
+/** スナップショット、操作の途中の様子、手応えから、盤面に描くものを決める。 */
+export function sceneOf(
+  snapshot: Snapshot,
+  overlay: Overlay = {},
+  effects: EffectShapes = { floats: [], pulses: [] },
+): Scene {
   const nodes = new Map(snapshot.nodes.map((node) => [node.id, node]));
   const hovered = hoveredLine(snapshot, overlay);
   const branches = snapshot.lines.filter((line) => !line.draining);
@@ -154,6 +177,7 @@ export function sceneOf(snapshot: Snapshot, overlay: Overlay = {}): Scene {
     items,
     nodes: snapshot.nodes.map((node) => nodeShape(node, snapshot)),
     ...dragShapes(snapshot, overlay),
+    ...effects,
   };
 }
 

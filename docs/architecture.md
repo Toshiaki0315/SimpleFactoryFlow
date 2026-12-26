@@ -22,12 +22,12 @@ SimpleFactoryFlow/
 │   ├── app.ts              # 表示と操作を Rust 側のゲームにつなぐ
 │   ├── bridge/             # invoke / Channel の窓口
 │   ├── input/              # listen（ポインタ・キーの受け取り）、wiring（接続と撤去）、speed（再生速度）
-│   ├── view/               # board（座標変換）、playback（補間）、scene（描く内容）、draw（Canvas）、icons（物資と工程の絵）、path（形をたどる部品）、screen（描画の繰り返し）、hit（当たり判定）
+│   ├── view/               # board（座標変換）、playback（補間）、scene（描く内容）、draw（Canvas）、icons（物資と工程の絵）、path（形をたどる部品）、screen（描画の繰り返し）、effects（手応えの表示）、hit（当たり判定）
 │   ├── ui/                 # hud（上の帯）、contents（各画面に出す内容）、panel（ダイアログ）、notice（お知らせ）、messages（エラーの文言）
 │   └── generated/          # Rust から生成した型（手で編集しない）
 ├── tests/                  # TypeScript のテストで使う部品
 ├── crates/core/            # パッケージ名は factory-core（Rust 標準の core と区別する）
-│   └── src/                # state, node, item, line, removal, dispatch, ending, calendar, step, spawn, upgrade, snapshot, records, config, rng
+│   └── src/                # state, node, item, line, removal, relief, dispatch, ending, calendar, step, spawn, upgrade, snapshot, records, config, rng
 ├── src-tauri/
 │   ├── capabilities/
 │   ├── tauri.conf.json
@@ -42,6 +42,7 @@ SimpleFactoryFlow/
 - 主な入口：`Game::new(config, stage_id, seed)`、`step()`、`connect(from, to)`、`remove(line_id)`、`choose_upgrade(id)`、`snapshot()`
 - 接続の可否は `check_connection(from, to)` だけで判定し、`connect` と初期ラインも同じ判定を通す。撤去中の区間は必要な残量を 0 とし、`connect` で撤去を取り消す
 - 過密を警告しているか（`warned`）と、出口のラインがないか（`stranded`）も Rust で判定し、スナップショットの `NodeView` に入れる。画面は、ゲージの値から判定し直さない
+- 手応え（仕様 5.5）は、起きた回数を Rust で数える（`NodeView` の `shipped` と `relieved`）。画面は、前に描いた状態から増えた分だけを短く見せる。回数は減らないため、途中の状態が届かなくても見落とさない。返る残量は、消える前のラインの `refund` で分かる
 - 操作の失敗は `Result<_, GameError>`。画面の日本語文言は TypeScript 側でエラー種別から決める
 - 乱数はシード付きの自前（`rng.rs` の SplitMix64）。プロトタイプと同じ乱数列にする必要はない
 - ID は型で区別する（`NodeId`、`LineId`）
