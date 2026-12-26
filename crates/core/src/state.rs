@@ -1,0 +1,108 @@
+//! ゲームの状態。
+
+use crate::config::{Balance, GameConfig, Stage, StageId};
+use crate::line::Line;
+use crate::node::{Node, NodeId};
+
+/// ゲームの進行状態。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    Playing,
+    /// 週末カイゼンの選択中。
+    Upgrade,
+    Clear,
+    GameOver,
+}
+
+/// 操作を受け付けない理由。画面の文言は TypeScript 側で決める。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GameError {
+    UnknownStage,
+    /// プレイ中ではない。
+    NotPlaying,
+    UnknownNode,
+    SameNode,
+    /// 次の工程への接続ではない。
+    WrongOrder,
+    AlreadyConnected,
+    /// 接続数が上限に達している。
+    TooManyLines,
+    /// コンベアの残量が足りない。
+    NotEnoughStock {
+        required: u32,
+    },
+}
+
+/// 1回分のゲーム。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Game {
+    pub(crate) balance: Balance,
+    pub(crate) stage: Stage,
+    pub(crate) phase: Phase,
+    pub(crate) nodes: Vec<Node>,
+    pub(crate) lines: Vec<Line>,
+    pub(crate) conveyor_stock: u32,
+    pub(crate) max_connections: u32,
+    pub(crate) next_line_id: u32,
+}
+
+impl Game {
+    /// ステージの初期配置でゲームを始める。
+    pub fn new(config: &GameConfig, stage_id: &StageId) -> Result<Self, GameError> {
+        let stage = config
+            .stages
+            .iter()
+            .find(|stage| stage.id == *stage_id)
+            .ok_or(GameError::UnknownStage)?;
+        let mut game = Self {
+            balance: config.balance.clone(),
+            stage: stage.clone(),
+            phase: Phase::Playing,
+            nodes: config.initial_nodes.iter().map(Node::from).collect(),
+            lines: Vec::new(),
+            conveyor_stock: config.balance.initial_conveyor_stock,
+            max_connections: config.balance.initial_max_connections,
+            next_line_id: 1,
+        };
+        for connection in &config.initial_connections {
+            game.connect(&connection.from, &connection.to)?;
+        }
+        Ok(game)
+    }
+
+    pub(crate) fn node(&self, id: &NodeId) -> Result<&Node, GameError> {
+        self.nodes
+            .iter()
+            .find(|node| node.id == *id)
+            .ok_or(GameError::UnknownNode)
+    }
+
+    pub fn stage(&self) -> &Stage {
+        &self.stage
+    }
+
+    pub fn phase(&self) -> Phase {
+        self.phase
+    }
+
+    pub fn nodes(&self) -> &[Node] {
+        &self.nodes
+    }
+
+    pub fn lines(&self) -> &[Line] {
+        &self.lines
+    }
+
+    /// コンベアの残量。
+    pub fn conveyor_stock(&self) -> u32 {
+        self.conveyor_stock
+    }
+
+    /// 接続数の上限。
+    pub fn max_connections(&self) -> u32 {
+        self.max_connections
+    }
+}
+
+#[cfg(test)]
+mod tests;

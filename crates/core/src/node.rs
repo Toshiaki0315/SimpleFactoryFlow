@@ -4,6 +4,8 @@ use std::fmt;
 
 use serde::Deserialize;
 
+use crate::config::InitialNode;
+
 /// ノードの種類。工程の順に並べる。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -34,6 +36,26 @@ pub struct NodeId(pub String);
 impl fmt::Display for NodeId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
+    }
+}
+
+/// 盤面に置かれたノード。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Node {
+    pub id: NodeId,
+    pub kind: NodeKind,
+    pub x: f64,
+    pub y: f64,
+}
+
+impl From<&InitialNode> for Node {
+    fn from(node: &InitialNode) -> Self {
+        Self {
+            id: node.id.clone(),
+            kind: node.kind,
+            x: node.x,
+            y: node.y,
+        }
     }
 }
 
