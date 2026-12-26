@@ -12,6 +12,8 @@ TDD（Red → Green → Refactor）で進める。カバレッジは **Rust・Ty
 cargo llvm-cov --workspace --fail-under-lines 80 --ignore-filename-regex 'src-tauri/src/(main|lib)\.rs'
 ```
 
+GitHub Actions（`.github/workflows/ci.yml`）が、push と PR のたびに `npm run check` と署名なしのビルドを macOS で実行する。
+
 80% は下限であり目標ではない。`crates/core` はルールの中心なので 90% 以上を目安にする。
 
 ## 2. カバレッジの除外
