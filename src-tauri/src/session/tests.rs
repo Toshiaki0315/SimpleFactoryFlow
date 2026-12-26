@@ -90,7 +90,8 @@ fn 選べるステージを_設定の順に返す() {
 #[test]
 fn 過ぎた時間と速度の分だけ_ゲームが進む() {
     let config = GameConfig::embedded().unwrap();
-    let mut play = Play::new(Game::new(&config, &stage(1), SEED).unwrap());
+    let normal = 1.5;
+    let mut play = Play::new(Game::new(&config, &stage(1), SEED).unwrap(), normal);
     let mut run = |speed| {
         play.speed = speed;
         let before = play.game.snapshot().elapsed_seconds;
@@ -99,10 +100,23 @@ fn 過ぎた時間と速度の分だけ_ゲームが進む() {
         }
         play.game.snapshot().elapsed_seconds - before
     };
-    assert!((run(Speed::Normal) - 2.0).abs() < 0.05);
-    assert!((run(Speed::Double) - 4.0).abs() < 0.05);
+    assert!((run(Speed::Normal) - 2.0 * normal).abs() < 0.05);
+    assert!((run(Speed::Double) - 4.0 * normal).abs() < 0.05);
     assert_eq!(run(Speed::Paused), 0.0);
-    assert!((run(Speed::Normal) - 2.0).abs() < 0.05);
+    assert!((run(Speed::Normal) - 2.0 * normal).abs() < 0.05);
+}
+
+#[test]
+fn 設定の倍率の速さで_ゲームが進む() {
+    let mut config = GameConfig::embedded().unwrap();
+    // 混んだ環境でも見分けられるように、大きくする
+    config.balance.normal_speed = 20.0;
+    let nowhere = std::env::temp_dir().join("simple-factory-flow-test-unused");
+    let session = Session::new(config, Arc::new(Storage::open(&nowhere)));
+    let started = Instant::now();
+    let screen = start(&session);
+    wait_for(&screen, |s| s.elapsed_seconds > 5.0);
+    assert!(started.elapsed() < Duration::from_secs(4));
 }
 
 #[test]

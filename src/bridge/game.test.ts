@@ -39,6 +39,7 @@ function snapshotAt(elapsedSeconds: number): Snapshot {
     day: 1,
     shippedCount: 0,
     conveyorStock: 65,
+    normalSpeed: 1.5,
     beltSpeed: 155,
     maxConnections: 12,
     nodes: [],

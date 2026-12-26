@@ -283,6 +283,7 @@ fn 画面に渡す名前は仕様書と同じ() {
             "shippedCount": 0,
             "conveyorStock": game.conveyor_stock(),
             "maxConnections": game.max_connections(),
+            "normalSpeed": game.balance.normal_speed,
             "beltSpeed": SPEED,
             "nodes": [
                 { "id": "s1", "kind": "SUPPLY", "x": 0.0, "y": 0.0, "items": [], "maxCap": CAP, "overflow": 0.0, "warned": false, "stranded": false, "shipped": 0, "relieved": 0 },

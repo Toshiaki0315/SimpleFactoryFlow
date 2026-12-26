@@ -52,7 +52,7 @@ impl Session {
             previous.stop();
         }
         *current = Some(GameLoop::spawn(
-            Play::new(game),
+            Play::new(game, self.config.balance.normal_speed),
             Arc::clone(&self.storage),
             send,
         ));
@@ -93,10 +93,10 @@ struct Play {
 }
 
 impl Play {
-    fn new(game: Game) -> Self {
+    fn new(game: Game, normal_speed: f64) -> Self {
         Self {
             game,
-            clock: Clock::default(),
+            clock: Clock::new(normal_speed),
             speed: Speed::Normal,
         }
     }

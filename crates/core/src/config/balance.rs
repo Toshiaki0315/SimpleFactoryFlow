@@ -7,6 +7,8 @@ use crate::node::PerKind;
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Balance {
+    /// 1倍速のとき、実時間に対してゲーム内の時間が進む倍率。
+    pub normal_speed: f64,
     pub world_width: f64,
     pub world_height: f64,
     pub day_seconds: f64,
@@ -53,6 +55,7 @@ pub struct Balance {
 impl Balance {
     pub(super) fn validate(&self) -> Result<(), ConfigError> {
         for (field, value) in [
+            ("normalSpeed", self.normal_speed),
             ("worldWidth", self.world_width),
             ("worldHeight", self.world_height),
             ("daySeconds", self.day_seconds),

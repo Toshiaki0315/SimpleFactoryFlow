@@ -4,7 +4,7 @@ use super::{Clock, Speed};
 
 /// `rounds` 回に分けて進めた刻みの合計。
 fn total(speed: Speed, rounds: u32, elapsed: Duration) -> u32 {
-    let mut clock = Clock::default();
+    let mut clock = Clock::new(1.0);
     (0..rounds).map(|_| clock.ticks(elapsed, speed)).sum()
 }
 
@@ -18,8 +18,20 @@ fn 速度に応じて_1秒に0か30か60刻み進める() {
 }
 
 #[test]
+fn 一倍速の倍率を_どの速度にも掛ける() {
+    let count = |speed| {
+        let mut clock = Clock::new(1.5);
+        let elapsed = Duration::from_millis(100);
+        (0..10).map(|_| clock.ticks(elapsed, speed)).sum::<u32>()
+    };
+    assert_eq!(count(Speed::Paused), 0);
+    assert!((44..=45).contains(&count(Speed::Normal)));
+    assert!((89..=90).contains(&count(Speed::Double)));
+}
+
+#[test]
 fn 刻みに満たない時間は_次に持ち越す() {
-    let mut clock = Clock::default();
+    let mut clock = Clock::new(1.0);
     let ticks: Vec<_> = (0..4)
         .map(|_| clock.ticks(Duration::from_millis(20), Speed::Normal))
         .collect();
@@ -39,7 +51,7 @@ fn 遅れが0_25秒を超えた分は捨てる() {
 
 #[test]
 fn 停止中に過ぎた時間は_再開しても進まない() {
-    let mut clock = Clock::default();
+    let mut clock = Clock::new(1.0);
     for _ in 0..100 {
         clock.ticks(Duration::from_millis(100), Speed::Paused);
     }
