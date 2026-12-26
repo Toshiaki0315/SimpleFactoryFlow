@@ -1,7 +1,9 @@
 name: CI
 
 on:
+  # 作業ブランチは PR 側で検査するため、push では main だけを対象にする
   push:
+    branches: [main]
   pull_request:
 
 permissions:
