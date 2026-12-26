@@ -27,7 +27,7 @@ GitHub Actions（`.github/workflows/ci.yml`）が、`main` への push と PR �
 
 Rust の単体テストは `node.rs` に対する `node/tests.rs` のように別ファイルに置く。同じファイルに書くと、必ず実行されるテストの行まで集計に入り、製品コードの率が高く見えるため。複数のテストで使う部品は `crates/core/src/tests.rs` に置く。
 
-TypeScript のテストで使う部品（スナップショット、描画の命令を記録する Canvas）は、集計の対象になる `src/` の外の `tests/` に置く。
+TypeScript のテストで使う部品（スナップショット、描画の命令を記録する Canvas、ポインタやキーの出来事）は、集計の対象になる `src/` の外の `tests/` に置く。
 
 ## 3. 層ごとの方針
 | 層 | 主なテスト |

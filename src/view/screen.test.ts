@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { type Call, fakeContext } from "../../tests/canvas";
+import { type Call, fakeCanvas } from "../../tests/canvas";
 import { itemOf, lineOf, nodeOf, snapshotOf } from "../../tests/snapshot";
 import type { Snapshot } from "../generated/Snapshot";
 import { BoardScreen } from "./screen";
@@ -11,32 +11,6 @@ let frames: ((now: number) => void)[] = [];
 /** 次の描画の時刻（ミリ秒）になったことにする。 */
 function nextFrame(now: number): void {
   for (const frame of frames.splice(0)) frame(now);
-}
-
-/** 画素数を変えた回数を数える、表示の大きさが決まった Canvas。 */
-function fakeCanvas(clientWidth: number, clientHeight: number) {
-  const { context, calls } = fakeContext();
-  const canvas = {
-    clientWidth,
-    clientHeight,
-    resized: 0,
-    pixels: { width: 300, height: 150 },
-    get width() {
-      return this.pixels.width;
-    },
-    set width(width: number) {
-      this.resized += 1;
-      this.pixels.width = width;
-    },
-    get height() {
-      return this.pixels.height;
-    },
-    set height(height: number) {
-      this.pixels.height = height;
-    },
-    getContext: () => context,
-  };
-  return { canvas, element: canvas as unknown as HTMLCanvasElement, calls };
 }
 
 /** 搬送中の物資（最初に描く円）を置いた x 座標。 */
@@ -107,6 +81,27 @@ describe("Canvas の画素数", () => {
   test("Canvas を使えなければ、理由を示して失敗する", () => {
     const element = { getContext: () => null } as unknown as HTMLCanvasElement;
     expect(() => new BoardScreen(element)).toThrow("Canvas");
+  });
+});
+
+describe("操作との橋渡し", () => {
+  test("Canvas の左上からの位置を、盤面の座標に直す", () => {
+    const { element } = fakeCanvas(600, 386);
+    const screen = new BoardScreen(element);
+    expect(screen.locate({ x: 100, y: 50 })).toBeUndefined();
+    screen.show(snapshotOf());
+    expect(screen.locate({ x: 100, y: 73 })).toEqual({ x: 200, y: 100 });
+  });
+
+  test("操作の途中の様子を、描画のたびに読んで反映する", () => {
+    const { element, calls } = fakeCanvas(1200, 772);
+    const screen = new BoardScreen(element);
+    screen.show(snapshotOf({ nodes }));
+    nextFrame(0);
+    const idle = calls.splice(0).length;
+    screen.overlay = () => ({ pointer: { x: 9, y: 9 }, drag: { from: "n1", candidates: [] } });
+    nextFrame(16);
+    expect(calls.length).toBeGreaterThan(idle);
   });
 });
 

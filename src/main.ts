@@ -1,15 +1,12 @@
 import "./style.css";
 
-import { listStages, startGame } from "./bridge/game";
-import { BoardScreen } from "./view/screen";
+import { App } from "./app";
+import { listStages } from "./bridge/game";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#board");
-if (!canvas) throw new Error("盤面の Canvas がありません");
+const notice = document.querySelector<HTMLElement>("#notice");
+if (!canvas || !notice) throw new Error("画面の部品がありません");
 
-const screen = new BoardScreen(canvas);
+const app = new App(canvas, notice);
 const [stage] = await listStages();
-if (stage) {
-  await startGame(stage.id, (snapshot) => {
-    screen.show(snapshot);
-  });
-}
+if (stage) await app.start(stage.id);

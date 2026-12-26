@@ -1,3 +1,6 @@
+/** ノードの中心から縁までの長さ（盤面の px）。 */
+export const NODE_RADIUS = 28;
+
 export interface Size {
   readonly width: number;
   readonly height: number;

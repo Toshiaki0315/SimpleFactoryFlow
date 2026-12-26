@@ -4,10 +4,19 @@ import { type Call, fakeContext } from "../../tests/canvas";
 import type { ItemKind } from "../generated/ItemKind";
 import type { NodeKind } from "../generated/NodeKind";
 import { drawScene } from "./draw";
-import type { ArrowShape, NodeShape, Scene } from "./scene";
+import type { ArrowShape, NodeShape, PreviewShape, Scene } from "./scene";
 
 const pixels = { width: 2400, height: 1544 };
 const fit = { scale: 2, offsetX: 0, offsetY: 92 };
+
+const empty: Scene = {
+  lines: [],
+  arrows: [],
+  items: [],
+  nodes: [],
+  targets: [],
+  preview: undefined,
+};
 
 /** 描いた命令のうち、名前が一致するもの。 */
 function named(calls: Call[], ...names: string[]): Call[] {
@@ -16,7 +25,6 @@ function named(calls: Call[], ...names: string[]): Call[] {
 
 /** 指定したものだけがある盤面を描き、何もない盤面との差を返す。 */
 function draw(parts: Partial<Scene>, seconds = 0): Call[] {
-  const empty = { lines: [], arrows: [], items: [], nodes: [] };
   const [target, base] = [fakeContext(), fakeContext()];
   drawScene(target.context, pixels, fit, { ...empty, ...parts }, seconds);
   drawScene(base.context, pixels, fit, empty, seconds);
@@ -26,7 +34,7 @@ function draw(parts: Partial<Scene>, seconds = 0): Call[] {
 /** 背景の色。 */
 function paper(): string | undefined {
   const { context, calls } = fakeContext();
-  drawScene(context, pixels, fit, { lines: [], arrows: [], items: [], nodes: [] }, 0);
+  drawScene(context, pixels, fit, empty, 0);
   return named(calls, "fillRect")[0]?.style.fillStyle;
 }
 
@@ -51,7 +59,7 @@ function shapeOf(calls: Call[]): string {
 describe("背景", () => {
   test("Canvas 全体を塗り直してから、盤面を画素に直す変換をかける", () => {
     const { context, calls } = fakeContext();
-    drawScene(context, pixels, fit, { lines: [], arrows: [], items: [], nodes: [] }, 0);
+    drawScene(context, pixels, fit, empty, 0);
     expect(named(calls, "setTransform", "fillRect").slice(0, 2)).toMatchObject([
       { name: "setTransform", args: [1, 0, 0, 1, 0, 0] },
       { name: "fillRect", args: [0, 0, 2400, 1544] },
@@ -62,7 +70,7 @@ describe("背景", () => {
   test("格子線は、半端な倍率でも画素の境目にそろえる", () => {
     const { context, calls } = fakeContext();
     const uneven = { scale: 1.37, offsetX: 10.3, offsetY: 7.7 };
-    drawScene(context, pixels, uneven, { lines: [], arrows: [], items: [], nodes: [] }, 0);
+    drawScene(context, pixels, uneven, empty, 0);
     const grid = named(calls, "fillRect").slice(1);
     expect(grid.length).toBeGreaterThan(10);
     for (const line of grid) {
@@ -73,7 +81,13 @@ describe("背景", () => {
 });
 
 describe("ライン", () => {
-  const line = { from: { x: 0, y: 0 }, to: { x: 100, y: 50 }, color: "#2f80ed", draining: false };
+  const line = {
+    from: { x: 0, y: 0 },
+    to: { x: 100, y: 50 },
+    color: "#2f80ed",
+    draining: false,
+    hovered: false,
+  };
 
   test("送り元から送り先まで、ラインの色で引く", () => {
     const calls = draw({ lines: [line] });
@@ -200,16 +214,84 @@ describe("過密ゲージ", () => {
   });
 });
 
+const preview: PreviewShape = {
+  from: { x: 10, y: 20 },
+  to: { x: 300, y: 400 },
+  allowed: undefined,
+  note: undefined,
+};
+
+describe("ドラッグ中の表示", () => {
+  /** 仮の線を引いた命令。 */
+  function previewLine(allowed: boolean | undefined): Call | undefined {
+    return named(draw({ preview: { ...preview, allowed } }), "stroke")[0];
+  }
+
+  test("つなげる相手を輪で囲み、重ねた相手はより太く囲む", () => {
+    const [plain, hovered] = [false, true].map((value) =>
+      draw({ targets: [{ x: 300, y: 400, hovered: value }] }),
+    );
+    expect(named(plain ?? [], "arc")[0]?.args.slice(0, 2)).toEqual([300, 400]);
+    expect(named(plain ?? [], "arc")[0]?.args[2]).toBeGreaterThan(28);
+    expect(named(hovered ?? [], "stroke")[0]?.style.lineWidth).toBeGreaterThan(
+      named(plain ?? [], "stroke")[0]?.style.lineWidth ?? Infinity,
+    );
+  });
+
+  test("仮の線を破線で引き、つなげるかどうかで色を変える", () => {
+    const calls = draw({ preview });
+    expect(named(calls, "moveTo", "lineTo").map((call) => call.args)).toEqual([
+      [10, 20],
+      [300, 400],
+    ]);
+    const looks = [undefined, true, false].map(previewLine);
+    for (const look of looks) expect(look?.style.lineDash).not.toEqual([]);
+    expect(new Set(looks.map((look) => look?.style.strokeStyle)).size).toBe(3);
+  });
+
+  test("添える文は、ノードより手前に、相手の上に出す", () => {
+    const node = nodeShape({ x: 300, y: 400 });
+    const calls = draw({
+      nodes: [node],
+      preview: { ...preview, allowed: true, note: "必要な残量 5" },
+    });
+    const note = named(calls, "fillText").at(-1);
+    expect(note?.args[0]).toBe("必要な残量 5");
+    expect(note?.args[1]).toBe(300);
+    expect(note?.args[2]).toBeLessThan(400 - 28);
+    expect(named(draw({ nodes: [node], preview }), "fillText")).toHaveLength(1);
+  });
+
+  test("指しているラインは太くする", () => {
+    const line = { from: { x: 0, y: 0 }, to: { x: 9, y: 9 }, color: "#2f80ed", draining: false };
+    const [plain, hovered] = [false, true].map(
+      (value) => named(draw({ lines: [{ ...line, hovered: value }] }), "stroke")[0],
+    );
+    expect(hovered?.style.lineWidth).toBeGreaterThan(plain?.style.lineWidth ?? Infinity);
+  });
+});
+
 describe("重ね方", () => {
   const scene: Scene = {
-    lines: [{ from: { x: 0, y: 0 }, to: { x: 9, y: 9 }, color: "#2f80ed", draining: true }],
+    lines: [
+      {
+        from: { x: 0, y: 0 },
+        to: { x: 9, y: 9 },
+        color: "#2f80ed",
+        draining: true,
+        hovered: false,
+      },
+    ],
     arrows: [{ x: 1, y: 1, angle: 0, color: "#2f80ed", emphasized: true }],
     items: [{ x: 5, y: 5, kind: "processed" }],
     nodes: [nodeShape({ overflow: 0.5, stock: [{ x: 1, y: 2, kind: "packed" }] })],
+    targets: [{ x: 7, y: 7, hovered: true }],
+    preview: undefined,
   };
 
-  test("ライン、矢印、物資、ノードの順に重ねる", () => {
+  test("強調、ライン、矢印、物資、ノードの順に重ねる", () => {
     const order = [
+      draw({ targets: scene.targets }),
       draw({ lines: scene.lines }),
       draw({ arrows: scene.arrows }),
       draw({ items: scene.items }),
@@ -221,9 +303,10 @@ describe("重ね方", () => {
 
   test("設定を残さず、続けて描いても同じ結果になる", () => {
     const { context, calls } = fakeContext();
-    drawScene(context, pixels, fit, scene, 0);
+    const dragging: Scene = { ...scene, preview: { ...preview, allowed: true, note: "5" } };
+    drawScene(context, pixels, fit, dragging, 0);
     const first = calls.splice(0);
-    drawScene(context, pixels, fit, scene, 0);
+    drawScene(context, pixels, fit, dragging, 0);
     expect(first.length).toBeGreaterThan(0);
     expect(calls).toEqual(first);
   });

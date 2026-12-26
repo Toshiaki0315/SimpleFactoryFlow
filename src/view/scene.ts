@@ -1,12 +1,12 @@
+import type { Candidate } from "../generated/Candidate";
 import type { ItemKind } from "../generated/ItemKind";
 import type { LineId } from "../generated/LineId";
+import type { NodeId } from "../generated/NodeId";
 import type { NodeKind } from "../generated/NodeKind";
 import type { NodeView } from "../generated/NodeView";
 import type { Snapshot } from "../generated/Snapshot";
-import type { Point } from "./board";
-
-/** ノードの中心から縁までの長さ（盤面の px）。 */
-export const NODE_RADIUS = 28;
+import { NODE_RADIUS, type Point } from "./board";
+import { lineAt, nodeAt } from "./hit";
 
 /** ノードの中心から、根元の矢印までの長さ。 */
 const ARROW_DISTANCE = NODE_RADIUS + 20;
@@ -32,6 +32,8 @@ export interface LineShape {
   readonly to: Point;
   readonly color: string;
   readonly draining: boolean;
+  /** ポインタが指しているか。 */
+  readonly hovered: boolean;
 }
 
 /** ラインの根元に置く矢印。 */
@@ -59,17 +61,48 @@ export interface NodeShape extends Point {
   readonly stock: readonly ItemShape[];
 }
 
+/** ドラッグ中に、つなげる相手として強調するノード。 */
+export interface TargetShape extends Point {
+  /** ドラッグの先が重なっているか。 */
+  readonly hovered: boolean;
+}
+
+/** ドラッグ中の仮の線。 */
+export interface PreviewShape {
+  readonly from: Point;
+  readonly to: Point;
+  /** 重なっている相手につなげるか。相手がいないか、まだ分からなければ `undefined`。 */
+  readonly allowed: boolean | undefined;
+  /** 必要な残量など、相手に添える文。 */
+  readonly note: string | undefined;
+}
+
+/** 操作の途中の様子。位置は盤面の座標で表す。 */
+export interface Overlay {
+  readonly pointer?: Point | undefined;
+  readonly drag?:
+    | {
+        readonly from: NodeId;
+        /** つなげる相手。まだ分からなければ `undefined`。 */
+        readonly candidates: readonly Candidate[] | undefined;
+      }
+    | undefined;
+}
+
 /** 盤面に描くもの。位置は盤面の座標で表す。 */
 export interface Scene {
   readonly lines: readonly LineShape[];
   readonly arrows: readonly ArrowShape[];
   readonly items: readonly ItemShape[];
   readonly nodes: readonly NodeShape[];
+  readonly targets: readonly TargetShape[];
+  readonly preview: PreviewShape | undefined;
 }
 
-/** スナップショットから、盤面に描くものを決める。 */
-export function sceneOf(snapshot: Snapshot): Scene {
+/** スナップショットと操作の途中の様子から、盤面に描くものを決める。 */
+export function sceneOf(snapshot: Snapshot, overlay: Overlay = {}): Scene {
   const nodes = new Map(snapshot.nodes.map((node) => [node.id, node]));
+  const hovered = hoveredLine(snapshot, overlay);
   const branches = snapshot.lines.filter((line) => !line.draining);
   const [lines, arrows, items]: [LineShape[], ArrowShape[], ItemShape[]] = [[], [], []];
   for (const line of snapshot.lines) {
@@ -81,6 +114,7 @@ export function sceneOf(snapshot: Snapshot): Scene {
       to: { x: to.x, y: to.y },
       color,
       draining: line.draining,
+      hovered: line.id === hovered,
     });
     for (const item of line.items) {
       items.push({ ...pointBetween(from, to, item.progress), kind: item.kind });
@@ -95,7 +129,53 @@ export function sceneOf(snapshot: Snapshot): Scene {
       emphasized: line.next && branches.filter((other) => other.from === line.from).length >= 2,
     });
   }
-  return { lines, arrows, items, nodes: snapshot.nodes.map(nodeShape) };
+  return {
+    lines,
+    arrows,
+    items,
+    nodes: snapshot.nodes.map(nodeShape),
+    ...dragShapes(snapshot, overlay),
+  };
+}
+
+/** 撤去できるラインを指していれば、その ID を返す。 */
+function hoveredLine(snapshot: Snapshot, { pointer, drag }: Overlay): LineId | undefined {
+  if (!pointer || drag || snapshot.phase !== "PLAYING") return undefined;
+  const line = lineAt(snapshot, pointer);
+  return line?.draining ? undefined : line?.id;
+}
+
+/** ドラッグ中の、つなげる相手の強調と仮の線を決める。 */
+function dragShapes(
+  snapshot: Snapshot,
+  { pointer, drag }: Overlay,
+): Pick<Scene, "targets" | "preview"> {
+  const from = snapshot.nodes.find((node) => node.id === drag?.from);
+  if (!pointer || !drag || !from) return { targets: [], preview: undefined };
+
+  const over = nodeAt(snapshot, pointer);
+  const costs = new Map(drag.candidates?.map(({ to, cost }) => [to, cost]));
+  const targets = snapshot.nodes
+    .filter((node) => costs.has(node.id))
+    .map((node) => ({ x: node.x, y: node.y, hovered: node === over }));
+  // 相手が決まるまでと、押したノードの上では、つなげるかを示さない
+  const judged = over && over !== from && drag.candidates;
+  const cost = over && costs.get(over.id);
+  const end = over ?? pointer;
+  return {
+    targets,
+    preview: {
+      from: { x: from.x, y: from.y },
+      to: { x: end.x, y: end.y },
+      allowed: judged ? cost !== undefined : undefined,
+      note: judged ? noteOf(cost) : undefined,
+    },
+  };
+}
+
+function noteOf(cost: number | undefined): string {
+  if (cost === undefined) return "つなげません";
+  return cost === 0 ? "撤去を取り消す" : `必要な残量 ${cost.toString()}`;
 }
 
 /** ラインの ID から色を決める。ほかのラインが増えたり減ったりしても変わらない。 */

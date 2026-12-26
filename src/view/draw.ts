@@ -1,14 +1,15 @@
 /** 盤面を Canvas に描く。何をどこに描くかは `scene.ts` が決める。 */
 import type { ItemKind } from "../generated/ItemKind";
 import type { NodeKind } from "../generated/NodeKind";
-import type { BoardFit, Point, Size } from "./board";
-import {
-  type ArrowShape,
-  type ItemShape,
-  type LineShape,
-  NODE_RADIUS,
-  type NodeShape,
-  type Scene,
+import { type BoardFit, NODE_RADIUS, type Point, type Size } from "./board";
+import type {
+  ArrowShape,
+  ItemShape,
+  LineShape,
+  NodeShape,
+  PreviewShape,
+  Scene,
+  TargetShape,
 } from "./scene";
 
 type Context = CanvasRenderingContext2D;
@@ -20,6 +21,7 @@ const WHITE = "#ffffff";
 const BOX = "#e5c89e";
 const ALERT = "#d94343";
 const LABEL = "#5f666d";
+const GO = "#1f8f4f";
 
 const FONT = "system-ui, sans-serif";
 
@@ -32,6 +34,9 @@ const STOCK_SIZE = 3.6;
 
 /** 過密ゲージの半径。ノードの形の外側に置く。 */
 const GAUGE_RADIUS = NODE_RADIUS + 9;
+
+/** つなげる相手を囲む輪の半径。過密ゲージの外側に置く。 */
+const TARGET_RADIUS = GAUGE_RADIUS + 6;
 
 /** 強調した矢印が点滅する速さ（ラジアン／秒）。 */
 const BLINK_SPEED = 8;
@@ -50,12 +55,15 @@ export function drawScene(
 ): void {
   drawBackground(context, pixels, fit);
   context.setTransform(fit.scale, 0, 0, fit.scale, fit.offsetX, fit.offsetY);
+  for (const target of scene.targets) drawTarget(context, target);
   for (const line of scene.lines) drawLine(context, line);
+  if (scene.preview) drawPreview(context, scene.preview);
   // 強調した矢印が、ほかの矢印に隠れないようにする
   const arrows = [...scene.arrows].sort((a, b) => Number(a.emphasized) - Number(b.emphasized));
   for (const arrow of arrows) drawArrow(context, arrow, seconds);
   for (const item of scene.items) drawItem(context, item, MOVING_SIZE);
   for (const node of scene.nodes) drawNode(context, node);
+  if (scene.preview?.note !== undefined) drawNote(context, scene.preview, scene.preview.note);
 }
 
 /** 背景と格子を描く。格子線がにじまないように、画素の境目にそろえる。 */
@@ -79,7 +87,7 @@ function drawBackground(context: Context, pixels: Size, fit: BoardFit): void {
 function drawLine(context: Context, line: LineShape): void {
   context.save();
   context.strokeStyle = line.color;
-  context.lineWidth = 8;
+  context.lineWidth = line.hovered ? 13 : 8;
   context.lineCap = "round";
   context.globalAlpha = line.draining ? 0.3 : 0.85;
   if (line.draining) context.setLineDash([4, 14]);
@@ -87,6 +95,54 @@ function drawLine(context: Context, line: LineShape): void {
   context.moveTo(line.from.x, line.from.y);
   context.lineTo(line.to.x, line.to.y);
   context.stroke();
+  context.restore();
+}
+
+/** つなげる相手を、ノードの外側の輪で示す。 */
+function drawTarget(context: Context, target: TargetShape): void {
+  context.save();
+  circle(context, target.x, target.y, TARGET_RADIUS);
+  context.fillStyle = GO;
+  context.globalAlpha = target.hovered ? 0.25 : 0.1;
+  context.fill();
+  context.strokeStyle = GO;
+  context.globalAlpha = 1;
+  context.lineWidth = target.hovered ? 4 : 2;
+  context.stroke();
+  context.restore();
+}
+
+function previewColor({ allowed }: PreviewShape): string {
+  if (allowed === undefined) return LABEL;
+  return allowed ? GO : ALERT;
+}
+
+function drawPreview(context: Context, preview: PreviewShape): void {
+  context.save();
+  context.strokeStyle = previewColor(preview);
+  context.lineWidth = 6;
+  context.setLineDash([10, 8]);
+  context.beginPath();
+  context.moveTo(preview.from.x, preview.from.y);
+  context.lineTo(preview.to.x, preview.to.y);
+  context.stroke();
+  context.restore();
+}
+
+/** 相手に添える文を、相手のノードの上に出す。 */
+function drawNote(context: Context, preview: PreviewShape, note: string): void {
+  const { x } = preview.to;
+  const y = preview.to.y - TARGET_RADIUS - 24;
+  context.save();
+  context.font = `700 13px ${FONT}`;
+  context.textAlign = "center";
+  const width = context.measureText(note).width + 20;
+  context.beginPath();
+  context.roundRect(x - width / 2, y - 13, width, 26, 6);
+  context.fillStyle = previewColor(preview);
+  context.fill();
+  context.fillStyle = WHITE;
+  context.fillText(note, x, y + 5);
   context.restore();
 }
 

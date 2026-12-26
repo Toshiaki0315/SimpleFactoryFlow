@@ -3,7 +3,9 @@ import { describe, expect, test } from "vitest";
 import { itemOf, lineOf, nodeOf, snapshotOf } from "../../tests/snapshot";
 import type { ItemKind } from "../generated/ItemKind";
 import type { NodeKind } from "../generated/NodeKind";
-import { NODE_RADIUS, sceneOf } from "./scene";
+import type { Snapshot } from "../generated/Snapshot";
+import { NODE_RADIUS } from "./board";
+import { type Overlay, sceneOf } from "./scene";
 
 const from = nodeOf({ id: "n1", x: 100, y: 100 });
 const right = nodeOf({ id: "n2", x: 500, y: 100 });
@@ -126,5 +128,76 @@ describe("ノード", () => {
   test("過密ゲージの値をそのまま伝える", () => {
     const shown = sceneOf(snapshotOf({ nodes: [nodeOf({ overflow: 0.35 })] })).nodes;
     expect(shown[0]?.overflow).toBe(0.35);
+  });
+});
+
+describe("操作の途中の様子", () => {
+  const board = snapshotOf({ nodes, lines: [lineOf({ id: 7, from: "n1", to: "n2" })] });
+  const candidates = [
+    { to: "n2", cost: 12 },
+    { to: "n3", cost: 0 },
+  ];
+  const away = { x: 300, y: 300 };
+
+  test("操作していなければ、強調も仮の線もない", () => {
+    expect(sceneOf(board)).toMatchObject({ targets: [], lines: [{ hovered: false }] });
+    expect(sceneOf(board).preview).toBeUndefined();
+  });
+
+  test("つなげる相手をすべて強調し、重ねた相手を区別する", () => {
+    const { targets } = sceneOf(board, { pointer: right, drag: { from: "n1", candidates } });
+    expect(targets).toEqual([
+      { x: 500, y: 100, hovered: true },
+      { x: 100, y: 500, hovered: false },
+    ]);
+  });
+
+  test("仮の線は、押したノードからポインタまで引く", () => {
+    const { preview } = sceneOf(board, { pointer: away, drag: { from: "n1", candidates } });
+    expect(preview).toEqual({ from: { x: 100, y: 100 }, to: away });
+  });
+
+  test("つなげる相手に重ねたら、中心に吸い付け、必要な残量を示す", () => {
+    const pointer = { x: 510, y: 95 };
+    const { preview } = sceneOf(board, { pointer, drag: { from: "n1", candidates } });
+    expect(preview).toMatchObject({
+      to: { x: 500, y: 100 },
+      allowed: true,
+      note: "必要な残量 12",
+    });
+  });
+
+  test("撤去中の区間に重ねたら、撤去の取り消しになることを示す", () => {
+    const { preview } = sceneOf(board, { pointer: below, drag: { from: "n1", candidates } });
+    expect(preview).toMatchObject({ allowed: true, note: "撤去を取り消す" });
+  });
+
+  test("つなげない相手に重ねたら、文字でも示す", () => {
+    const drag = { from: "n2", candidates: [] };
+    const { preview, targets } = sceneOf(board, { pointer: below, drag });
+    expect(preview).toMatchObject({ allowed: false, note: "つなげません" });
+    expect(targets).toEqual([]);
+  });
+
+  test("候補が届くまでと、押したノードの上では、つなげるかを示さない", () => {
+    const waiting = { from: "n1", candidates: undefined };
+    expect(sceneOf(board, { pointer: right, drag: waiting }).preview).toEqual({
+      from: { x: 100, y: 100 },
+      to: { x: 500, y: 100 },
+    });
+    const onSelf = sceneOf(board, { pointer: from, drag: { from: "n1", candidates } }).preview;
+    expect(onSelf).toEqual({ from: { x: 100, y: 100 }, to: { x: 100, y: 100 } });
+  });
+
+  test("指しているラインを示す。ドラッグ中、撤去中、プレイ中以外は示さない", () => {
+    const pointer = { x: 300, y: 104 };
+    const hovered = (snapshot: Snapshot, overlay: Overlay) =>
+      sceneOf(snapshot, overlay).lines.map((line) => line.hovered);
+    expect(hovered(board, { pointer })).toEqual([true]);
+    expect(hovered(board, { pointer: away })).toEqual([false]);
+    expect(hovered(board, { pointer, drag: { from: "n1", candidates } })).toEqual([false]);
+    expect(hovered({ ...board, phase: "CLEAR" }, { pointer })).toEqual([false]);
+    const draining = snapshotOf({ nodes, lines: [lineOf({ draining: true })] });
+    expect(hovered(draining, { pointer })).toEqual([false]);
   });
 });

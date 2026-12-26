@@ -39,6 +39,7 @@ export function fakeContext(): { context: CanvasRenderingContext2D; calls: Call[
               if (name === "restore") style = saved.pop() ?? INITIAL;
               if (name === "setLineDash") style = { ...style, lineDash: args[0] as number[] };
               calls.push({ name, args, style });
+              return name === "measureText" ? { width: 40 } : undefined;
             },
       set: (_, name: string, value: unknown) => {
         style = { ...style, [name]: value };
@@ -47,4 +48,53 @@ export function fakeContext(): { context: CanvasRenderingContext2D; calls: Call[
     },
   );
   return { context: context as CanvasRenderingContext2D, calls };
+}
+
+/** 表示の大きさが決まった Canvas。画素数を変えた回数と、ポインタの捕捉を数える。 */
+export class FakeCanvas extends EventTarget {
+  readonly calls: Call[];
+  readonly pixels = { width: 300, height: 150 };
+  readonly captured: number[] = [];
+  resized = 0;
+  readonly #context: CanvasRenderingContext2D;
+
+  constructor(
+    public clientWidth: number,
+    public clientHeight: number,
+  ) {
+    super();
+    const { context, calls } = fakeContext();
+    this.#context = context;
+    this.calls = calls;
+  }
+
+  get width(): number {
+    return this.pixels.width;
+  }
+
+  set width(width: number) {
+    this.resized += 1;
+    this.pixels.width = width;
+  }
+
+  get height(): number {
+    return this.pixels.height;
+  }
+
+  set height(height: number) {
+    this.pixels.height = height;
+  }
+
+  getContext(): CanvasRenderingContext2D {
+    return this.#context;
+  }
+
+  setPointerCapture(pointerId: number): void {
+    this.captured.push(pointerId);
+  }
+}
+
+export function fakeCanvas(clientWidth: number, clientHeight: number) {
+  const canvas = new FakeCanvas(clientWidth, clientHeight);
+  return { canvas, element: canvas as unknown as HTMLCanvasElement, calls: canvas.calls };
 }

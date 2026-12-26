@@ -1,14 +1,17 @@
 import type { Snapshot } from "../generated/Snapshot";
 import type { Speed } from "../generated/Speed";
-import { fitBoard, pixelSize } from "./board";
+import { fitBoard, pixelSize, type Point, toBoard } from "./board";
 import { drawScene } from "./draw";
 import { Playback } from "./playback";
-import { sceneOf } from "./scene";
+import { type Overlay, sceneOf } from "./scene";
 
 /** 盤面の画面。届いたスナップショットを、画面の更新に合わせて描き続ける。 */
 export class BoardScreen {
   /** 再生速度。Rust 側に伝えた値と合わせる。 */
   speed: Speed = 1;
+
+  /** 操作の途中の様子。描画のたびに読む。 */
+  overlay: () => Overlay = () => ({});
 
   readonly #canvas: HTMLCanvasElement;
   readonly #context: CanvasRenderingContext2D;
@@ -35,6 +38,14 @@ export class BoardScreen {
     this.#playback.push(snapshot);
   }
 
+  /** Canvas の左上から測った位置を、盤面の座標に直す。まだ盤面がなければ `undefined`。 */
+  locate(offset: Point): Point | undefined {
+    const board = this.#playback.frame()?.board;
+    if (!board) return undefined;
+    const view = { width: this.#canvas.clientWidth, height: this.#canvas.clientHeight };
+    return toBoard(fitBoard(view, board), offset);
+  }
+
   readonly #draw = (now: number): void => {
     requestAnimationFrame(this.#draw);
     const seconds = (now - (this.#last ?? now)) / 1000;
@@ -45,7 +56,7 @@ export class BoardScreen {
 
     this.#fitPixels();
     const fit = fitBoard(this.#canvas, frame.board);
-    drawScene(this.#context, this.#canvas, fit, sceneOf(frame), now / 1000);
+    drawScene(this.#context, this.#canvas, fit, sceneOf(frame, this.overlay()), now / 1000);
   };
 
   /** Canvas の画素を、画面の画素と1対1にする。大きさを変えると絵が消えるため、違うときだけ直す。 */

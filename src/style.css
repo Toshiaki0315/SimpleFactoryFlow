@@ -6,10 +6,33 @@
 
 body {
   margin: 0;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 #board {
   display: block;
   width: 100vw;
   height: 100vh;
+  touch-action: none;
+}
+
+#notice {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  margin: 0;
+  padding: 10px 18px;
+  border-radius: 8px;
+  background: #22262a;
+  color: #ffffff;
+  font-size: 14px;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+#notice:empty {
+  display: none;
 }

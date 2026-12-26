@@ -19,10 +19,11 @@ SimpleFactoryFlow/
 ├── index.html
 ├── src/                    # TypeScript
 │   ├── main.ts             # 起動と組み立てだけ
+│   ├── app.ts              # 表示と操作を Rust 側のゲームにつなぐ
 │   ├── bridge/             # invoke / Channel の窓口
-│   ├── input/              # ポインタ・キー → 操作
-│   ├── view/               # board（座標変換）、playback（補間）、scene（描く内容）、draw（Canvas）、screen（描画の繰り返し）、当たり判定
-│   ├── ui/                 # HUD、モーダル、案内
+│   ├── input/              # listen（ポインタ・キーの受け取り）、wiring（接続と撤去）、speed（再生速度）
+│   ├── view/               # board（座標変換）、playback（補間）、scene（描く内容）、draw（Canvas）、screen（描画の繰り返し）、hit（当たり判定）
+│   ├── ui/                 # お知らせ、エラーの文言、HUD、モーダル、案内
 │   └── generated/          # Rust から生成した型（手で編集しない）
 ├── tests/                  # TypeScript のテストで使う部品
 ├── crates/core/            # パッケージ名は factory-core（Rust 標準の core と区別する）
@@ -81,7 +82,7 @@ SimpleFactoryFlow/
 | `load_records` | なし | 記録 |
 | `mark_tutorial_seen` | なし | なし |
 
-- `connection_candidates` は、ドラッグの開始時と、ドラッグ中にノード数・残量・接続数が変わったときに呼ぶ。最終的な可否は `connect_nodes` が決める
+- `connection_candidates` は、ドラッグの開始時と、ドラッグ中にノード数・残量・接続数が変わったときに呼ぶ。最終的な可否は `connect_nodes` が決める。答えが前後して届いたら、最後の問い合わせの答えだけを使う
 - 操作を断ったときは、`{ "kind": "wrong_order" }` の形のエラー（`GameError`）で失敗する。残量不足だけは必要な量 `required` も付く
 - 型は `ts-rs` で Rust から生成し、手書きの重複を避ける。`ts-rs` はテストのときだけ使い、アプリには含めない
 - 生成した型は `cargo test` のたびに `src/generated/` へ書き出す（置き場所は `.cargo/config.toml`）。Rust の型を変えたら一緒にコミットする。忘れると CI が失敗する
