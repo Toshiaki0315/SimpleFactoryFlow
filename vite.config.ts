@@ -17,6 +17,8 @@ export default defineConfig({
   },
   test: {
     include: ["src/**/*.test.ts"],
+    // 指定しないと、テストから読んだ CSS が空になる
+    css: { include: /style\.css\?raw$/ },
     coverage: {
       provider: "v8",
       // テストのないファイルも集計に含める

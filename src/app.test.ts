@@ -116,6 +116,7 @@ beforeEach(() => {
   vi.stubGlobal("window", globalThis);
   vi.stubGlobal("document", page);
   vi.stubGlobal("devicePixelRatio", 1);
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
   vi.stubGlobal("requestAnimationFrame", (frame: (now: number) => void) => frames.push(frame));
   vi.stubGlobal("addEventListener", keys.addEventListener.bind(keys));
   mockIPC((command, args) => {

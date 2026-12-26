@@ -58,7 +58,11 @@ export class Panel {
         const button = element("button", "");
         button.type = "button";
         button.append(element("strong", "", label));
-        if (detail !== undefined) button.append(element("span", "", detail));
+        if (detail !== undefined) {
+          button.append(element("span", "", detail));
+          // そのままでは、名前と説明が続けて読み上げられる
+          button.setAttribute("aria-label", `${label}、${detail}`);
+        }
         button.addEventListener("click", () => {
           this.#act(action);
         });
@@ -84,6 +88,8 @@ function facts(content: PanelContent): HTMLElement {
 function notes(content: PanelContent): HTMLElement[] {
   if (!content.notes) return [];
   const list = element("ol", "notes");
+  // Safari は、印を消した一覧を一覧として読み上げない
+  list.setAttribute("role", "list");
   list.append(
     ...content.notes.map(({ label, detail }) => {
       const item = element("li", "");

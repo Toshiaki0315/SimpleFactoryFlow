@@ -15,6 +15,8 @@ export class BoardScreen {
 
   readonly #canvas: HTMLCanvasElement;
   readonly #context: CanvasRenderingContext2D;
+  /** 「視差効果を減らす」の設定。遊んでいる間に変わることもある。 */
+  readonly #reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   #playback = new Playback();
   /** 前に描いた時刻（ミリ秒）。 */
   #last: number | undefined;
@@ -56,7 +58,8 @@ export class BoardScreen {
 
     this.#fitPixels();
     const fit = fitBoard(this.#canvas, frame.board);
-    drawScene(this.#context, this.#canvas, fit, sceneOf(frame, this.overlay()), now / 1000);
+    const blink = this.#reducedMotion.matches ? undefined : now / 1000;
+    drawScene(this.#context, this.#canvas, fit, sceneOf(frame, this.overlay()), blink);
   };
 
   /** Canvas の画素を、画面の画素と1対1にする。大きさを変えると絵が消えるため、違うときだけ直す。 */

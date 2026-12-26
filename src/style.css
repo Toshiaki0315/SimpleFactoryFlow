@@ -187,8 +187,9 @@ main:has(~ #panel[open]) #paused {
   pointer-events: none;
 }
 
+/* 読み上げの対象から外れないように、表示したまま大きさをなくす */
 #notice:empty {
-  display: none;
+  padding: 0;
 }
 
 /* 選択や結果の画面 */

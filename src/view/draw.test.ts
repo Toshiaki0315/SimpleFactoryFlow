@@ -52,6 +52,30 @@ function nodeShape(changes: Partial<NodeShape> = {}): NodeShape {
   };
 }
 
+/** 色の明るさ（WCAG の相対輝度）。 */
+function luminance(color = ""): number {
+  const [red = NaN, green = NaN, blue = NaN] = [1, 3, 5].map((start) => {
+    const value = parseInt(color.slice(start, start + 2), 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+/** 2つの色の明るさの差。1（同じ）から 21（黒と白）まで。 */
+function contrast(a?: string, b?: string): number {
+  const [dark = NaN, light = NaN] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+  return (light + 0.05) / (dark + 0.05);
+}
+
+/** 書いた文字のうち `text` と、そのすぐ前に塗った色。 */
+function textOn(calls: Call[], text: string): { color?: string; under?: string } {
+  const index = calls.findIndex((call) => call.name === "fillText" && call.args[0] === text);
+  return {
+    color: calls[index]?.style.fillStyle,
+    under: named(calls.slice(0, index), "fill").at(-1)?.style.fillStyle,
+  };
+}
+
 /** 形を比べるための、命令と引数の並び。 */
 function shapeOf(calls: Call[]): string {
   return JSON.stringify(calls.map(({ name, args }) => [name, args]));
@@ -135,6 +159,22 @@ describe("矢印", () => {
     for (const look of looks) expect(look.scale).toBeGreaterThan(1);
   });
 
+  test("動きを減らすときは、強調した矢印を点滅させず、一番目立つ姿のまま示す", () => {
+    const look = (seconds: number | undefined) => {
+      const { context, calls } = fakeContext();
+      drawScene(context, pixels, fit, { ...empty, arrows: [emphasized] }, seconds);
+      return {
+        scale: named(calls, "scale")[0]?.args[0] as number,
+        alpha: named(calls, "fill").at(-1)?.style.globalAlpha ?? 0,
+      };
+    };
+    const still = look(undefined);
+    for (let seconds = 0; seconds < 1; seconds += 0.05) {
+      expect(still.scale).toBeGreaterThanOrEqual(look(seconds).scale);
+      expect(still.alpha).toBeGreaterThanOrEqual(look(seconds).alpha);
+    }
+  });
+
   test("強調した矢印は、ほかの矢印に隠れないように、あとから描く", () => {
     const calls = draw({ arrows: [emphasized, { ...arrow, x: 70 }] });
     expect(named(calls, "translate").map((call) => call.args[0])).toEqual([70, 50]);
@@ -183,12 +223,40 @@ describe("ノードと物資", () => {
     expect(text).toMatchObject({ name: "fillText", args: edge?.args });
   });
 
-  test("名札を書き、満杯なら色を変える", () => {
+  test("満杯の名札は、塗った札に文字を抜いて示し、色がなくても見分けられる", () => {
     const [normal, full] = [false, true].map((value) =>
-      named(draw({ nodes: [nodeShape({ full: value })] }), "fillText").at(0),
-    );
-    expect(normal?.args[0]).toBe("仕入れ 0/6");
-    expect(full?.style.fillStyle).not.toBe(normal?.style.fillStyle);
+      draw({ nodes: [nodeShape({ full: value })] }),
+    ) as [Call[], Call[]];
+    expect(named(normal, "fillText")[0]?.args[0]).toBe("仕入れ 0/6");
+    expect(named(normal, "roundRect")).toEqual([]);
+    expect(contrast(textOn(normal, "仕入れ 0/6").color, paper())).toBeGreaterThan(4.5);
+
+    expect(named(full, "roundRect")).toHaveLength(1);
+    const [x, y, width, height] = named(full, "roundRect")[0]?.args as number[];
+    const [, right, baseline] = named(full, "fillText")[0]?.args as [string, number, number];
+    expect(x).toBeLessThan(right - 40);
+    expect((x ?? 0) + (width ?? 0)).toBeGreaterThan(right);
+    expect(y).toBeLessThan(baseline - 8);
+    expect((y ?? 0) + (height ?? 0)).toBeGreaterThan(baseline);
+    // 地の色とも、文字とも、明るさが違う
+    const { color, under } = textOn(full, "仕入れ 0/6");
+    expect(contrast(under, paper())).toBeGreaterThan(3);
+    expect(luminance(color)).toBeGreaterThan(luminance(under));
+  });
+
+  test("色を塗った札やアイコンの文字は、背景と 4.5:1 以上の差をつける", () => {
+    const warned = draw({ nodes: [nodeShape({ full: true, overflow: 0.5, cause: true })] });
+    const note = (allowed: boolean) =>
+      textOn(draw({ preview: { ...preview, allowed, note: "札" } }), "札");
+    for (const { color, under } of [
+      textOn(warned, "仕入れ 0/6"),
+      textOn(warned, "!"),
+      textOn(warned, "パンク"),
+      note(true),
+      note(false),
+    ]) {
+      expect(contrast(color, under)).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });
 
@@ -208,6 +276,14 @@ describe("過密ゲージ", () => {
       named(draw({ nodes: [nodeShape({ overflow })] }), "fillText").map((call) => call.args[0]);
     expect(texts(0.01)).toContain("!");
     expect(texts(0)).not.toContain("!");
+  });
+
+  test("警告中のノードは、色がなくても普段より沈まないように、外形を太くする", () => {
+    const [normal, warned] = [0, 0.01].map(
+      (overflow) => named(draw({ nodes: [nodeShape({ overflow })] }), "stroke")[0]?.style,
+    );
+    expect(warned?.strokeStyle).not.toBe(normal?.strokeStyle);
+    expect(warned?.lineWidth).toBeGreaterThan(normal?.lineWidth ?? Infinity);
   });
 
   test("0 なら、円弧を描かない", () => {

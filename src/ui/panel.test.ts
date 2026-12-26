@@ -65,6 +65,17 @@ test("説明を、順番のある箇条書きにする", () => {
     "線をつなぐドラッグします",
     "撤去する右クリックします",
   ]);
+  // 印を消した一覧は、そのままでは一覧として読み上げられない
+  expect(list?.attributes.get("role")).toBe("list");
+});
+
+test("説明のあるボタンは、名前と説明を区切って読み上げる", () => {
+  panel.show(content);
+  const [card, ...others] = dialog.all("button");
+  expect(card?.attributes.get("aria-label")).toBe("高速コンベア、×1.4");
+  // 説明がなければ、書いてある文字をそのまま読み上げる
+  expect(others).toHaveLength(2);
+  for (const button of others) expect(button.attributes.has("aria-label")).toBe(false);
 });
 
 test("説明がなければ、箇条書きを置かない", () => {

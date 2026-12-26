@@ -5,6 +5,9 @@ import { itemOf, lineOf, nodeOf, snapshotOf } from "../../tests/snapshot";
 import type { Snapshot } from "../generated/Snapshot";
 import { BoardScreen } from "./screen";
 
+/** 「視差効果を減らす」の設定。 */
+let motion = { matches: false };
+
 /** 予約された描画。 */
 let frames: ((now: number) => void)[] = [];
 
@@ -30,7 +33,11 @@ function movingAt(elapsedSeconds: number, progress: number): Snapshot {
 
 beforeEach(() => {
   frames = [];
+  motion = { matches: false };
   vi.stubGlobal("devicePixelRatio", 2);
+  vi.stubGlobal("matchMedia", (query: string) =>
+    query === "(prefers-reduced-motion: reduce)" ? motion : { matches: false },
+  );
   vi.stubGlobal("requestAnimationFrame", (frame: (now: number) => void) => frames.push(frame));
 });
 
@@ -158,4 +165,28 @@ describe("描画の繰り返し", () => {
     expect(itemX(calls)).toBeCloseTo(100);
     expect(screen.speed).toBe(1);
   });
+});
+
+test("「視差効果を減らす」の間は点滅を止め、設定を戻すとまた点滅する", () => {
+  const { element, calls } = fakeCanvas(1200, 772);
+  const screen = new BoardScreen(element);
+  const branches = [
+    lineOf({ id: 1, to: "n2", next: true }),
+    lineOf({ id: 2, to: "n3", next: false }),
+  ];
+  screen.show(
+    snapshotOf({ nodes: [...nodes, nodeOf({ id: "n3", x: 1000, y: 500 })], lines: branches }),
+  );
+  /** 続けて描いたときの、強調した矢印の大きさ。 */
+  const sizes = (start: number) => {
+    calls.length = 0;
+    for (const now of [0, 100, 200]) nextFrame(start + now);
+    return calls.filter((call) => call.name === "scale").map((call) => call.args[0]);
+  };
+  expect(new Set(sizes(0)).size).toBe(3);
+  motion.matches = true;
+  expect(sizes(300)).toHaveLength(3);
+  expect(new Set(sizes(600)).size).toBe(1);
+  motion.matches = false;
+  expect(new Set(sizes(900)).size).toBe(3);
 });

@@ -37,8 +37,9 @@ TypeScript のテストで使う部品（スナップショット、描画の命
 | `src/view`、`src/input` | 座標変換、当たり判定、補間、操作の変換を純粋関数として検証 |
 | 描画 | 描く内容を決める処理を分けて検証。Canvas は模擬の context で呼び出しを確認 |
 | `src/ui`、`src/app.ts` | 画面に出す内容は純粋関数として検証。組み立てと画面の切り替えは、部品の代わりと模擬の invoke で確認 |
+| `index.html`、`src/style.css` | 読み上げに必要な属性と指定が残っているかを、`src/page.test.ts` で文字として確認 |
 | `src/bridge` | `@tauri-apps/api/mocks` で invoke を模擬 |
-| 実機 | 見た目、操作感、トラックパッド、`.app` の起動は手動で確認 |
+| 実機 | 見た目、操作感、トラックパッド、VoiceOver での読み上げ、`.app` の起動は手動で確認 |
 
 macOS の Tauri では公式の WebDriver による自動操作が使えない前提で、E2E は必須にしない。
 

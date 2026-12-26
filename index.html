@@ -32,14 +32,14 @@
           <button id="speed-1" type="button" title="1倍速（1）">1倍</button>
           <button id="speed-2" type="button" title="2倍速（2）">2倍</button>
         </div>
-        <button id="menu" type="button">ステージ</button>
+        <button id="menu" type="button" aria-haspopup="dialog">ステージ</button>
       </div>
     </header>
     <main>
-      <canvas id="board"></canvas>
+      <canvas id="board" role="img" aria-label="工場の盤面"></canvas>
       <p id="paused" hidden>一時停止中（Space で再開）</p>
     </main>
     <p id="notice" role="status"></p>
-    <dialog id="panel"></dialog>
+    <dialog id="panel" aria-describedby="notice"></dialog>
   </body>
 </html>

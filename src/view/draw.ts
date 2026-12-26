@@ -19,9 +19,10 @@ const GRID = "rgba(34, 38, 42, 0.05)";
 const INK = "#22262a";
 const WHITE = "#ffffff";
 const BOX = "#e5c89e";
-const ALERT = "#d94343";
+// 白い文字を重ねても読める濃さにする
+const ALERT = "#c93636";
 const LABEL = "#5f666d";
-const GO = "#1f8f4f";
+const GO = "#1b7a43";
 
 const FONT = "system-ui, sans-serif";
 
@@ -48,13 +49,14 @@ const BLINK_SPEED = 8;
  * 盤面を描く。
  *
  * `pixels` は Canvas の画素数、`fit` は盤面を画素に直す倍率と余白、`seconds` は点滅に使う時刻。
+ * 点滅させないときは `undefined` にする。
  */
 export function drawScene(
   context: Context,
   pixels: Size,
   fit: BoardFit,
   scene: Scene,
-  seconds: number,
+  seconds: number | undefined,
 ): void {
   drawBackground(context, pixels, fit);
   context.setTransform(fit.scale, 0, 0, fit.scale, fit.offsetX, fit.offsetY);
@@ -163,12 +165,12 @@ function drawTag(context: Context, { x, y }: Point, text: string, color: string)
   context.restore();
 }
 
-function drawArrow(context: Context, arrow: ArrowShape, seconds: number): void {
+function drawArrow(context: Context, arrow: ArrowShape, seconds: number | undefined): void {
   context.save();
   context.translate(arrow.x, arrow.y);
   context.rotate(arrow.angle);
   if (arrow.emphasized) {
-    const wave = (1 + Math.sin(seconds * BLINK_SPEED)) / 2;
+    const wave = seconds === undefined ? 1 : (1 + Math.sin(seconds * BLINK_SPEED)) / 2;
     const scale = 1.3 + 0.3 * wave;
     context.scale(scale, scale);
     context.globalAlpha = 0.8 + 0.2 * wave;
@@ -212,8 +214,9 @@ function drawItem(context: Context, item: ItemShape, size: number): void {
 function drawNode(context: Context, node: NodeShape): void {
   context.save();
   context.translate(node.x, node.y);
+  // 赤は黒より明るいため、色が分からないと薄く見える。その分を太さで補う
   context.strokeStyle = node.overflow > 0 ? ALERT : INK;
-  context.lineWidth = 4;
+  context.lineWidth = node.overflow > 0 ? 6 : 4;
   context.lineJoin = "round";
   context.fillStyle = WHITE;
   outline(context, node.kind);
@@ -221,17 +224,33 @@ function drawNode(context: Context, node: NodeShape): void {
   context.stroke();
   drawIcon(context, node.kind);
 
-  context.fillStyle = node.full ? ALERT : LABEL;
-  context.font = `700 11px ${FONT}`;
-  context.textAlign = "right";
-  // 真上は警告、右は送り出しの矢印が使うため、左上に置く
-  context.strokeStyle = PAPER;
-  context.strokeText(node.label, -20, -36);
-  context.fillText(node.label, -20, -36);
+  drawLabel(context, node);
   if (node.overflow > 0) drawGauge(context, node.overflow);
   context.restore();
 
   for (const item of node.stock) drawItem(context, item, STOCK_SIZE);
+}
+
+/** 名札を書く。満杯なら塗った札にして、色が分からなくても見分けられるようにする。 */
+function drawLabel(context: Context, { label, full }: NodeShape): void {
+  // 真上は警告、右は送り出しの矢印が使うため、左上に置く
+  const [right, baseline] = [-20, -36];
+  context.font = `700 11px ${FONT}`;
+  context.textAlign = "right";
+  context.strokeStyle = PAPER;
+  if (full) {
+    const width = context.measureText(label).width + 10;
+    context.beginPath();
+    context.roundRect(right + 5 - width, baseline - 12, width, 16, 4);
+    context.fillStyle = ALERT;
+    context.stroke();
+    context.fill();
+    context.fillStyle = WHITE;
+  } else {
+    context.strokeText(label, right, baseline);
+    context.fillStyle = LABEL;
+  }
+  context.fillText(label, right, baseline);
 }
 
 /** 工程ごとの、ノードの外形をたどる。 */
