@@ -65,6 +65,7 @@ npm run lint           # clippy / rustfmt / ESLint / Prettier / tsc
 npm run format         # Prettier と rustfmt で整形
 npm run check          # lint + coverage。完了前に必ず実行
 npm run tauri build    # .app / .dmg を作成
+npm run dist           # 配布用の .app / .dmg を作成し、検査する
 ```
 プロトタイプは今すぐ使える。
 ```bash

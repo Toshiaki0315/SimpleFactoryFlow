@@ -4,6 +4,7 @@ description = "工場の4工程を線でつなぐ、ミニマルな物流パズ�
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lib]

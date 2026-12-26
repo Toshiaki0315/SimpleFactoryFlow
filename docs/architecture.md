@@ -124,6 +124,8 @@ SimpleFactoryFlow/
 ## 7. アプリ設定
 - 表示名 `Simple Factory Flow`、識別子 `com.toshiaki0315.simplefactoryflow`
 - 識別子は保存場所に使われるため、配布後は変えない
-- 最低 macOS 13、Universal Binary（Apple Silicon / Intel）
-- CSP を設定し、capabilities は `core:default` を出発点に不要なものを外す
-- 署名と公証をしない場合、他の Mac では Gatekeeper の警告が出る。自分以外に配る前に対応を決める
+- 最低 macOS 13、Apple シリコン専用。Intel Mac では動かない
+- CSP を設定する。capabilities は空にする。自作のコマンドと `Channel` は、許可しなくても使える。Tauri のほかの機能を使うときは、必要な権限だけを足す
+- 証明書を使わない簡易署名（アドホック署名）を付ける。付けないと、中身が署名と一致せず、壊れたアプリとして扱われるおそれがある。公証は受けないため、他の Mac では初回に Gatekeeper の警告が出る（開き方は README）
+- 配布物は `npm run dist` で作る。実行ファイルにビルドした人のパスを残さず、できたものを `scripts/verify-bundle.sh` で検査する。CI でも同じことをする
+- 部品のライセンス表示は、ビルドのたびに `scripts/licenses.mjs` が依存の一覧から作り、アプリの中に入れる。本文が見つからない部品があれば、ビルドを失敗させる

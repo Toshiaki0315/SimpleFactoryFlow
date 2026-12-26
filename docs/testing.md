@@ -12,7 +12,7 @@ TDD（Red → Green → Refactor）で進める。カバレッジは **Rust・Ty
 cargo llvm-cov --workspace --fail-under-lines 80 --ignore-filename-regex 'src-tauri/src/(main|lib)\.rs'
 ```
 
-GitHub Actions（`.github/workflows/ci.yml`）が、`main` への push と PR の更新のたびに `npm run check` と署名なしのビルドを macOS で実行する。
+GitHub Actions（`.github/workflows/ci.yml`）が、`main` への push と PR の更新のたびに `npm run check` と、配布物の作成・検査（`npm run dist`）を macOS で実行する。
 
 80% は下限であり目標ではない。`crates/core` はルールの中心なので 90% 以上を目安にする。
 
@@ -39,6 +39,7 @@ TypeScript のテストで使う部品（スナップショット、描画の命
 | `src/ui`、`src/app.ts` | 画面に出す内容は純粋関数として検証。組み立てと画面の切り替えは、部品の代わりと模擬の invoke で確認 |
 | `index.html`、`src/style.css` | 読み上げに必要な属性と指定が残っているかを、`src/page.test.ts` で文字として確認 |
 | `src/bridge` | `@tauri-apps/api/mocks` で invoke を模擬 |
+| 配布物 | `scripts/verify-bundle.sh` で、`.app` と `.dmg` の署名、必要な macOS、使うライブラリ、ライセンス表示などを確認。版と権限は `src/distribution.test.ts` |
 | 実機 | 見た目、操作感、トラックパッド、VoiceOver での読み上げ、`.app` の起動は手動で確認 |
 
 macOS の Tauri では公式の WebDriver による自動操作が使えない前提で、E2E は必須にしない。

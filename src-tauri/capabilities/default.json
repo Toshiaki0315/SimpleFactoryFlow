@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "メインウィンドウの権限",
+  "description": "メインウィンドウの権限。自作のコマンドと Channel だけを使うため、何も許可しない",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": []
 }
