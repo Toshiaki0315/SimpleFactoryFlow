@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
@@ -12,6 +13,8 @@ use tauri::{App, WebviewWindow, WebviewWindowBuilder};
 
 use super::{handler, seed_from_time};
 use crate::session::Session;
+use crate::storage::Storage;
+use crate::storage::tests::TempFolder;
 
 const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -19,14 +22,18 @@ const PATIENCE: Duration = Duration::from_secs(10);
 struct Screen {
     window: WebviewWindow<MockRuntime>,
     snapshots: Receiver<Value>,
+    folder: TempFolder,
     _app: App<MockRuntime>,
 }
 
 impl Screen {
     fn open() -> Self {
         let (sender, snapshots) = mpsc::channel();
+        let folder = TempFolder::new();
+        let storage = Arc::new(Storage::open(folder.path()));
         let app = mock_builder()
-            .manage(Session::new(GameConfig::embedded().unwrap()))
+            .manage(Arc::clone(&storage))
+            .manage(Session::new(GameConfig::embedded().unwrap(), storage))
             .channel_interceptor(move |_, _, _, body| {
                 if let InvokeResponseBody::Json(text) = body {
                     let _ = sender.send(serde_json::from_str(text).unwrap());
@@ -42,6 +49,7 @@ impl Screen {
         Self {
             window,
             snapshots,
+            folder,
             _app: app,
         }
     }
@@ -157,4 +165,31 @@ fn 週末でなければ_カイゼンの選択を断る() {
     );
     let unknown = screen.call("choose_upgrade", json!({ "upgradeId": "unknown" }));
     assert!(unknown.unwrap_err().is_string(), "種類の名前を確かめる");
+}
+
+#[test]
+fn 記録を読み_案内を見たことを残せる() {
+    let screen = Screen::open();
+    assert_eq!(
+        screen.call("load_records", json!({})),
+        Ok(json!({ "tutorialSeen": false, "stages": {} }))
+    );
+    assert_eq!(
+        screen.call("mark_tutorial_seen", json!({})),
+        Ok(Value::Null)
+    );
+    assert_eq!(
+        screen.call("load_records", json!({})),
+        Ok(json!({ "tutorialSeen": true, "stages": {} }))
+    );
+}
+
+#[test]
+fn 記録を残せなければ_理由を返す() {
+    let screen = Screen::open();
+    std::fs::create_dir(screen.folder.path().join("records.json.tmp")).unwrap();
+    assert_eq!(
+        screen.call("mark_tutorial_seen", json!({})),
+        Err(json!({ "kind": "save_failed" }))
+    );
 }

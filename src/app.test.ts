@@ -7,6 +7,7 @@ import { fakeDocument, FakeElement } from "../tests/dom";
 import { fire } from "../tests/events";
 import { itemOf, lineOf, nodeOf, snapshotOf } from "../tests/snapshot";
 import { App, type AppParts } from "./app";
+import type { Records } from "./generated/Records";
 import type { Snapshot } from "./generated/Snapshot";
 
 interface Call {
@@ -17,6 +18,8 @@ interface Call {
 let calls: Call[] = [];
 let frames: ((now: number) => void)[] = [];
 let failure: unknown;
+/** `load_records` の答え。 */
+let records: Records | Promise<Records> = { tutorialSeen: false, stages: {} };
 let keys = new EventTarget();
 /** 受け口ごとの、送った数。 */
 let sent = new Map<number, number>();
@@ -33,9 +36,10 @@ const stages = [
   { id: "stage-2", name: "量産ライン", targetShipped: 250 },
 ];
 
-/** ゲームを始めたあとに呼ばれたコマンド。 */
+/** 最初のゲームを始めたあとに呼ばれたコマンド。やり直しは含まない。 */
 function commands(): Call[] {
-  return calls.filter((call) => !["list_stages", "start_game"].includes(call.command));
+  const first = calls.findIndex((call) => call.command === "start_game");
+  return calls.slice(first).filter((call) => call.command !== "start_game");
 }
 
 /** 始めたステージ。 */
@@ -101,6 +105,7 @@ beforeEach(() => {
   calls = [];
   frames = [];
   failure = undefined;
+  records = { tutorialSeen: false, stages: {} };
   sent = new Map();
   keys = new EventTarget();
   vi.stubGlobal("window", globalThis);
@@ -111,6 +116,7 @@ beforeEach(() => {
   mockIPC((command, args) => {
     calls.push({ command, args });
     if (command === "list_stages") return stages;
+    if (command === "load_records" && failure === undefined) return records;
     if (failure !== undefined) return Promise.reject(failure as Error);
     return command === "connection_candidates" ? [] : null;
   });
@@ -318,6 +324,14 @@ describe("ステージの選択", () => {
     expect(commands().map((call) => call.args)).toEqual([{ speed: 0 }, { speed: 1 }]);
   });
 
+  test("起動時に記録を読めなくても、理由を出し、ステージは選べる", async () => {
+    failure = { kind: "save_failed" };
+    const { dialog, notice } = await opened();
+    await settled();
+    expect(notice.textContent).toBe("記録を保存できませんでした");
+    expect(dialog.textContent).toContain("1 町工場");
+  });
+
   test("始められなければ、理由を出し、もう一度選べる", async () => {
     const { dialog, notice } = await opened();
     failure = { kind: "unknown_stage" };
@@ -384,9 +398,67 @@ describe("クリアとゲームオーバー", () => {
   test("クリアすると開き、次のステージへ進める", async () => {
     const { dialog } = await started();
     send({ ...board, phase: "CLEAR", shippedCount: 100, elapsedSeconds: 176 });
+    await settled();
     expect(dialog.textContent).toContain("2分56秒");
     dialog.press("次のステージへ");
     expect(startedStages()).toEqual(["stage-1", "stage-2"]);
+  });
+
+  /** 2つのステージの、最短のクリアタイム。 */
+  const recordsOf = (first: number, second: number): Records => ({
+    tutorialSeen: false,
+    stages: {
+      "stage-1": { clearCount: 4, bestTimeSeconds: first },
+      "stage-2": { clearCount: 1, bestTimeSeconds: second },
+    },
+  });
+
+  test("続けて更新しても、直前の記録と比べる", async () => {
+    records = recordsOf(200, 90);
+    const { app, dialog } = await started();
+    for (const [best, label] of [
+      [180, "自己ベスト更新3分00秒"],
+      [180, "自己ベスト3分00秒"],
+      [150, "自己ベスト更新2分30秒"],
+    ] as const) {
+      records = recordsOf(best, 90);
+      send({ ...board, phase: "CLEAR", elapsedSeconds: 180 });
+      await settled();
+      expect(dialog.textContent).toContain(label);
+      await app.start("stage-1");
+      send(board);
+    }
+  });
+
+  test("クリアしたら記録を読み、今のステージの自己ベストを示す", async () => {
+    records = recordsOf(150, 90);
+    const { dialog } = await started();
+    send({ ...board, phase: "CLEAR", elapsedSeconds: 176 });
+    await settled();
+    expect(commands()).toEqual([{ command: "load_records", args: {} }]);
+    expect(dialog.textContent).toContain("自己ベスト2分30秒");
+  });
+
+  test("記録を残せなくても、理由を知らせ、クリアの画面は出す", async () => {
+    const { dialog, notice } = await started();
+    failure = { kind: "save_failed" };
+    send({ ...board, phase: "CLEAR", elapsedSeconds: 176 });
+    await settled();
+    expect(notice.textContent).toBe("記録を保存できませんでした");
+    expect(dialog.textContent).toContain("2分56秒");
+    expect(dialog.textContent).not.toContain("自己ベスト");
+  });
+
+  test("記録を待つ間に別のゲームが始まったら、クリアの画面は出さない", async () => {
+    const { app, dialog } = await started();
+    let answer: (loaded: Records) => void = () => undefined;
+    records = new Promise((resolve) => (answer = resolve));
+    send({ ...board, phase: "CLEAR" });
+    await app.start("stage-2");
+    send(board);
+    answer({ tutorialSeen: false, stages: {} });
+    await settled();
+    expect(dialog.open).toBe(false);
   });
 
   test("ゲームオーバーになると開き、同じステージをもう一度遊べる", async () => {
@@ -412,6 +484,7 @@ describe("クリアとゲームオーバー", () => {
   test("結果からステージを選べる。終わったゲームには戻れない", async () => {
     const { dialog } = await started();
     send({ ...board, phase: "CLEAR" });
+    await settled();
     dialog.press("ステージを選ぶ");
     expect(dialog.textContent).toContain("2 量産ライン");
     expect(dialog.textContent).not.toContain("ゲームに戻る");

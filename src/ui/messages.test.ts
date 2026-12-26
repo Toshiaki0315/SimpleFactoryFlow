@@ -1,21 +1,23 @@
 import { describe, expect, test } from "vitest";
 
 import type { GameError } from "../generated/GameError";
+import type { StorageError } from "../generated/StorageError";
 import { messageOf } from "./messages";
 
 describe("断られた理由の文", () => {
-  test.each<[GameError, string]>([
+  test.each<[GameError | StorageError, string]>([
     [{ kind: "not_enough_stock", required: 12 }, "コンベアの残量が足りません（必要 12）"],
     [{ kind: "too_many_lines" }, "接続数が上限に達しています"],
     [{ kind: "wrong_order" }, "つなげるのは次の工程だけです（仕入れ → 生産 → 梱包 → 出荷）"],
     [{ kind: "already_connected" }, "すでにつながっています"],
     [{ kind: "already_removing" }, "すでに撤去中です"],
+    [{ kind: "save_failed" }, "記録を保存できませんでした"],
   ])("%o は「%s」", (error, message) => {
     expect(messageOf(error)).toBe(message);
   });
 
   test("どの種類にも、違う日本語の文がある", () => {
-    const kinds: GameError["kind"][] = [
+    const kinds: (GameError | StorageError)["kind"][] = [
       "unknown_stage",
       "not_playing",
       "not_upgrading",
@@ -28,6 +30,7 @@ describe("断られた理由の文", () => {
       "already_connected",
       "too_many_lines",
       "not_enough_stock",
+      "save_failed",
     ];
     const messages = kinds.map((kind) => messageOf({ kind, required: 1 }));
     expect(new Set(messages).size).toBe(kinds.length);

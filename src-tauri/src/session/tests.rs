@@ -5,11 +5,14 @@ use std::time::{Duration, Instant};
 
 use factory_core::config::{GameConfig, StageId};
 use factory_core::node::NodeId;
+use factory_core::records::Records;
 use factory_core::snapshot::Snapshot;
-use factory_core::state::{Game, GameError};
+use factory_core::state::{Game, GameError, Phase};
 
 use super::{Play, Session};
 use crate::clock::Speed;
+use crate::storage::tests::TempFolder;
+use crate::storage::{Storage, StorageError};
 
 const SEED: u64 = 1;
 /// 起きるはずのことを待つ時間の上限。混んだ環境でも足りるように長くする。
@@ -17,8 +20,23 @@ const PATIENCE: Duration = Duration::from_secs(10);
 /// 起きないはずのことを見張る時間。ループの数回分より長くする。
 const QUIET: Duration = Duration::from_millis(200);
 
+/// 記録を残さないテストで使う。保存先のフォルダは作られない。
 fn session() -> Session {
-    Session::new(GameConfig::embedded().unwrap())
+    let nowhere = std::env::temp_dir().join("simple-factory-flow-test-unused");
+    let storage = Arc::new(Storage::open(&nowhere));
+    Session::new(GameConfig::embedded().unwrap(), storage)
+}
+
+/// 1秒もかからずに決着する設定。
+fn quick_config() -> GameConfig {
+    let mut config = GameConfig::embedded().unwrap();
+    config.balance.base_belt_speed = 1e5;
+    config.balance.dispatch_interval = 0.05;
+    for node in &mut config.initial_nodes {
+        node.interval = 0.05;
+    }
+    config.stages[0].target_shipped = 1;
+    config
 }
 
 fn stage(number: u32) -> StageId {
@@ -215,4 +233,63 @@ fn ゲームを始めるまでは_操作を受け付けない() {
         session.with_game(|game| game.connect(&id("n1"), &id("n4"))),
         Err(GameError::NotPlaying)
     );
+}
+
+#[test]
+fn クリアすると_画面に届く前に1回だけ記録する() {
+    let folder = TempFolder::new();
+    let storage = Arc::new(Storage::open(folder.path()));
+    let session = Session::new(quick_config(), Arc::clone(&storage));
+    let clears = |records: &Records| records.stages.get(&stage(1)).copied();
+    for count in 1..=2 {
+        let (sender, screen) = mpsc::channel();
+        let reader = Arc::clone(&storage);
+        session
+            .start(&stage(1), SEED, move |snapshot| {
+                let saved = (snapshot.phase == Phase::Clear).then(|| reader.records().unwrap());
+                sender.send((snapshot, saved)).is_ok()
+            })
+            .unwrap();
+        let (snapshot, saved) = loop {
+            let (snapshot, saved) = screen.recv_timeout(PATIENCE).unwrap();
+            if let Some(saved) = saved {
+                break (snapshot, saved);
+            }
+        };
+        let record = clears(&saved).unwrap();
+        assert_eq!(record.clear_count, count);
+        assert!(record.best_time_seconds <= snapshot.elapsed_seconds);
+        if count == 1 {
+            assert_eq!(record.best_time_seconds, snapshot.elapsed_seconds);
+        }
+        // クリアしたままにしても、増えない
+        thread::sleep(QUIET);
+        assert_eq!(clears(&storage.records().unwrap()), Some(record));
+    }
+}
+
+#[test]
+fn ゲームオーバーでは_記録しない() {
+    let folder = TempFolder::new();
+    let storage = Arc::new(Storage::open(folder.path()));
+    let mut config = quick_config();
+    config.initial_connections.clear();
+    config.balance.overflow_duration = 0.1;
+    let session = Session::new(config, Arc::clone(&storage));
+    let screen = start(&session);
+    wait_for(&screen, |s| s.phase == Phase::GameOver);
+    thread::sleep(QUIET);
+    assert_eq!(storage.records(), Ok(Records::default()));
+}
+
+#[test]
+fn 記録を残せなくても_クリアを画面に送る() {
+    let folder = TempFolder::new();
+    // 保存先のフォルダと同じ名前のファイルがあると、書けない
+    let blocked = folder.path().join("file");
+    std::fs::write(&blocked, "").unwrap();
+    let storage = Arc::new(Storage::open(&blocked));
+    let session = Session::new(quick_config(), Arc::clone(&storage));
+    wait_for(&start(&session), |s| s.phase == Phase::Clear);
+    assert_eq!(storage.records(), Err(StorageError::SaveFailed));
 }

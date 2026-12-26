@@ -7,7 +7,7 @@ use super::error::{ConfigError, require, require_positive};
 use crate::node::{NodeId, NodeKind};
 
 /// ステージの ID。
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct StageId(pub String);
 

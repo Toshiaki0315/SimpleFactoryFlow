@@ -1,10 +1,12 @@
 //! 画面から呼ばれるコマンド。引数を渡すだけにし、ルールは持たない。
 
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use factory_core::config::StageId;
 use factory_core::line::{Candidate, LineId};
 use factory_core::node::NodeId;
+use factory_core::records::Records;
 use factory_core::removal::Removal;
 use factory_core::snapshot::{Snapshot, StageSummary};
 use factory_core::state::GameError;
@@ -14,6 +16,7 @@ use tauri::{Runtime, State};
 
 use crate::clock::Speed;
 use crate::session::Session;
+use crate::storage::{Storage, StorageError};
 
 /// すべてのコマンドの受け口。
 pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static {
@@ -25,6 +28,8 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         connect_nodes,
         remove_line,
         choose_upgrade,
+        load_records,
+        mark_tutorial_seen,
     ]
 }
 
@@ -77,6 +82,16 @@ fn remove_line(session: State<'_, Session>, line_id: LineId) -> Result<Removal, 
 #[tauri::command]
 fn choose_upgrade(session: State<'_, Session>, upgrade_id: Upgrade) -> Result<(), GameError> {
     session.with_game(|game| game.choose_upgrade(upgrade_id))
+}
+
+#[tauri::command]
+fn load_records(storage: State<'_, Arc<Storage>>) -> Result<Records, StorageError> {
+    storage.records()
+}
+
+#[tauri::command]
+fn mark_tutorial_seen(storage: State<'_, Arc<Storage>>) -> Result<(), StorageError> {
+    storage.mark_tutorial_seen()
 }
 
 fn seed_from_time() -> u64 {

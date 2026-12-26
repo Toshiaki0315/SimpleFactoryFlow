@@ -9,6 +9,7 @@ mod ending;
 pub mod item;
 pub mod line;
 pub mod node;
+pub mod records;
 pub mod removal;
 mod rng;
 pub mod snapshot;

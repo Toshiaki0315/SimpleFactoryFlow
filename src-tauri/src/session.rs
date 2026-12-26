@@ -1,27 +1,32 @@
 //! 進行中のゲームと、それを実時間で進めるループ。
 
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use factory_core::config::{GameConfig, StageId};
 use factory_core::snapshot::{Snapshot, StageSummary};
-use factory_core::state::{Game, GameError};
+use factory_core::state::{Game, GameError, Phase};
 use factory_core::step::TICK_SECONDS;
 
 use crate::clock::{Clock, Speed};
+use crate::lock::lock;
+use crate::storage::Storage;
 
 /// アプリに1つだけ置く。同時に動くゲームは1つまで。
 pub struct Session {
     config: GameConfig,
+    storage: Arc<Storage>,
     current: Mutex<Option<GameLoop>>,
 }
 
 impl Session {
-    pub fn new(config: GameConfig) -> Self {
+    /// クリアしたら `storage` に記録を残す。
+    pub fn new(config: GameConfig, storage: Arc<Storage>) -> Self {
         Self {
             config,
+            storage,
             current: Mutex::new(None),
         }
     }
@@ -46,7 +51,11 @@ impl Session {
         if let Some(previous) = current.take() {
             previous.stop();
         }
-        *current = Some(GameLoop::spawn(Play::new(game), send));
+        *current = Some(GameLoop::spawn(
+            Play::new(game),
+            Arc::clone(&self.storage),
+            send,
+        ));
         Ok(())
     }
 
@@ -92,11 +101,13 @@ impl Play {
         }
     }
 
-    /// 実時間が `elapsed` だけ過ぎた分を進める。
-    fn advance(&mut self, elapsed: Duration) {
+    /// 実時間が `elapsed` だけ過ぎた分を進め、その間にクリアしたかを返す。
+    fn advance(&mut self, elapsed: Duration) -> bool {
+        let before = self.game.phase();
         for _ in 0..self.clock.ticks(elapsed, self.speed) {
             self.game.step();
         }
+        before != Phase::Clear && self.game.phase() == Phase::Clear
     }
 }
 
@@ -109,11 +120,15 @@ struct GameLoop {
 }
 
 impl GameLoop {
-    fn spawn(play: Play, send: impl FnMut(Snapshot) -> bool + Send + 'static) -> Self {
+    fn spawn(
+        play: Play,
+        storage: Arc<Storage>,
+        send: impl FnMut(Snapshot) -> bool + Send + 'static,
+    ) -> Self {
         let play = Arc::new(Mutex::new(play));
         let (stop, stopped) = mpsc::channel();
         let shared = Arc::clone(&play);
-        let thread = thread::spawn(move || run(&shared, &stopped, send));
+        let thread = thread::spawn(move || run(&shared, &storage, &stopped, send));
         Self { play, stop, thread }
     }
 
@@ -125,19 +140,29 @@ impl GameLoop {
     }
 }
 
-/// 止められるまで、1刻みの長さごとにゲームを進め、変化があれば送る。
-fn run(play: &Mutex<Play>, stopped: &Receiver<()>, mut send: impl FnMut(Snapshot) -> bool) {
+/// 止められるまで、1刻みの長さごとにゲームを進め、変化があれば送る。クリアしたら記録を残す。
+fn run(
+    play: &Mutex<Play>,
+    storage: &Storage,
+    stopped: &Receiver<()>,
+    mut send: impl FnMut(Snapshot) -> bool,
+) {
     let interval = Duration::from_secs_f64(TICK_SECONDS);
     let mut last = Instant::now();
     let mut sent = None;
     loop {
         let now = Instant::now();
-        let snapshot = {
+        let (snapshot, cleared) = {
             let mut play = lock(play);
-            play.advance(now - last);
-            play.game.snapshot()
+            let cleared = play.advance(now - last);
+            (play.game.snapshot(), cleared)
         };
         last = now;
+        // クリアが届いた画面が、すぐに記録を読めるように先に残す
+        if cleared {
+            // 失敗は、画面が記録を読むときに伝わる
+            let _ = storage.add_clear(&snapshot.stage.id, snapshot.elapsed_seconds);
+        }
         // 送る間に操作を待たせないように、ロックを放してから送る
         if sent.as_ref() != Some(&snapshot) {
             if !send(snapshot.clone()) {
@@ -149,11 +174,6 @@ fn run(play: &Mutex<Play>, stopped: &Receiver<()>, mut send: impl FnMut(Snapshot
             return;
         }
     }
-}
-
-/// ロックを取る。ほかのスレッドが異常終了していても、続けて使う。
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[cfg(test)]

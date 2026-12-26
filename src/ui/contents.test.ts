@@ -77,6 +77,40 @@ describe("クリア", () => {
     });
   });
 
+  describe("自己ベスト", () => {
+    /** 前の最短が `before`、今回が `elapsedSeconds` だったときの表示。 */
+    const panel = (elapsedSeconds: number, before?: number) => {
+      const record = (clearCount: number, bestTimeSeconds: number) => ({
+        clearCount,
+        bestTimeSeconds,
+      });
+      return phasePanel(snapshotOf({ ...cleared, elapsedSeconds }), stages, {
+        before: before === undefined ? undefined : record(2, before),
+        after: record(before === undefined ? 1 : 3, Math.min(before ?? Infinity, elapsedSeconds)),
+      })?.facts;
+    };
+
+    test("クリアタイムの次に、最短のクリアタイムを並べる", () => {
+      expect(panel(200, 176.4)).toEqual([
+        { label: "クリアタイム", value: "3分20秒" },
+        { label: "自己ベスト", value: "2分56秒" },
+        { label: "出荷数", value: "101 / 100" },
+      ]);
+    });
+
+    test("前の最短より速ければ、更新したと示す", () => {
+      expect(panel(170.5, 170.6)?.[1]).toEqual({ label: "自己ベスト更新", value: "2分50秒" });
+    });
+
+    test("前の最短と同じなら、更新とは言わない", () => {
+      expect(panel(170.5, 170.5)?.[1]).toEqual({ label: "自己ベスト", value: "2分50秒" });
+    });
+
+    test("初めてのクリアは、更新とは言わない", () => {
+      expect(panel(170.5)?.[1]).toEqual({ label: "自己ベスト", value: "2分50秒" });
+    });
+  });
+
   test.each([
     [0, "0分00秒"],
     [59.99, "0分59秒"],

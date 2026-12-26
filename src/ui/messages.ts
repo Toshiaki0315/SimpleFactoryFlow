@@ -1,6 +1,9 @@
 import type { GameError } from "../generated/GameError";
+import type { StorageError } from "../generated/StorageError";
 
-const MESSAGES: Record<GameError["kind"], string> = {
+type Refusal = GameError | StorageError;
+
+const MESSAGES: Record<Refusal["kind"], string> = {
   unknown_stage: "ステージが見つかりません",
   not_playing: "今は操作できません",
   not_upgrading: "今はカイゼンを選べません",
@@ -13,16 +16,17 @@ const MESSAGES: Record<GameError["kind"], string> = {
   already_connected: "すでにつながっています",
   too_many_lines: "接続数が上限に達しています",
   not_enough_stock: "コンベアの残量が足りません",
+  save_failed: "記録を保存できませんでした",
 };
 
 /** 操作が断られた理由を、画面に出す文にする。 */
 export function messageOf(error: unknown): string {
-  if (!isGameError(error)) return "操作できませんでした";
+  if (!isRefusal(error)) return "操作できませんでした";
   const message = MESSAGES[error.kind];
   return "required" in error ? `${message}（必要 ${error.required.toString()}）` : message;
 }
 
-function isGameError(error: unknown): error is GameError {
+function isRefusal(error: unknown): error is Refusal {
   if (typeof error !== "object" || error === null || !("kind" in error)) return false;
   return typeof error.kind === "string" && Object.hasOwn(MESSAGES, error.kind);
 }

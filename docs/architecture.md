@@ -27,11 +27,11 @@ SimpleFactoryFlow/
 │   └── generated/          # Rust から生成した型（手で編集しない）
 ├── tests/                  # TypeScript のテストで使う部品
 ├── crates/core/            # パッケージ名は factory-core（Rust 標準の core と区別する）
-│   └── src/                # state, node, item, line, removal, dispatch, ending, calendar, step, spawn, upgrade, snapshot, config, rng
+│   └── src/                # state, node, item, line, removal, dispatch, ending, calendar, step, spawn, upgrade, snapshot, records, config, rng
 ├── src-tauri/
 │   ├── capabilities/
 │   ├── tauri.conf.json
-│   └── src/                # main, lib, commands, session, clock, storage
+│   └── src/                # main, lib, commands, session, clock, storage, lock
 ├── data/                   # balance.json, stages.json（include_str! で埋め込む）
 ├── docs/
 └── prototype/              # JavaScript 版の参考実装
@@ -86,7 +86,7 @@ SimpleFactoryFlow/
 | `remove_line` | `lineId` | 即完了か撤去中か |
 | `choose_upgrade` | `upgradeId` | なし |
 | `set_speed` | `speed`（`0` / `1` / `2`） | なし |
-| `load_records` | なし | 記録 |
+| `load_records` | なし | 記録（ステージごとのクリア回数と最短時間、初回案内を見たか） |
 | `mark_tutorial_seen` | なし | なし |
 
 - `connection_candidates` は、ドラッグの開始時と、ドラッグ中にノード数・残量・接続数が変わったときに呼ぶ。最終的な可否は `connect_nodes` が決める。答えが前後して届いたら、最後の問い合わせの答えだけを使う
@@ -94,11 +94,16 @@ SimpleFactoryFlow/
 - 型は `ts-rs` で Rust から生成し、手書きの重複を避ける。`ts-rs` はテストのときだけ使い、アプリには含めない
 - 生成した型は `cargo test` のたびに `src/generated/` へ書き出す（置き場所は `.cargo/config.toml`）。Rust の型を変えたら一緒にコミットする。忘れると CI が失敗する
 - クリア時の記録保存は Rust 側で行い、画面からは任意の記録を書き込めない
+- `load_records` と `mark_tutorial_seen` は、保存できていなければ `{ "kind": "save_failed" }`（`StorageError`）で失敗する
 
 ## 6. 保存
 - 場所：Tauri の `app_data_dir()` の `records.json`
-- 一時ファイルに書いてから置き換える
-- 壊れていたら `records.json.bak` に移して初期値で始める
+- 記録の更新（回数と最短時間）は `crates/core` の `records`、ファイルの読み書きは `src-tauri` の `storage` が受け持つ
+- ゲームのループは、クリアの状態を画面に送る前に記録を残す。画面は、クリアが届いてから記録を読めば、今回の分も入っている。自己ベストを更新したかは、起動時や前のクリアで読んだ記録と比べて決める
+- 一時ファイル（`records.json.tmp`）に書いてから置き換える。途中で終了しても、前の記録が残る
+- 壊れている、版が違う、ありえない値があるときは `records.json.bak` に移して初期値で始める。前の控えがあれば置き換える。控えに移せなければ、元のファイルを守るため、そのときは保存しない
+- 書けなかった記録は覚えておき、次に読むときと次に書くときに、もう一度書く
+- 開発版（`npm run tauri dev`）と配布版は、同じ保存先を使う
 
 ```json
 {

@@ -3,6 +3,7 @@ import type { NodeId } from "../generated/NodeId";
 import type { Offer } from "../generated/Offer";
 import type { Snapshot } from "../generated/Snapshot";
 import type { StageId } from "../generated/StageId";
+import type { StageRecord } from "../generated/StageRecord";
 import type { StageSummary } from "../generated/StageSummary";
 import type { Upgrade } from "../generated/Upgrade";
 import { NODE_NAMES } from "../view/scene";
@@ -43,10 +44,21 @@ export interface PanelContent {
 
 const CHOOSE_STAGE: Choice = { label: "ステージを選ぶ", action: { type: "stages" } };
 
-/** ゲームの進行状態に応じて出す内容を決める。プレイ中は `undefined`。 */
+/** 今のステージの、クリアする前とあとの記録。初めてのクリアなら、前の記録はない。 */
+export interface RecordChange {
+  readonly before: StageRecord | undefined;
+  readonly after: StageRecord;
+}
+
+/**
+ * ゲームの進行状態に応じて出す内容を決める。プレイ中は `undefined`。
+ *
+ * `change` はクリアの画面で使う。なければ、自己ベストを出さない。
+ */
 export function phasePanel(
   snapshot: Snapshot,
   stages: readonly StageSummary[],
+  change?: RecordChange,
 ): PanelContent | undefined {
   switch (snapshot.phase) {
     case "PLAYING":
@@ -54,7 +66,7 @@ export function phasePanel(
     case "UPGRADE":
       return upgradePanel(snapshot);
     case "CLEAR":
-      return clearPanel(snapshot, stages);
+      return clearPanel(snapshot, stages, change);
     case "GAMEOVER":
       return gameOverPanel(snapshot, stages);
   }
@@ -113,7 +125,11 @@ function describe(offer: Offer): { label: string; detail: string } {
   }
 }
 
-function clearPanel(snapshot: Snapshot, stages: readonly StageSummary[]): PanelContent {
+function clearPanel(
+  snapshot: Snapshot,
+  stages: readonly StageSummary[],
+  change: RecordChange | undefined,
+): PanelContent {
   const next = stages[indexOf(snapshot, stages) + 1];
   return {
     tone: "good",
@@ -121,6 +137,7 @@ function clearPanel(snapshot: Snapshot, stages: readonly StageSummary[]): PanelC
     title: "目標の出荷数を達成しました",
     facts: [
       { label: "クリアタイム", value: timeText(snapshot.elapsedSeconds) },
+      ...(change ? [bestFact(change)] : []),
       shippedFact(snapshot),
     ],
     cards: [],
@@ -171,6 +188,12 @@ function shippedFact({ shippedCount, stage }: Snapshot): Fact {
     label: "出荷数",
     value: `${shippedCount.toString()} / ${stage.targetShipped.toString()}`,
   };
+}
+
+function bestFact({ before, after }: RecordChange): Fact {
+  const best = after.bestTimeSeconds;
+  const renewed = before !== undefined && best < before.bestTimeSeconds;
+  return { label: renewed ? "自己ベスト更新" : "自己ベスト", value: timeText(best) };
 }
 
 /** 秒の端数を切り捨てて、「2分05秒」の形にする。 */

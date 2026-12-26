@@ -8,6 +8,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import type { Candidate } from "../generated/Candidate";
 import type { LineId } from "../generated/LineId";
 import type { NodeId } from "../generated/NodeId";
+import type { Records } from "../generated/Records";
 import type { Removal } from "../generated/Removal";
 import type { Snapshot } from "../generated/Snapshot";
 import type { Speed } from "../generated/Speed";
@@ -64,4 +65,9 @@ export function removeLine(lineId: LineId): Promise<Removal> {
 /** 週末のカイゼンを選び、次の週を始める。 */
 export function chooseUpgrade(upgradeId: Upgrade): Promise<void> {
   return invoke("choose_upgrade", { upgradeId });
+}
+
+/** 保存してある記録を返す。書けていない記録があれば、`StorageError` で失敗する。 */
+export function loadRecords(): Promise<Records> {
+  return invoke("load_records");
 }

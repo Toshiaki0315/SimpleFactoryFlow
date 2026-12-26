@@ -1,11 +1,12 @@
 import * as game from "./bridge/game";
+import type { Records } from "./generated/Records";
 import type { Snapshot } from "./generated/Snapshot";
 import type { StageId } from "./generated/StageId";
 import type { StageSummary } from "./generated/StageSummary";
 import { listenKeys, listenPointer } from "./input/listen";
 import { SpeedControl } from "./input/speed";
 import { Wiring } from "./input/wiring";
-import { type Action, phasePanel, stagePanel } from "./ui/contents";
+import { type Action, phasePanel, type RecordChange, stagePanel } from "./ui/contents";
 import { Hud, type HudParts } from "./ui/hud";
 import { messageOf } from "./ui/messages";
 import { Notice } from "./ui/notice";
@@ -31,6 +32,8 @@ export class App {
   readonly #hud: Hud;
   readonly #panel: Panel;
   #stages: readonly StageSummary[] = [];
+  /** 最後に読めた記録。 */
+  #records: Records | undefined;
   /** 進行中のゲームの、最後に届いた状態。 */
   #latest: Snapshot | undefined;
 
@@ -59,9 +62,10 @@ export class App {
     });
   }
 
-  /** ステージの一覧を読み、選ぶ画面を開く。 */
+  /** ステージの一覧と記録を読み、選ぶ画面を開く。 */
   async open(): Promise<void> {
     this.#stages = await game.listStages();
+    await this.#loadRecords();
     this.#panel.show(stagePanel(this.#stages));
   }
 
@@ -90,12 +94,33 @@ export class App {
     if (snapshot.phase === before) return;
     // メニューを開くのと入れ違いに週末などへ進んだら、止めた速度を戻しておく
     this.#speed.restore();
-    this.#showPhase(snapshot);
+    if (snapshot.phase === "CLEAR") void this.#showClear(snapshot);
+    else this.#showPhase(snapshot);
   };
 
+  /** 記録を読む。読めなければ理由を出し、`undefined` を返す。 */
+  async #loadRecords(): Promise<Records | undefined> {
+    try {
+      this.#records = await game.loadRecords();
+      return this.#records;
+    } catch (error) {
+      this.#refused(error);
+      return undefined;
+    }
+  }
+
+  /** 記録を読んでから、クリアの画面を開く。今回の分は、もう記録に入っている。 */
+  async #showClear(snapshot: Snapshot): Promise<void> {
+    const { id } = snapshot.stage;
+    const before = this.#records?.stages[id];
+    const after = (await this.#loadRecords())?.stages[id];
+    if (this.#latest?.phase !== "CLEAR") return;
+    this.#showPhase(snapshot, after && { before, after });
+  }
+
   /** 進行状態に応じた画面を開く。プレイ中なら閉じる。 */
-  #showPhase(snapshot: Snapshot): void {
-    const content = phasePanel(snapshot, this.#stages);
+  #showPhase(snapshot: Snapshot, change?: RecordChange): void {
+    const content = phasePanel(snapshot, this.#stages, change);
     if (content) this.#panel.show(content);
     else this.#panel.hide();
   }
