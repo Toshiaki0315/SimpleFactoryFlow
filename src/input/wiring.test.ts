@@ -81,6 +81,15 @@ describe("ドラッグの開始", () => {
     expect(new Wiring(commands, notify).press(supply)).toBe(false);
   });
 
+  test("ドラッグ中かどうかを伝える", () => {
+    const wiring = wiringOn();
+    expect(wiring.dragging).toBe(false);
+    wiring.press(supply);
+    expect(wiring.dragging).toBe(true);
+    wiring.cancel();
+    expect(wiring.dragging).toBe(false);
+  });
+
   test("ポインタの位置を伝える", () => {
     const wiring = wiringOn();
     wiring.press(supply);
@@ -212,6 +221,22 @@ describe("つなげる相手の問い直し", () => {
     wiringOn().press(supply);
     await settled();
     expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  test("終わったドラッグや、先の問い合わせの失敗は、あとから知らせない", async () => {
+    const wiring = wiringOn();
+    commands.connectionCandidates.mockRejectedValueOnce({ kind: "not_playing" });
+    wiring.press(supply);
+    // 新しい問い合わせが成功すれば、相手は分かる
+    wiring.update(snapshotOf({ nodes, conveyorStock: 3 }));
+    await settled();
+    expect(wiring.overlay.drag?.candidates).toHaveLength(1);
+
+    commands.connectionCandidates.mockRejectedValueOnce({ kind: "not_playing" });
+    wiring.press(supply);
+    wiring.cancel();
+    await settled();
+    expect(notify).not.toHaveBeenCalled();
   });
 });
 

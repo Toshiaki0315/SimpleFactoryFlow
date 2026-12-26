@@ -121,10 +121,10 @@ beforeEach(() => {
   vi.stubGlobal("addEventListener", keys.addEventListener.bind(keys));
   mockIPC((command, args) => {
     calls.push({ command, args });
-    if (command === "list_stages") return stages;
     if (failure !== undefined && (failing ?? command) === command) {
       return Promise.reject(failure as Error);
     }
+    if (command === "list_stages") return stages;
     if (command === "load_records") return records;
     return command === "connection_candidates" ? [] : null;
   });
@@ -353,6 +353,21 @@ describe("ステージの選択", () => {
     expect(dialog.open).toBe(false);
   });
 
+  test("始めるのを待つ間に前のゲームが終わっていたら、始められなくても、その結果を示す", async () => {
+    const { menu, dialog, notice } = await started();
+    menu.click();
+    failure = { kind: "unknown_stage" };
+    failing = "start_game";
+    dialog.press("2 量産ライン");
+    send({ ...board, phase: "GAMEOVER", overflowedNode: "p1" }, 0);
+    expect(dialog.open).toBe(false);
+    await settled();
+    expect(notice.textContent).toBe("ステージが見つかりません");
+    expect(dialog.open).toBe(true);
+    expect(dialog.textContent).toContain("工程がパンクしました");
+    expect(dialog.textContent).not.toContain("ゲームに戻る");
+  });
+
   test("止める直前に週末に入っていたら、カイゼンの選択に替え、速度を戻す", async () => {
     const { menu, dialog } = await started();
     menu.click();
@@ -361,8 +376,30 @@ describe("ステージの選択", () => {
     expect(commands().map((call) => call.args)).toEqual([{ speed: 0 }, { speed: 1 }]);
   });
 
+  test("起動時にステージを読めなければ、理由を出し、もう一度読める", async () => {
+    failure = new Error("つながらない");
+    failing = "list_stages";
+    const { dialog } = await opened();
+    expect(dialog.open).toBe(true);
+    expect(dialog.textContent).toContain("ステージを読み込めません");
+
+    // まだ読めなければ、開き直す
+    dialog.press("もう一度");
+    expect(dialog.open).toBe(false);
+    await settled();
+    expect(dialog.open).toBe(true);
+
+    failure = undefined;
+    dialog.press("もう一度");
+    await settled();
+    dialog.press("1 町工場");
+    await settled();
+    expect(startedStages()).toEqual(["stage-1"]);
+  });
+
   test("起動時に記録を読めなくても、理由を出し、ステージは選べる", async () => {
     failure = { kind: "save_failed" };
+    failing = "load_records";
     const { dialog, notice } = await opened();
     await settled();
     expect(notice.textContent).toBe("記録を保存できませんでした");
@@ -459,7 +496,7 @@ describe("クリアとゲームオーバー", () => {
       [150, "自己ベスト更新2分30秒"],
     ] as const) {
       records = recordsOf(best, 90);
-      send({ ...board, phase: "CLEAR", elapsedSeconds: 180 });
+      send({ ...board, phase: "CLEAR", elapsedSeconds: best });
       await settled();
       expect(dialog.textContent).toContain(label);
       await app.start("stage-1");
@@ -561,6 +598,51 @@ describe("HUD", () => {
     expect(pressed()).toEqual(["true", "false", "false"]);
   });
 
+  test("一時停止を断られたら、実際の速度の表示に戻す", async () => {
+    const { hud, notice } = await started();
+    failure = { kind: "not_playing" };
+    failing = "set_speed";
+    fire(keys, "keydown", { code: "Space" });
+    expect(hud.paused.hidden).toBe(false);
+    await settled();
+    expect(hud.paused.hidden).toBe(true);
+    expect(hud.speeds.map((button) => button.attributes.get("aria-pressed"))).toEqual([
+      "false",
+      "true",
+      "false",
+    ]);
+    expect(notice.textContent).toBe("今は操作できません");
+  });
+
+  test("メニューを開くときに止められなければ、進むゲームを隠さないように閉じ、理由を出す", async () => {
+    const { menu, dialog, notice } = await started();
+    failure = { kind: "not_playing" };
+    failing = "set_speed";
+    menu.click();
+    expect(dialog.open).toBe(true);
+    await settled();
+    expect(dialog.open).toBe(false);
+    expect(notice.textContent).toBe("今は操作できません");
+    // 止められるようになれば、また開ける
+    failure = undefined;
+    menu.click();
+    await settled();
+    expect(dialog.open).toBe(true);
+  });
+
+  test("止まったまま再開できなければ、開いた画面は閉じず、止まっていると示す", async () => {
+    const { menu, dialog, hud } = await started();
+    menu.click();
+    await settled();
+    failure = { kind: "not_playing" };
+    failing = "set_speed";
+    dialog.press("ゲームに戻る");
+    menu.click();
+    await settled();
+    expect(dialog.open).toBe(true);
+    expect(hud.paused.hidden).toBe(false);
+  });
+
   test("画面が出ている間は、キーで速度を変えない", async () => {
     const { menu } = await started();
     menu.click();
@@ -632,8 +714,24 @@ describe("初回の案内", () => {
     expect(dialog.textContent).not.toContain("遊び方");
   });
 
+  test("止められなければ、案内を閉じ、次に始めたときに出し直す", async () => {
+    failure = { kind: "not_playing" };
+    failing = "set_speed";
+    const { app, dialog } = await started();
+    expect(dialog.textContent).toContain("遊び方");
+    await settled();
+    expect(dialog.open).toBe(false);
+    expect(marks()).toEqual([]);
+    failure = undefined;
+    await app.start("stage-1");
+    send(board);
+    await settled();
+    expect(dialog.open).toBe(true);
+  });
+
   test("記録を読めず、見たか分からなければ、出さない", async () => {
     failure = { kind: "read_failed" };
+    failing = "load_records";
     const { app, dialog, notice } = await opened();
     expect(notice.textContent).toContain("記録を読めませんでした");
     failure = undefined;

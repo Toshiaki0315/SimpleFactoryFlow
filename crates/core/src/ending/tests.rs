@@ -1,7 +1,10 @@
+use crate::config::GameConfig;
 use crate::item::{InTransit, ItemKind};
 use crate::node::NodeKind;
 use crate::state::{Game, GameError, Phase};
-use crate::tests::{FULL, INTERVAL, game_with, id, item, node, node_mut, run, store};
+use crate::tests::{
+    DISPATCH, FULL, INTERVAL, game_with, id, in_transit, item, node, node_mut, run, store, ticks,
+};
 
 /// 過密ゲージが満了するまでの時間（秒）。
 const DURATION: f64 = 10.0;
@@ -225,4 +228,38 @@ fn 終了したあとは進めても操作しても状態が変わらない() {
         assert_eq!(game.remove(line), Err(GameError::NotPlaying));
         assert_eq!(game, before);
     }
+}
+
+#[test]
+fn 本番の数値で_過密がちょうどの刻みで満了する() {
+    let duration = GameConfig::embedded().unwrap().balance.overflow_duration;
+    let mut game = idle(&[("a", NodeKind::Process)]);
+    game.balance.overflow_duration = duration;
+    store(&mut game, "a", FULL);
+    for _ in 1..ticks(duration) {
+        game.step();
+    }
+    assert_eq!(game.phase(), Phase::Playing);
+    game.step();
+    assert_eq!(game.phase(), Phase::GameOver);
+    // 画面は、1 で満了とみなす
+    assert_eq!(node(&game, "a").overflow, 1.0);
+}
+
+#[test]
+fn クリアした刻みでは_新しい物資を送り出さない() {
+    let mut game = idle(&[
+        ("s", NodeKind::Supply),
+        ("p", NodeKind::Process),
+        ("t", NodeKind::Shipping),
+    ]);
+    game.connect(&id("s"), &id("p")).unwrap();
+    store(&mut game, "s", 3);
+    node_mut(&mut game, "s").dispatch_timer = DISPATCH;
+    ready_to_ship(&mut game, "t", 1);
+    game.stage.target_shipped = 1;
+    game.step();
+    assert_eq!(game.phase(), Phase::Clear);
+    assert_eq!(in_transit(&game), 0);
+    assert_eq!(node(&game, "s").output.len(), 3);
 }

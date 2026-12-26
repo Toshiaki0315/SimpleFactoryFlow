@@ -1,13 +1,15 @@
-use std::fs::{self, Permissions};
+use std::fs::{self, File, Permissions};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::thread;
 
 use factory_core::config::StageId;
 use factory_core::records::Records;
+use factory_core::step::TICK_SECONDS;
 use serde_json::{Value, json};
 
-use super::{Storage, StorageError};
+use super::{LOCK_WAIT, Storage, StorageError, parse, to_json};
 
 /// テストごとの一時フォルダ。使い終わったら消える。
 pub struct TempFolder(PathBuf);
@@ -213,6 +215,9 @@ fn 書けなければ知らせ_前の記録を残し_書けるようになった
         storage.add_clear(&stage(1), 150.0),
         Err(StorageError::SaveFailed)
     );
+    for _ in 0..2 {
+        assert_eq!(storage.mark_tutorial_seen(), Err(StorageError::SaveFailed));
+    }
     assert_eq!(storage.records(), Err(StorageError::SaveFailed));
     let before = folder.open().records().unwrap();
     assert_eq!(first_stage(&before), Some((1, 200.0)));
@@ -220,7 +225,134 @@ fn 書けなければ知らせ_前の記録を残し_書けるようになった
     fs::remove_dir(&blocker).unwrap();
     let after = storage.records().unwrap();
     assert_eq!(first_stage(&after), Some((2, 150.0)));
+    assert!(after.tutorial_seen);
     assert_eq!(folder.open().records(), Ok(after));
+}
+
+#[test]
+fn 同時に開いたもう一つのアプリの記録を_消さない() {
+    let folder = TempFolder::new();
+    let (first, second) = (folder.open(), folder.open());
+    for storage in [&first, &second] {
+        assert_eq!(storage.records(), Ok(Records::default()));
+    }
+    first.add_clear(&stage(1), 200.0).unwrap();
+    second.add_clear(&stage(2), 300.0).unwrap();
+    second.mark_tutorial_seen().unwrap();
+    first.add_clear(&stage(1), 150.0).unwrap();
+
+    let records = folder.open().records().unwrap();
+    assert_eq!(first_stage(&records), Some((2, 150.0)));
+    assert_eq!(records.stages[&stage(2)].clear_count, 1);
+    assert!(records.tutorial_seen);
+    // 開いたままのアプリからも、相手の分が見える
+    assert_eq!(second.records(), Ok(records));
+}
+
+#[test]
+fn 同時に書いても_どの記録も失わない() {
+    const APPS: u32 = 4;
+    const CLEARS: u32 = 10;
+    let folder = TempFolder::new();
+    let storages: Vec<_> = (0..APPS).map(|_| folder.open()).collect();
+    thread::scope(|scope| {
+        for storage in &storages {
+            scope.spawn(|| {
+                for _ in 0..CLEARS {
+                    // 混み合って書けなかった分は、あとで残せる
+                    let _ = storage.add_clear(&stage(1), 100.0);
+                }
+            });
+        }
+    });
+    for storage in &storages {
+        storage.records().unwrap();
+    }
+    let records = folder.open().records().unwrap();
+    assert_eq!(first_stage(&records), Some((APPS * CLEARS, 100.0)));
+    assert_eq!(folder.names(), ["records.json"]);
+}
+
+#[test]
+fn ほかのアプリが書き終わるのを待ち_終わらなければ知らせて_あとで残す() {
+    let folder = TempFolder::new();
+    let storage = folder.open();
+    let writing = File::open(folder.path()).unwrap();
+
+    writing.lock().unwrap();
+    assert_eq!(
+        storage.add_clear(&stage(1), 100.0),
+        Err(StorageError::SaveFailed)
+    );
+    assert_eq!(folder.names(), Vec::<String>::new());
+
+    thread::scope(|scope| {
+        let waiting = scope.spawn(|| storage.add_clear(&stage(1), 90.0));
+        thread::sleep(LOCK_WAIT / 5);
+        writing.unlock().unwrap();
+        assert_eq!(waiting.join().unwrap(), Ok(()));
+    });
+    let records = folder.open().records().unwrap();
+    assert_eq!(first_stage(&records), Some((2, 90.0)));
+}
+
+#[test]
+fn 壊れたファイルを同時に直しても_控えと記録を失わない() {
+    for _ in 0..20 {
+        let folder = TempFolder::new();
+        fs::write(folder.file(), "壊れた記録").unwrap();
+        thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| folder.open().add_clear(&stage(1), 100.0).unwrap());
+            }
+        });
+        assert_eq!(fs::read_to_string(folder.backup()).unwrap(), "壊れた記録");
+        let records = folder.open().records().unwrap();
+        assert_eq!(first_stage(&records), Some((4, 100.0)));
+        assert!(records.tutorial_seen);
+    }
+}
+
+#[test]
+fn 開けるようになったら_書けなかった分も残す() {
+    let folder = TempFolder::new();
+    folder.open().add_clear(&stage(1), 176.4).unwrap();
+    fs::set_permissions(folder.file(), Permissions::from_mode(0o000)).unwrap();
+    let storage = folder.open();
+    assert_eq!(
+        storage.add_clear(&stage(1), 100.0),
+        Err(StorageError::SaveFailed)
+    );
+
+    fs::set_permissions(folder.file(), Permissions::from_mode(0o600)).unwrap();
+    let records = storage.records().unwrap();
+    assert_eq!(first_stage(&records), Some((2, 100.0)));
+    assert_eq!(folder.open().records(), Ok(records));
+}
+
+#[test]
+fn 遊んでいる間に記録のファイルがなくなったら_覚えている分から書き直す() {
+    let folder = TempFolder::new();
+    let storage = folder.open();
+    storage.add_clear(&stage(1), 200.0).unwrap();
+    fs::remove_file(folder.file()).unwrap();
+    storage.add_clear(&stage(1), 150.0).unwrap();
+    let records = folder.open().records().unwrap();
+    assert_eq!(first_stage(&records), Some((2, 150.0)));
+}
+
+#[test]
+fn 書いたタイムは_読み直しても変わらない() {
+    // 画面は、今回のタイムと読み直した最短が同じかを比べる
+    let changed: Vec<_> = (1..=60_000)
+        .map(|ticks| f64::from(ticks) * TICK_SECONDS)
+        .filter(|&seconds| {
+            let mut records = Records::default();
+            records.add_clear(&stage(1), seconds);
+            parse(&to_json(&records).unwrap()) != Some(records)
+        })
+        .collect();
+    assert_eq!(changed, Vec::<f64>::new());
 }
 
 #[test]

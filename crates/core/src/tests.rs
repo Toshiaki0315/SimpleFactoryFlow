@@ -61,6 +61,16 @@ pub fn run(game: &mut Game, seconds: f64) {
     }
 }
 
+/// `seconds` 秒ちょうどになる刻みの数。割り切れなければ失敗する。
+pub fn ticks(seconds: f64) -> u32 {
+    let ticks = seconds / TICK_SECONDS;
+    assert!(
+        (ticks - ticks.round()).abs() < 1e-6,
+        "{seconds} 秒は刻みで割り切れない"
+    );
+    ticks.round() as u32
+}
+
 pub fn item(number: u64, kind: ItemKind) -> Item {
     Item {
         id: ItemId(number),

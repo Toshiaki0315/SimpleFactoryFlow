@@ -2,7 +2,7 @@
 
 use crate::node::Node;
 use crate::state::{Game, Phase};
-use crate::step::TICK_SECONDS;
+use crate::step::{TICK_SECONDS, has_passed};
 
 impl Game {
     /// 出荷数が目標に達していれば、クリアにする。
@@ -14,10 +14,6 @@ impl Game {
 
     /// 過密ゲージを1刻み進め、満了したらゲームオーバーにする。
     pub(crate) fn update_overflow(&mut self) {
-        // 同じ刻みで目標に達していれば、クリアを優先する
-        if self.phase != Phase::Playing {
-            return;
-        }
         let duration = self.balance.overflow_duration;
         let rise = TICK_SECONDS / duration;
         let fall = TICK_SECONDS * self.balance.overflow_cooldown_rate / duration;
@@ -26,8 +22,9 @@ impl Game {
                 node.overflow = (node.overflow - fall).max(0.0);
                 continue;
             }
-            node.overflow = (node.overflow + rise).min(1.0);
-            if node.overflow >= 1.0 {
+            node.overflow += rise;
+            if has_passed(node.overflow * duration, duration) {
+                node.overflow = 1.0;
                 self.phase = Phase::GameOver;
                 // 残りのノードは進めず、原因を1つに決める
                 return;

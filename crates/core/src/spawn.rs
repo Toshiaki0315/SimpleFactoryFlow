@@ -3,13 +3,13 @@
 use crate::config::InitialNode;
 use crate::node::{Node, NodeId, NodeKind};
 use crate::state::Game;
-use crate::step::TICK_SECONDS;
+use crate::step::{TICK_SECONDS, has_passed};
 
 impl Game {
     /// 出現までの時間を1刻み進め、時刻になったらノードを1つ出す。
     pub(crate) fn advance_spawn(&mut self) {
         self.spawn_timer -= TICK_SECONDS;
-        if self.spawn_timer > 0.0 {
+        if !has_passed(-self.spawn_timer, 0.0) {
             return;
         }
         let balance = &self.balance;

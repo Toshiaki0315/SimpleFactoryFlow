@@ -16,8 +16,15 @@ import type { StageId } from "../generated/StageId";
 import type { StageSummary } from "../generated/StageSummary";
 import type { Upgrade } from "../generated/Upgrade";
 
+/** 1回分のゲームの受け口。 */
+interface Receiver {
+  readonly onSnapshot: (snapshot: Snapshot) => void;
+  /** 次のゲームを始める間に届いた、最後の状態。 */
+  missed: Snapshot | undefined;
+}
+
 /** 進行中のゲームの受け口。 */
-let latest: Channel<Snapshot> | undefined;
+let latest: Receiver | undefined;
 
 /** 選べるステージの一覧を、表示する順に返す。 */
 export function listStages(): Promise<StageSummary[]> {
@@ -26,6 +33,7 @@ export function listStages(): Promise<StageSummary[]> {
 
 /**
  * ゲームを1倍速で始める。前のゲームは終わる。始められなければ、前のゲームが続く。
+ * 待つ間に前のゲームから届いた状態は、`catchUp` で受け取る。
  *
  * 状態が変わるたびに `onSnapshot` を呼ぶ。`seed` を省くと、毎回違う展開になる。
  */
@@ -34,18 +42,33 @@ export async function startGame(
   onSnapshot: (snapshot: Snapshot) => void,
   seed?: number,
 ): Promise<void> {
+  const receiver: Receiver = { onSnapshot, missed: undefined };
   const channel = new Channel<Snapshot>((snapshot) => {
     // 送信済みだった前のゲームの分が、始めたあとに届くことがある
-    if (channel === latest) onSnapshot(snapshot);
+    if (receiver === latest) onSnapshot(snapshot);
+    else receiver.missed = snapshot;
   });
   const previous = latest;
-  latest = channel;
+  latest = receiver;
   try {
     await invoke("start_game", { stageId, seed, onSnapshot: channel });
   } catch (error) {
-    if (latest === channel) latest = previous;
+    if (latest === receiver) latest = previous;
     throw error;
   }
+}
+
+/**
+ * 次のゲームを始められなかったとき、待つ間に届いていた、続いているゲームの最新の状態を伝える。
+ *
+ * なければ何もしない。
+ */
+export function catchUp(): void {
+  const receiver = latest;
+  if (!receiver?.missed) return;
+  const { missed } = receiver;
+  receiver.missed = undefined;
+  receiver.onSnapshot(missed);
 }
 
 /** 再生速度を変える。0 は一時停止。 */

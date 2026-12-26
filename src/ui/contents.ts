@@ -13,6 +13,7 @@ export type Action =
   | { readonly type: "upgrade"; readonly id: Upgrade }
   | { readonly type: "start"; readonly stageId: StageId }
   | { readonly type: "stages" }
+  | { readonly type: "open" }
   | { readonly type: "resume" };
 
 export interface Choice {
@@ -102,6 +103,18 @@ export function guidePanel(): PanelContent {
   };
 }
 
+/** 起動時に、ステージの一覧を読めなかったとき。 */
+export function openFailedPanel(): PanelContent {
+  return {
+    tone: "bad",
+    kicker: "Simple Factory Flow",
+    title: "ステージを読み込めません",
+    facts: [],
+    cards: [],
+    buttons: [{ label: "もう一度", action: { type: "open" } }],
+  };
+}
+
 /** ステージの選択。`playing` は、プレイ中に開いたときの今のステージ。 */
 export function stagePanel(stages: readonly StageSummary[], playing?: StageId): PanelContent {
   return {
@@ -167,7 +180,7 @@ function clearPanel(
     title: "目標の出荷数を達成しました",
     facts: [
       { label: "クリアタイム", value: timeText(snapshot.elapsedSeconds) },
-      ...(change ? [bestFact(change)] : []),
+      ...(change ? [bestFact(change, snapshot.elapsedSeconds)] : []),
       shippedFact(snapshot),
     ],
     cards: [],
@@ -220,9 +233,10 @@ function shippedFact({ shippedCount, stage }: Snapshot): Fact {
   };
 }
 
-function bestFact({ before, after }: RecordChange): Fact {
+function bestFact({ before, after }: RecordChange, seconds: number): Fact {
   const best = after.bestTimeSeconds;
-  const renewed = before !== undefined && best < before.bestTimeSeconds;
+  // 最短は、同時に動く別のアプリが縮めていることもある
+  const renewed = before !== undefined && best < before.bestTimeSeconds && seconds <= best;
   return { label: renewed ? "自己ベスト更新" : "自己ベスト", value: timeText(best) };
 }
 

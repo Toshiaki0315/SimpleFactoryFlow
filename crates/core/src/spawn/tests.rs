@@ -4,7 +4,7 @@ use crate::config::GameConfig;
 use crate::node::{Node, NodeKind, PerKind};
 use crate::rng::Rng;
 use crate::state::{Game, Phase};
-use crate::tests::{game_with, node_mut, run};
+use crate::tests::{game_with, node_mut, run, ticks};
 use crate::upgrade::Upgrade;
 
 use NodeKind::{Packing, Process, Shipping, Supply};
@@ -474,4 +474,36 @@ fn 同じシードなら同じ順に出て_シードが違えば順番が変わ�
     assert_eq!(kinds(3), kinds(3));
     let orders: HashSet<_> = (0..30).map(|seed| kinds(seed).0).collect();
     assert!(orders.len() > 5, "{}通り", orders.len());
+}
+
+#[test]
+fn 本番の数値で_出現の時刻が刻みからずれない() {
+    let interval = GameConfig::embedded()
+        .unwrap()
+        .balance
+        .node_spawn_interval_seconds;
+    let mut game = factory(&ENOUGH);
+    game.balance.node_spawn_interval_seconds = interval;
+    game.balance.node_spawn_weekly_reduction = 0.0;
+    game.spawn_timer = interval;
+    for count in ENOUGH.len()..ENOUGH.len() + 20 {
+        for _ in 1..ticks(interval) {
+            game.step();
+        }
+        assert_eq!(game.nodes().len(), count);
+        game.step();
+        assert_eq!(game.nodes().len(), count + 1);
+    }
+}
+
+#[test]
+fn 足りなさが同じなら_前の工程を先に出す() {
+    // 仕入れ1に対して、後工程はどれも半分しかこなせない
+    let mut game = factory(&[
+        (Supply, 1.0),
+        (Shipping, 2.0),
+        (Packing, 2.0),
+        (Process, 2.0),
+    ]);
+    assert_eq!(spawn(&mut game).unwrap().kind, Process);
 }

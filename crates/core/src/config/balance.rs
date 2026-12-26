@@ -53,18 +53,6 @@ impl Balance {
             ("dispatchInterval", self.dispatch_interval),
             ("baseBeltSpeed", self.base_belt_speed),
             ("stockUnitPixels", self.stock_unit_pixels),
-            (
-                "upgradeBeltSpeedMultiplier",
-                self.upgrade_belt_speed_multiplier,
-            ),
-            (
-                "upgradeProcessSpeedMultiplier",
-                self.upgrade_process_speed_multiplier,
-            ),
-            (
-                "upgradeShippingSpeedMultiplier",
-                self.upgrade_shipping_speed_multiplier,
-            ),
             ("defaultMaxCap", self.default_max_cap.into()),
             ("shippingMaxCap", self.shipping_max_cap.into()),
             ("nodeSpawnIntervalSeconds", self.node_spawn_interval_seconds),
@@ -86,6 +74,42 @@ impl Balance {
             ("spawnMinDistance", self.spawn_min_distance),
         ] {
             require(value >= 0.0, field, "0 以上の値が必要です")?;
+        }
+
+        for (field, value) in [
+            (
+                "upgradeBeltSpeedMultiplier",
+                self.upgrade_belt_speed_multiplier,
+            ),
+            (
+                "upgradeProcessSpeedMultiplier",
+                self.upgrade_process_speed_multiplier,
+            ),
+            (
+                "upgradeShippingSpeedMultiplier",
+                self.upgrade_shipping_speed_multiplier,
+            ),
+        ] {
+            require(
+                value >= 1.0,
+                field,
+                "遅くならないように、1 以上の値が必要です",
+            )?;
+        }
+
+        for (field, min, normal) in [
+            (
+                "nodeSpawnIntervalMin",
+                self.node_spawn_interval_min,
+                self.node_spawn_interval_seconds,
+            ),
+            (
+                "supplyIntervalMin",
+                self.supply_interval_min,
+                self.spawn_supply_interval,
+            ),
+        ] {
+            require(min <= normal, field, "最初の間隔以下の値が必要です")?;
         }
 
         // 直前に仕入れが出ると仕入れを除いて抽選するため、後工程だけで抽選できる必要がある

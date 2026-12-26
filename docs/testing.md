@@ -12,7 +12,7 @@ TDD（Red → Green → Refactor）で進める。カバレッジは **Rust・Ty
 cargo llvm-cov --workspace --fail-under-lines 80 --ignore-filename-regex 'src-tauri/src/(main|lib)\.rs'
 ```
 
-GitHub Actions（`.github/workflows/ci.yml`）が、`main` への push と PR の更新のたびに `npm run check` と、配布物の作成・検査（`npm run dist`）を macOS で実行する。1つのジョブで順に行い、前の検査に失敗したら、配布物は作らない。
+GitHub Actions（`.github/workflows/ci.yml`）が、`main` への push と PR の更新のたびに `npm run check`、プロトタイプのテスト（数値が `data/*.json` と同じかを含む）、配布物の作成・検査（`npm run dist`）を macOS で実行する。1つのジョブで順に行い、前の検査に失敗したら、配布物は作らない。
 
 80% は下限であり目標ではない。`crates/core` はルールの中心なので 90% 以上を目安にする。
 

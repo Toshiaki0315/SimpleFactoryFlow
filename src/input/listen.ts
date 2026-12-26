@@ -13,35 +13,54 @@ export function listenPointer(
   wiring: Wiring,
 ): void {
   const pointOf = (event: MouseEvent) => locate({ x: event.offsetX, y: event.offsetY });
+  /** ドラッグを始めたポインタ。 */
+  let owner: number | undefined;
+  /** ドラッグ中に届いた、ほかのポインタの操作か。混ざると、意図しない相手につながる。 */
+  const isStray = ({ pointerId }: PointerEvent) => wiring.dragging && pointerId !== owner;
 
   canvas.addEventListener("pointerdown", (event) => {
+    if (isStray(event)) return;
     // 右クリックと Control+クリックは、contextmenu で受け取る
     if (event.button !== 0 || event.ctrlKey) return;
     const point = pointOf(event);
     if (!point) return;
     if (event.shiftKey) wiring.remove(point);
     // ウィンドウの外で離しても、終わりを受け取れるようにする
-    else if (wiring.press(point)) canvas.setPointerCapture(event.pointerId);
+    else if (wiring.press(point)) {
+      owner = event.pointerId;
+      canvas.setPointerCapture(event.pointerId);
+    }
   });
   canvas.addEventListener("pointermove", (event) => {
+    if (isStray(event)) return;
     const point = pointOf(event);
     if (point) wiring.move(point);
   });
   canvas.addEventListener("pointerup", (event) => {
+    if (isStray(event)) return;
+    // 複数のボタンを押していたら、最後に離したボタンで1回だけ届く。左でなければ、つなぐ位置が分からない
+    if (event.button !== 0) {
+      wiring.cancel();
+      return;
+    }
     const point = pointOf(event);
-    if (point && event.button === 0) wiring.release(point);
+    if (point) wiring.release(point);
   });
-  canvas.addEventListener("pointercancel", () => {
-    wiring.cancel();
+  canvas.addEventListener("pointercancel", (event) => {
+    if (!isStray(event)) wiring.cancel();
   });
-  canvas.addEventListener("pointerleave", () => {
-    wiring.leave();
+  canvas.addEventListener("pointerleave", (event) => {
+    if (!isStray(event)) wiring.leave();
   });
   canvas.addEventListener("contextmenu", (event) => {
     event.preventDefault();
     const point = pointOf(event);
     if (point) wiring.remove(point);
   });
+}
+
+function isButton(target: EventTarget | null): boolean {
+  return target !== null && "matches" in target && (target as Element).matches("button");
 }
 
 /** キー操作を受け取る。`playing` は、プレイ中かどうかを返す。 */
@@ -90,11 +109,19 @@ export function listenKeys(
       },
     ],
   ]);
+  // マウスで押したボタンにも焦点が残ることがある。`:focus-visible` は、キーを押すと変わるため使えない
+  let focusedByTab = false;
+  target.addEventListener("pointerdown", () => {
+    focusedByTab = false;
+  });
   target.addEventListener("keydown", (event) => {
     const { code, repeat, metaKey, ctrlKey, altKey } = event as KeyboardEvent;
+    if (code === "Tab") focusedByTab = true;
     const action = actions.get(code);
     // プレイ中以外は、ボタンの操作などにキーを使えるように残す
     if (!action || metaKey || ctrlKey || altKey || !playing()) return;
+    // 選んだボタンを押せるように残す
+    if (code === "Space" && focusedByTab && isButton(event.target)) return;
     event.preventDefault();
     if (!repeat) action();
   });

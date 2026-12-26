@@ -1,9 +1,10 @@
+use crate::config::GameConfig;
 use crate::item::{InTransit, ItemId, ItemKind};
 use crate::node::{Node, NodeKind};
 use crate::state::{Game, Phase};
 use crate::step::TICK_SECONDS;
 use crate::tests::{
-    CAP, DISPATCH, INTERVAL, SPEED, game_with, id, in_transit, item, node, node_mut, run,
+    CAP, DISPATCH, INTERVAL, SPEED, game_with, id, in_transit, item, node, node_mut, run, ticks,
 };
 
 /// 間隔ちょうどの前後を見分けるための、わずかな時間（秒）。
@@ -227,8 +228,11 @@ fn chain() -> Game {
 #[test]
 fn 一個が形を変えながら仕入れから出荷まで届く() {
     let mut game = chain();
-    // 作る時刻と送り出す時刻をずらし、仕入れに留まる間も観測できるようにする
+    // 作り終える時刻と送り出す時刻をずらし、各工程に留まる間も観測できるようにする
     node_mut(&mut game, "s").work_timer = DISPATCH / 2.0;
+    for name in ["p", "k"] {
+        node_mut(&mut game, name).interval = INTERVAL + DISPATCH / 2.0;
+    }
     let first = ItemId(1);
     let mut seen = Vec::new();
     for _ in 0..1000 {
@@ -294,4 +298,39 @@ fn プレイ中以外は時間が進まない() {
         run(&mut game, 5.0);
         assert_eq!(game, before);
     }
+}
+
+#[test]
+fn 本番の数値で_作業と送り出しがちょうどの刻みで終わる() {
+    let balance = GameConfig::embedded().unwrap().balance;
+    // どちらの間隔も、20回分は刻みで割り切れる
+    let times = 20;
+
+    let interval = balance.spawn_supply_interval;
+    let mut game = game_with(&[("s", NodeKind::Supply, 0.0)]);
+    let supply = node_mut(&mut game, "s");
+    supply.interval = interval;
+    supply.max_cap = 100;
+    for _ in 1..ticks(interval * f64::from(times)) {
+        game.step();
+    }
+    assert_eq!(node(&game, "s").output.len(), 19);
+    game.step();
+    assert_eq!(node(&game, "s").output.len(), 20);
+
+    let interval = balance.dispatch_interval;
+    let mut game = game_with(&[
+        ("p", NodeKind::Process, 0.0),
+        ("k", NodeKind::Packing, SPEED * 100.0),
+    ]);
+    game.connect(&id("p"), &id("k")).unwrap();
+    game.balance.dispatch_interval = interval;
+    node_mut(&mut game, "k").max_cap = 100;
+    node_mut(&mut game, "p").output = (1..=50).map(|n| item(n, ItemKind::Processed)).collect();
+    for _ in 1..ticks(interval * f64::from(times)) {
+        game.step();
+    }
+    assert_eq!(in_transit(&game), 19);
+    game.step();
+    assert_eq!(in_transit(&game), 20);
 }

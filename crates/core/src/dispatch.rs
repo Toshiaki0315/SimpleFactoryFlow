@@ -4,7 +4,7 @@ use crate::item::InTransit;
 use crate::line::Line;
 use crate::node::Node;
 use crate::state::Game;
-use crate::step::TICK_SECONDS;
+use crate::step::{TICK_SECONDS, has_passed};
 
 impl Game {
     /// 各ノードから、間隔ごとに最大1個を送り出す。
@@ -13,7 +13,7 @@ impl Game {
         for index in 0..self.nodes.len() {
             let node = &mut self.nodes[index];
             node.dispatch_timer += TICK_SECONDS;
-            if node.dispatch_timer >= interval {
+            if has_passed(node.dispatch_timer, interval) {
                 node.dispatch_timer -= interval;
                 self.dispatch_from(index);
             }
