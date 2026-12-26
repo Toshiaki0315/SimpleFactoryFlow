@@ -14,9 +14,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+# macOS の実行環境は空き待ちが長く、15分空かないと打ち切られる。1台で済むように、1つのジョブで順に行う
 jobs:
   check:
-    name: 静的検査・テスト・カバレッジ
+    name: 検査と配布物の作成
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -42,23 +43,5 @@ jobs:
         run: |
           git add --intent-to-add src/generated
           git diff --exit-code -- src/generated
-
-  build:
-    name: 配布物の作成と検査
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: npm
-      - name: Rust を用意する
-        run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: npm ci
-      - run: npm run dist
+      - name: 配布物を作って検査する
+        run: npm run dist
