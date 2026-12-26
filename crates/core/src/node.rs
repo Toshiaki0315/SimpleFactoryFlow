@@ -66,6 +66,8 @@ pub struct Node {
     pub input: VecDeque<Item>,
     /// 送り出しを待つ物資。
     pub output: VecDeque<Item>,
+    /// 過密ゲージ。1 で満了する。
+    pub overflow: f64,
     pub(crate) work_timer: f64,
     pub(crate) dispatch_timer: f64,
     /// 次に送る順番。このノードから出るラインを、接続した順に数えた位置。
@@ -76,6 +78,11 @@ impl Node {
     /// 保管数（入力待ちと出力待ちの合計）。
     pub fn stored(&self) -> usize {
         self.input.len() + self.output.len()
+    }
+
+    /// 保管数が上限に達しているか。
+    pub(crate) fn is_full(&self) -> bool {
+        self.stored() >= self.max_cap as usize
     }
 
     /// 中心間の距離（px）。
@@ -95,6 +102,7 @@ impl From<&InitialNode> for Node {
             interval: node.interval,
             input: VecDeque::new(),
             output: VecDeque::new(),
+            overflow: 0.0,
             work_timer: 0.0,
             dispatch_timer: 0.0,
             next_line: 0,

@@ -4,6 +4,7 @@
 
 pub mod config;
 mod dispatch;
+mod ending;
 pub mod item;
 pub mod line;
 pub mod node;

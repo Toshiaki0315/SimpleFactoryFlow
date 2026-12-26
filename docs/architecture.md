@@ -25,7 +25,7 @@ SimpleFactoryFlow/
 │   ├── ui/                 # HUD、モーダル、案内
 │   └── generated/          # Rust から生成した型（手で編集しない）
 ├── crates/core/            # パッケージ名は factory-core（Rust 標準の core と区別する）
-│   └── src/                # state, node, item, line, removal, dispatch, step, spawn, upgrade, config, rng
+│   └── src/                # state, node, item, line, removal, dispatch, ending, step, spawn, upgrade, config, rng
 ├── src-tauri/
 │   ├── capabilities/
 │   ├── tauri.conf.json
@@ -50,7 +50,7 @@ SimpleFactoryFlow/
 4. 流れ切った撤去中ラインを取り除き、残量を返す
 5. 各ノードの生成・加工・出荷。出荷で目標に達したら `CLEAR`
 6. 各ノードの送り出し
-7. `PLAYING` のままなら過密ゲージを更新し、満了なら `GAMEOVER`
+7. `PLAYING` のままなら過密ゲージを更新し、満了なら `GAMEOVER`。同時に満了したら、先に置いたノードを原因とする
 
 プロトタイプでは 5 と 6 をノードごとに続けて行う。結果の細部は一致しなくてよいが、仕様書の規則と難易度の傾向は一致させる。
 

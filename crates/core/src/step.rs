@@ -16,7 +16,9 @@ impl Game {
         self.move_items();
         self.finish_removals();
         self.work_nodes();
+        self.check_clear();
         self.dispatch_items();
+        self.update_overflow();
     }
 
     /// 搬送中の物資を進め、着いたものを送り先に渡す。
@@ -47,7 +49,7 @@ impl Node {
     /// 仕入れを1刻み進める。`id` の原材料を作ったら `true` を返す。
     fn supply(&mut self, id: ItemId) -> bool {
         // 上限の間は作成タイマーも止める
-        if self.stored() >= self.max_cap as usize || !self.finish_work() {
+        if self.is_full() || !self.finish_work() {
             return false;
         }
         let made = self.kind.product().map(|kind| Item { id, kind });
