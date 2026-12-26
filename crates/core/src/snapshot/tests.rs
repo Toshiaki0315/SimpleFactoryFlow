@@ -9,7 +9,7 @@ use crate::removal::Removal;
 use crate::state::{Game, GameError, Phase};
 use crate::step::TICK_SECONDS;
 use crate::tests::{
-    CAP, FULL, SEED, branching, game_with, id, item, node, node_mut, run, send_from, store,
+    CAP, FULL, SEED, SPEED, branching, game_with, id, item, node, node_mut, run, send_from, store,
 };
 use crate::upgrade::Upgrade;
 
@@ -136,6 +136,23 @@ fn カイゼンの効果の大きさを_設定から写す() {
 }
 
 #[test]
+fn 搬送の速さを_高速コンベアの倍率を含めて写す() {
+    // 長さ 200px のライン
+    let mut game = branching(&[("s1", "p1")]);
+    assert_eq!(game.snapshot().belt_speed, SPEED);
+
+    game.belt_speed = 1.5;
+    assert_eq!(game.snapshot().belt_speed, SPEED * 1.5);
+
+    // 物資が実際に進む距離と一致する
+    send_from(&mut game, &["s1"]);
+    game.step();
+    let snapshot = game.snapshot();
+    let moved = line(&snapshot, "p1").items[0].progress * 200.0;
+    assert!((moved - snapshot.belt_speed * TICK_SECONDS).abs() < 1e-9);
+}
+
+#[test]
 fn 出荷数と週末のカイゼンを写す() {
     let mut game = game_with(&[("s1", Supply, 0.0)]);
     game.shipped_count = 12;
@@ -238,6 +255,7 @@ fn 画面に渡す名前は仕様書と同じ() {
             "shippedCount": 0,
             "conveyorStock": game.conveyor_stock(),
             "maxConnections": game.max_connections(),
+            "beltSpeed": SPEED,
             "nodes": [
                 { "id": "s1", "kind": "SUPPLY", "x": 0.0, "y": 0.0, "items": [], "maxCap": CAP, "overflow": 0.0 },
                 { "id": "p1", "kind": "PROCESS", "x": 200.0, "y": 0.0, "items": ["raw"], "maxCap": CAP, "overflow": 0.0 },

@@ -32,6 +32,8 @@ pub struct Snapshot {
     pub conveyor_stock: u32,
     /// 接続数の上限。撤去中のラインも接続数に数える。
     pub max_connections: u32,
+    /// 搬送の速さ（px／ゲーム内の秒）。どのラインも同じ。
+    pub belt_speed: f64,
     pub nodes: Vec<NodeView>,
     /// 接続した順に並ぶ。
     pub lines: Vec<LineView>,
@@ -211,6 +213,7 @@ impl Game {
             shipped_count: self.shipped_count,
             conveyor_stock: self.conveyor_stock,
             max_connections: self.max_connections,
+            belt_speed: self.transport_speed(),
             nodes: self.nodes.iter().map(NodeView::from).collect(),
             lines: self
                 .lines

@@ -23,6 +23,12 @@ export class Playback {
   readonly #recent: Snapshot[] = [];
   /** 物資の位置を見せている、ゲーム内の時間（秒）。 */
   #shown = 0;
+  #travel = 0;
+
+  /** 表示を始めてから、ベルトが進んだ距離（盤面の px）。物資と同じだけ進む。 */
+  get travel(): number {
+    return this.#travel;
+  }
 
   /** 届いたスナップショットを加える。 */
   push(snapshot: Snapshot): void {
@@ -38,9 +44,11 @@ export class Playback {
    * 停止中も1倍速で進め、残りを見せ切ってから止まる。
    */
   advance(seconds: number, speed: Speed): void {
-    const latest = this.#recent.at(-1)?.elapsedSeconds ?? 0;
+    const { elapsedSeconds: latest = 0, beltSpeed = 0 } = this.#recent.at(-1) ?? {};
     const rate = Math.max(speed, 1, (latest - this.#shown) / MAX_LAG);
-    this.#shown = Math.min(this.#shown + seconds * rate, latest);
+    const before = this.#shown;
+    this.#shown = Math.min(before + seconds * rate, latest);
+    this.#travel += (this.#shown - before) * beltSpeed;
   }
 
   /** 今見せる状態を返す。まだ何も届いていなければ `undefined`。 */

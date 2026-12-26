@@ -27,9 +27,14 @@ impl Game {
         self.update_overflow();
     }
 
+    /// 搬送の速さ（px/秒）。カイゼンの倍率を含める。
+    pub(crate) fn transport_speed(&self) -> f64 {
+        self.balance.base_belt_speed * self.belt_speed
+    }
+
     /// 搬送中の物資を進め、着いたものを送り先に渡す。
     fn move_items(&mut self) {
-        let distance = self.balance.base_belt_speed * self.belt_speed * TICK_SECONDS;
+        let distance = self.transport_speed() * TICK_SECONDS;
         for node in &mut self.nodes {
             for line in self.lines.iter_mut().filter(|line| line.to == node.id) {
                 node.input.extend(line.advance(distance));

@@ -84,6 +84,45 @@ describe("物資の位置の補間", () => {
   });
 });
 
+describe("ベルトの動き", () => {
+  test.each<[Speed]>([[1], [2]])("%d倍速で、物資と同じ距離だけ進む", (speed) => {
+    const playback = new Playback();
+    // 長さ 400px のラインを、毎秒 100px で進む
+    const moving = (seconds: number) => at(seconds, itemOf({ progress: seconds / 4 }));
+    for (const seconds of [0, 0.1, 0.2]) playback.push(moving(seconds));
+    expect(playback.travel).toBe(0);
+    for (let i = 0; i < 3; i += 1) {
+      playback.advance(0.01, speed);
+      const progress = shownItems(playback)?.[0]?.progress ?? NaN;
+      expect(playback.travel).toBeGreaterThan(0);
+      expect(playback.travel).toBeCloseTo(progress * 400);
+    }
+  });
+
+  test("ゲームが止まっている間は、進まない", () => {
+    const playback = new Playback();
+    playback.push(at(1));
+    playback.push(at(1.1));
+    for (let i = 0; i < 12; i += 1) playback.advance(1 / 60, 0);
+    const stopped = playback.travel;
+    expect(stopped).toBeCloseTo(10);
+    playback.advance(1, 0);
+    expect(playback.travel).toBe(stopped);
+  });
+
+  test("速さが変わっても、進んだ距離は飛ばない", () => {
+    const playback = new Playback();
+    playback.push(at(100));
+    playback.push(at(100.1));
+    playback.advance(0.05, 1);
+    const before = playback.travel;
+    playback.push({ ...at(100.2), beltSpeed: 200 });
+    expect(playback.travel).toBe(before);
+    playback.advance(0.05, 1);
+    expect(playback.travel).toBeCloseTo(before + 10);
+  });
+});
+
 describe("最新の状態への追従", () => {
   test("止めたら、最新の位置まで動いて止まる", () => {
     const playback = new Playback();
