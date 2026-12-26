@@ -22,7 +22,7 @@ SimpleFactoryFlow/
 │   ├── app.ts              # 表示と操作を Rust 側のゲームにつなぐ
 │   ├── bridge/             # invoke / Channel の窓口
 │   ├── input/              # listen（ポインタ・キーの受け取り）、wiring（接続と撤去）、speed（再生速度）
-│   ├── view/               # board（座標変換）、playback（補間）、scene（描く内容）、draw（Canvas）、screen（描画の繰り返し）、hit（当たり判定）
+│   ├── view/               # board（座標変換）、playback（補間）、scene（描く内容）、draw（Canvas）、icons（物資と工程の絵）、path（形をたどる部品）、screen（描画の繰り返し）、hit（当たり判定）
 │   ├── ui/                 # hud（上の帯）、contents（各画面に出す内容）、panel（ダイアログ）、notice（お知らせ）、messages（エラーの文言）
 │   └── generated/          # Rust から生成した型（手で編集しない）
 ├── tests/                  # TypeScript のテストで使う部品

@@ -1,7 +1,8 @@
 /** 盤面を Canvas に描く。何をどこに描くかは `scene.ts` が決める。 */
-import type { ItemKind } from "../generated/ItemKind";
 import type { NodeKind } from "../generated/NodeKind";
 import { type BoardFit, NODE_RADIUS, type Point, type Size } from "./board";
+import { drawItemIcon, drawNodeIcon } from "./icons";
+import { circle, polygon } from "./path";
 import type {
   ArrowShape,
   ItemShape,
@@ -18,7 +19,6 @@ const PAPER = "#f3f3ef";
 const GRID = "rgba(34, 38, 42, 0.05)";
 const INK = "#22262a";
 const WHITE = "#ffffff";
-const BOX = "#e5c89e";
 // 白い文字を重ねても読める濃さにする
 const ALERT = "#c93636";
 const LABEL = "#5f666d";
@@ -30,8 +30,8 @@ const FONT = "system-ui, sans-serif";
 const GRID_STEP = 60;
 
 /** 物資の大きさ。中心から縁までの長さ。 */
-const MOVING_SIZE = 6.5;
-const STOCK_SIZE = 3.6;
+const MOVING_SIZE = 13;
+const STOCK_SIZE = 6;
 
 /** 過密ゲージの半径。ノードの形の外側に置く。 */
 const GAUGE_RADIUS = NODE_RADIUS + 9;
@@ -176,9 +176,9 @@ function drawArrow(context: Context, arrow: ArrowShape, seconds: number | undefi
     context.globalAlpha = 0.8 + 0.2 * wave;
   }
   polygon(context, [
-    { x: 9, y: 0 },
-    { x: -7, y: -8 },
-    { x: -7, y: 8 },
+    [9, 0],
+    [-7, -8],
+    [-7, 8],
   ]);
   // 強調しない矢印も、同じ色のラインに埋もれないように縁取る
   context.fillStyle = arrow.emphasized ? WHITE : arrow.color;
@@ -189,25 +189,10 @@ function drawArrow(context: Context, arrow: ArrowShape, seconds: number | undefi
   context.restore();
 }
 
-const ITEM_FILLS: Record<ItemKind, string> = { raw: INK, processed: WHITE, packed: BOX };
-
-function drawItem(context: Context, item: ItemShape, size: number): void {
+function drawItem(context: Context, { x, y, kind }: ItemShape, size: number): void {
   context.save();
-  context.translate(item.x, item.y);
-  context.fillStyle = ITEM_FILLS[item.kind];
-  context.strokeStyle = item.kind === "raw" ? WHITE : INK;
-  context.lineWidth = size / 4;
-  if (item.kind === "raw") {
-    circle(context, 0, 0, size);
-  } else {
-    // 加工品はひし形、箱は正方形
-    const half = item.kind === "processed" ? size * 0.85 : size;
-    if (item.kind === "processed") context.rotate(Math.PI / 4);
-    context.beginPath();
-    context.rect(-half, -half, half * 2, half * 2);
-  }
-  context.fill();
-  context.stroke();
+  context.translate(x, y);
+  drawItemIcon(context, kind, size);
   context.restore();
 }
 
@@ -222,7 +207,7 @@ function drawNode(context: Context, node: NodeShape): void {
   outline(context, node.kind);
   context.fill();
   context.stroke();
-  drawIcon(context, node.kind);
+  drawNodeIcon(context, node.kind);
 
   drawLabel(context, node);
   if (node.overflow > 0) drawGauge(context, node.overflow);
@@ -262,50 +247,22 @@ function outline(context: Context, kind: NodeKind): void {
       break;
     case "PROCESS":
       polygon(context, [
-        { x: 0, y: -r - 2 },
-        { x: r + 2, y: 0 },
-        { x: 0, y: r + 2 },
-        { x: -r - 2, y: 0 },
+        [0, -r - 2],
+        [r + 2, 0],
+        [0, r + 2],
+        [-r - 2, 0],
       ]);
       break;
     case "PACKING":
       polygon(context, [
-        { x: 0, y: -r - 2 },
-        { x: r + 2, y: r - 6 },
-        { x: -r - 2, y: r - 6 },
+        [0, -r - 2],
+        [r + 2, r - 6],
+        [-r - 2, r - 6],
       ]);
       break;
     case "SHIPPING":
       context.beginPath();
       context.rect(-r + 3, -r + 3, (r - 3) * 2, (r - 3) * 2);
-      break;
-  }
-}
-
-/** ノードの中の、工程を表す絵を描く。 */
-function drawIcon(context: Context, kind: NodeKind): void {
-  context.lineWidth = 2.5;
-  switch (kind) {
-    case "SUPPLY":
-      circle(context, 0, 0, NODE_RADIUS * 0.42);
-      context.stroke();
-      break;
-    case "PROCESS":
-      circle(context, 0, 0, 7);
-      context.stroke();
-      break;
-    case "PACKING":
-      context.strokeRect(-7, 0, 14, 12);
-      break;
-    case "SHIPPING":
-      // 右を向いたトラック
-      context.fillStyle = INK;
-      context.fillRect(-14, -8, 17, 13);
-      context.fillRect(5, -4, 8, 9);
-      circle(context, -7, 8, 3);
-      context.fill();
-      circle(context, 7, 8, 3);
-      context.fill();
       break;
   }
 }
@@ -321,9 +278,9 @@ function drawGauge(context: Context, overflow: number): void {
 
   context.translate(0, -GAUGE_RADIUS - 5);
   polygon(context, [
-    { x: 0, y: -9 },
-    { x: 9, y: 7 },
-    { x: -9, y: 7 },
+    [0, -9],
+    [9, 7],
+    [-9, 7],
   ]);
   context.lineWidth = 3;
   context.fillStyle = ALERT;
@@ -333,15 +290,4 @@ function drawGauge(context: Context, overflow: number): void {
   context.font = `800 12px ${FONT}`;
   context.textAlign = "center";
   context.fillText("!", 0, 5);
-}
-
-function circle(context: Context, x: number, y: number, radius: number): void {
-  context.beginPath();
-  context.arc(x, y, radius, 0, Math.PI * 2);
-}
-
-function polygon(context: Context, points: readonly Point[]): void {
-  context.beginPath();
-  for (const { x, y } of points) context.lineTo(x, y);
-  context.closePath();
 }

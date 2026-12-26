@@ -12,7 +12,7 @@ import { lineAt, nodeAt } from "./hit";
 const ARROW_DISTANCE = NODE_RADIUS + 20;
 
 /** 保管中の物資を並べる間隔と、ノードの中心からの下がり、並べる数の上限。 */
-const STOCK_GAP = 10;
+const STOCK_GAP = 13;
 const STOCK_OFFSET = NODE_RADIUS + 18;
 const STOCK_SHOWN = 10;
 

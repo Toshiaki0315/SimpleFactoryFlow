@@ -50,6 +50,44 @@ export function fakeContext(): { context: CanvasRenderingContext2D; calls: Call[
   return { context: context as CanvasRenderingContext2D, calls };
 }
 
+/** 円を、たどった点に直すときの数。 */
+const CIRCLE_POINTS = 24;
+
+/** たどった点を、移動・拡大・回転を計算に入れて返す。線の太さは含めない。 */
+export function tracedPoints(calls: readonly Call[]): { x: number; y: number }[] {
+  const points: { x: number; y: number }[] = [];
+  const saved: number[][] = [];
+  // Canvas と同じ並びの変換行列
+  let matrix = [1, 0, 0, 1, 0, 0];
+  const at = (x: number, y: number) => {
+    const [a = 1, b = 0, c = 0, d = 1, e = 0, f = 0] = matrix;
+    return { x: a * x + c * y + e, y: b * x + d * y + f };
+  };
+  const transform = (p: number, q: number, r: number, s: number) => {
+    const [a = 1, b = 0, c = 0, d = 1, e = 0, f = 0] = matrix;
+    matrix = [a * p + c * q, b * p + d * q, a * r + c * s, b * r + d * s, e, f];
+  };
+  for (const { name, args } of calls) {
+    const [x = 0, y = 0, width = 0, height = 0] = args as number[];
+    if (name === "save") saved.push(matrix);
+    if (name === "restore") matrix = saved.pop() ?? matrix;
+    if (name === "translate") matrix = [...matrix.slice(0, 4), at(x, y).x, at(x, y).y];
+    if (name === "scale") transform(x, 0, 0, y);
+    if (name === "rotate") transform(Math.cos(x), Math.sin(x), -Math.sin(x), Math.cos(x));
+    if (name === "moveTo" || name === "lineTo") points.push(at(x, y));
+    if (/^(fill|stroke|round)?rect$/i.test(name)) {
+      points.push(at(x, y), at(x + width, y), at(x + width, y + height), at(x, y + height));
+    }
+    if (name === "arc") {
+      for (let i = 0; i < CIRCLE_POINTS; i += 1) {
+        const angle = (i / CIRCLE_POINTS) * Math.PI * 2;
+        points.push(at(x + Math.cos(angle) * width, y + Math.sin(angle) * width));
+      }
+    }
+  }
+  return points;
+}
+
 /** 表示の大きさが決まった Canvas。画素数を変えた回数と、ポインタの捕捉を数える。 */
 export class FakeCanvas extends EventTarget {
   readonly calls: Call[];
