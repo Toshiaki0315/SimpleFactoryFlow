@@ -94,6 +94,10 @@ pub struct NodeView {
     pub max_cap: u32,
     /// 過密ゲージ。1 で満了する。
     pub overflow: f64,
+    /// 過密を警告しているか。
+    pub warned: bool,
+    /// 送り出しを待つ物資があるのに、出口のラインがないか。
+    pub stranded: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -153,8 +157,8 @@ impl Offer {
     }
 }
 
-impl From<&Node> for NodeView {
-    fn from(node: &Node) -> Self {
+impl NodeView {
+    fn new(node: &Node, stranded: bool) -> Self {
         let items = node.input.iter().chain(&node.output);
         Self {
             id: node.id.clone(),
@@ -164,6 +168,8 @@ impl From<&Node> for NodeView {
             items: items.map(|item| item.kind).collect(),
             max_cap: node.max_cap,
             overflow: node.overflow,
+            warned: node.warned,
+            stranded,
         }
     }
 }
@@ -214,7 +220,11 @@ impl Game {
             conveyor_stock: self.conveyor_stock,
             max_connections: self.max_connections,
             belt_speed: self.transport_speed(),
-            nodes: self.nodes.iter().map(NodeView::from).collect(),
+            nodes: self
+                .nodes
+                .iter()
+                .map(|node| NodeView::new(node, self.is_stranded(node)))
+                .collect(),
             lines: self
                 .lines
                 .iter()

@@ -45,6 +45,11 @@ impl Game {
         outgoing.get(turn).map(|&line| &self.lines[line])
     }
 
+    /// 送り出しを待つ物資があるのに、出口のラインがないか。
+    pub(crate) fn is_stranded(&self, node: &Node) -> bool {
+        !node.output.is_empty() && self.outgoing(node).is_empty()
+    }
+
     /// ノードから出るラインの位置。接続した順に並び、撤去中のものは含まない。
     fn outgoing(&self, node: &Node) -> Vec<usize> {
         (0..self.lines.len())

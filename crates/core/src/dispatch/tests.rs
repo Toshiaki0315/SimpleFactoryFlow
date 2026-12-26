@@ -1,5 +1,7 @@
 use crate::item::ItemKind;
 use crate::node::{Node, NodeKind};
+use crate::removal::Removal;
+use crate::state::Game;
 use crate::tests::{
     DISPATCH, FULL, INTERVAL, branching, game_with, id, in_transit, item, node, node_mut, send,
     send_from, store,
@@ -166,4 +168,34 @@ fn 分岐して詰まっても_上限を超えず物資の数が合う() {
         FULL * game.nodes().len(),
         "全ノードが詰まるまで動かす"
     );
+}
+
+#[test]
+fn 出口のラインがなく_送り出しを待つ物資があるときだけ_出口なしとする() {
+    let mut game = branching(&[("s1", "p1")]);
+    let stranded = |game: &Game, name: &str| game.is_stranded(node(game, name));
+    assert!(!stranded(&game, "s1"), "ラインがある");
+    assert!(stranded(&game, "s2"));
+
+    store(&mut game, "p1", FULL);
+    assert!(!stranded(&game, "s1"), "送り先が満杯でも、出口はある");
+    assert!(!stranded(&game, "p1"), "加工を待つ物資だけ");
+    let made = item(9, ItemKind::Processed);
+    node_mut(&mut game, "p1").output.push_back(made);
+    assert!(stranded(&game, "p1"));
+
+    game.connect(&id("s2"), &id("p2")).unwrap();
+    assert!(!stranded(&game, "s2"), "時間を進めなくても、つなげば消える");
+}
+
+#[test]
+fn 撤去中のラインは_出口に数えない() {
+    let mut game = branching(&[("s1", "p1")]);
+    send(&mut game, 1);
+    let line = game.lines()[0].id;
+    assert_eq!(game.remove(line), Ok(Removal::Draining));
+    assert!(game.is_stranded(node(&game, "s1")));
+
+    game.connect(&id("s1"), &id("p1")).unwrap();
+    assert!(!game.is_stranded(node(&game, "s1")), "撤去を取り消した");
 }

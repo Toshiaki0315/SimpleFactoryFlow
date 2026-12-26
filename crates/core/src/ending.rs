@@ -12,7 +12,7 @@ impl Game {
         }
     }
 
-    /// 過密ゲージを1刻み進め、満了したらゲームオーバーにする。
+    /// 過密ゲージと警告を1刻み進め、満了したらゲームオーバーにする。
     pub(crate) fn update_overflow(&mut self) {
         let duration = self.balance.overflow_duration;
         let rise = TICK_SECONDS / duration;
@@ -20,9 +20,12 @@ impl Game {
         for node in &mut self.nodes {
             if !node.is_full() {
                 node.overflow = (node.overflow - fall).max(0.0);
+                // 割合の前後を行き来しても点滅しないように、0 に戻るまで続ける
+                node.warned &= node.overflow > 0.0;
                 continue;
             }
             node.overflow += rise;
+            node.warned |= node.overflow > self.balance.overflow_warning_ratio;
             if has_passed(node.overflow * duration, duration) {
                 node.overflow = 1.0;
                 self.phase = Phase::GameOver;

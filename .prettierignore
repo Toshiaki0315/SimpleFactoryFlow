@@ -5,6 +5,9 @@ target/
 src/generated/
 src-tauri/gen/
 
+# 並行して動く作業フォルダ
+.claude/worktrees/
+
 # 整形の対象にしない資料・データ・参考実装
 *.md
 data/

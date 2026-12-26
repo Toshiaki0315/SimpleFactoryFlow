@@ -308,6 +308,14 @@ fn 通常より長い_間隔の下限を拒否する() {
 }
 
 #[test]
+fn 警告を出す割合が1以上なら拒否する() {
+    let load = |value| load_with_balance("/overflowWarningRatio", json!(value));
+    assert_eq!(invalid_field(load(1.0)), "overflowWarningRatio");
+    assert!(load(0.99).is_ok());
+    assert!(load(0.0).is_ok(), "0 なら、すぐに警告する");
+}
+
+#[test]
 fn 後工程の重みがすべて0なら拒否する() {
     let weights = json!({ "SUPPLY": 45, "PROCESS": 0, "PACKING": 0, "SHIPPING": 0 });
     assert_eq!(

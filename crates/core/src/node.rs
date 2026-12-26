@@ -72,6 +72,8 @@ pub struct Node {
     pub output: VecDeque<Item>,
     /// 過密ゲージ。1 で満了する。
     pub overflow: f64,
+    /// 過密を警告しているか。
+    pub warned: bool,
     pub(crate) work_timer: f64,
     pub(crate) dispatch_timer: f64,
     /// 次に送る順番。このノードから出るラインを、接続した順に数えた位置。
@@ -112,6 +114,7 @@ impl From<&InitialNode> for Node {
             input: VecDeque::new(),
             output: VecDeque::new(),
             overflow: 0.0,
+            warned: false,
             work_timer: 0.0,
             dispatch_timer: 0.0,
             next_line: 0,
