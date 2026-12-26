@@ -1,4 +1,6 @@
 {
+  "worldWidth": 1200,
+  "worldHeight": 680,
   "daySeconds": 15,
   "daysPerWeek": 7,
   "overflowDuration": 25,
@@ -11,6 +13,10 @@
   "weeklyConveyorStock": 15,
   "upgradeConveyorStock": 25,
   "upgradeMaxConnections": 4,
+  "upgradeBeltSpeedMultiplier": 1.4,
+  "upgradeProcessSpeedMultiplier": 1.25,
+  "upgradeShippingSpeedMultiplier": 1.5,
+  "upgradeMaxCap": 4,
   "defaultMaxCap": 6,
   "shippingMaxCap": 10,
   "nodeSpawnIntervalSeconds": 24,
@@ -23,6 +29,14 @@
     "PACKING": 20,
     "SHIPPING": 10
   },
+  "spawnAreas": {
+    "SUPPLY": { "minX": 110, "maxX": 250, "minY": 120, "maxY": 560 },
+    "PROCESS": { "minX": 380, "maxX": 560, "minY": 120, "maxY": 560 },
+    "PACKING": { "minX": 670, "maxX": 840, "minY": 120, "maxY": 560 },
+    "SHIPPING": { "minX": 960, "maxX": 1090, "minY": 120, "maxY": 560 }
+  },
+  "spawnMinDistance": 90,
+  "spawnMaxAttempts": 40,
   "spawnSupplyInterval": 3.4,
   "spawnProcessInterval": 2.6,
   "spawnPackingInterval": 2.1,
