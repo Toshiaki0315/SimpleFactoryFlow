@@ -27,6 +27,12 @@ interface Fact {
   readonly value: string;
 }
 
+/** 順番のある説明。 */
+interface Note {
+  readonly label: string;
+  readonly detail: string;
+}
+
 /** ダイアログに出す内容。 */
 export interface PanelContent {
   readonly tone: "plain" | "good" | "bad";
@@ -34,6 +40,7 @@ export interface PanelContent {
   readonly kicker: string;
   readonly title: string;
   readonly facts: readonly Fact[];
+  readonly notes?: readonly Note[];
   /** 説明つきの大きな選択肢。 */
   readonly cards: readonly Choice[];
   /** 下に並べるボタン。先頭を目立たせる。 */
@@ -70,6 +77,29 @@ export function phasePanel(
     case "GAMEOVER":
       return gameOverPanel(snapshot, stages);
   }
+}
+
+/** 初めて遊ぶときの案内。 */
+export function guidePanel(): PanelContent {
+  return {
+    tone: "plain",
+    kicker: "はじめての方へ",
+    title: "遊び方",
+    facts: [],
+    notes: [
+      {
+        label: "線をつなぐ",
+        detail: "工程から次の工程へドラッグします。仕入れ → 生産 → 梱包 → 出荷の順につなげます。",
+      },
+      { label: "分岐する", detail: "1つの工程から2本以上つなぐと、物資を順番に振り分けます。" },
+      {
+        label: "撤去する",
+        detail: "線の上で右クリック（2本指クリック）か、Shift+クリック。使った残量は戻ります。",
+      },
+    ],
+    cards: [],
+    buttons: [{ label: "はじめる", action: { type: "resume" } }],
+  };
 }
 
 /** ステージの選択。`playing` は、プレイ中に開いたときの今のステージ。 */

@@ -260,6 +260,46 @@ main:has(~ #panel[open]) #paused {
   font-variant-numeric: tabular-nums;
 }
 
+#panel .notes {
+  display: grid;
+  gap: 16px;
+  margin: 0 0 28px;
+  padding: 0;
+  list-style: none;
+  counter-reset: note;
+}
+
+#panel .notes li {
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  gap: 2px 12px;
+  counter-increment: note;
+}
+
+#panel .notes li::before {
+  grid-row: span 2;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 28px;
+  text-align: center;
+  content: counter(note);
+}
+
+#panel .notes strong {
+  font-size: 15px;
+}
+
+#panel .notes span {
+  color: var(--label);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
 #panel .cards {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

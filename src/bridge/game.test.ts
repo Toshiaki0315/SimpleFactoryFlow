@@ -68,6 +68,7 @@ describe("コマンドの呼び出し", () => {
     ],
     ["接続", () => game.connectNodes("n1", "n4"), "connect_nodes", { fromId: "n1", toId: "n4" }],
     ["記録", () => game.loadRecords(), "load_records", {}],
+    ["案内を見た記録", () => game.markTutorialSeen(), "mark_tutorial_seen", {}],
     ["撤去", () => game.removeLine(3), "remove_line", { lineId: 3 }],
     [
       "カイゼンの選択",

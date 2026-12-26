@@ -3,7 +3,7 @@ import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { fakeCanvas } from "../tests/canvas";
-import { fakeDocument, FakeElement } from "../tests/dom";
+import { FakeDocument, FakeElement } from "../tests/dom";
 import { fire } from "../tests/events";
 import { itemOf, lineOf, nodeOf, snapshotOf } from "../tests/snapshot";
 import { App, type AppParts } from "./app";
@@ -18,9 +18,12 @@ interface Call {
 let calls: Call[] = [];
 let frames: ((now: number) => void)[] = [];
 let failure: unknown;
+/** `failure` で失敗させるコマンド。なければ、すべて失敗させる。 */
+let failing: string | undefined;
 /** `load_records` の答え。 */
-let records: Records | Promise<Records> = { tutorialSeen: false, stages: {} };
+let records: Records | Promise<Records> = { tutorialSeen: true, stages: {} };
 let keys = new EventTarget();
+let page = new FakeDocument();
 /** 受け口ごとの、送った数。 */
 let sent = new Map<number, number>();
 
@@ -105,19 +108,23 @@ beforeEach(() => {
   calls = [];
   frames = [];
   failure = undefined;
-  records = { tutorialSeen: false, stages: {} };
+  failing = undefined;
+  records = { tutorialSeen: true, stages: {} };
   sent = new Map();
   keys = new EventTarget();
+  page = new FakeDocument();
   vi.stubGlobal("window", globalThis);
-  vi.stubGlobal("document", fakeDocument);
+  vi.stubGlobal("document", page);
   vi.stubGlobal("devicePixelRatio", 1);
   vi.stubGlobal("requestAnimationFrame", (frame: (now: number) => void) => frames.push(frame));
   vi.stubGlobal("addEventListener", keys.addEventListener.bind(keys));
   mockIPC((command, args) => {
     calls.push({ command, args });
     if (command === "list_stages") return stages;
-    if (command === "load_records" && failure === undefined) return records;
-    if (failure !== undefined) return Promise.reject(failure as Error);
+    if (failure !== undefined && (failing ?? command) === command) {
+      return Promise.reject(failure as Error);
+    }
+    if (command === "load_records") return records;
     return command === "connection_candidates" ? [] : null;
   });
 });
@@ -406,7 +413,7 @@ describe("クリアとゲームオーバー", () => {
 
   /** 2つのステージの、最短のクリアタイム。 */
   const recordsOf = (first: number, second: number): Records => ({
-    tutorialSeen: false,
+    tutorialSeen: true,
     stages: {
       "stage-1": { clearCount: 4, bestTimeSeconds: first },
       "stage-2": { clearCount: 1, bestTimeSeconds: second },
@@ -456,7 +463,7 @@ describe("クリアとゲームオーバー", () => {
     send({ ...board, phase: "CLEAR" });
     await app.start("stage-2");
     send(board);
-    answer({ tutorialSeen: false, stages: {} });
+    answer({ tutorialSeen: true, stages: {} });
     await settled();
     expect(dialog.open).toBe(false);
   });
@@ -516,5 +523,136 @@ describe("HUD", () => {
     // ボタンを Space で押せるように、横取りもしない
     expect(event.defaultPrevented).toBe(false);
     expect(commands().map((call) => call.args)).toEqual([{ speed: 0 }]);
+  });
+});
+
+describe("初回の案内", () => {
+  const speeds = () =>
+    commands()
+      .filter((call) => call.command === "set_speed")
+      .map((call) => call.args);
+  const marks = () => commands().filter((call) => call.command === "mark_tutorial_seen");
+
+  beforeEach(() => {
+    records = { tutorialSeen: false, stages: {} };
+  });
+
+  test("初めて始めると、止めて案内を出し、閉じると始まって、見たことを残す", async () => {
+    const { dialog } = await started();
+    expect(dialog.textContent).toContain("遊び方");
+    expect(speeds()).toEqual([{ speed: 0 }]);
+    expect(marks()).toEqual([]);
+    dialog.press("はじめる");
+    expect(dialog.open).toBe(false);
+    expect(speeds()).toEqual([{ speed: 0 }, { speed: 1 }]);
+    expect(marks()).toHaveLength(1);
+  });
+
+  test("見たことがあれば、出さない", async () => {
+    records = { tutorialSeen: true, stages: {} };
+    const { dialog } = await started();
+    expect(dialog.open).toBe(false);
+    expect(commands()).toEqual([]);
+  });
+
+  test("見たあとは、やり直しても、メニューから戻っても、出さず、残し直さない", async () => {
+    const { app, menu, dialog } = await started();
+    dialog.press("はじめる");
+    await app.start("stage-2");
+    send(board);
+    expect(dialog.open).toBe(false);
+    menu.click();
+    dialog.press("ゲームに戻る");
+    expect(marks()).toHaveLength(1);
+  });
+
+  test("見たことを残せなくても、理由を出して始め、また出したりしない", async () => {
+    const { app, dialog, notice } = await started();
+    failure = { kind: "save_failed" };
+    failing = "mark_tutorial_seen";
+    dialog.press("はじめる");
+    await settled();
+    expect(notice.textContent).toBe("記録を保存できませんでした");
+    expect(dialog.open).toBe(false);
+    failure = undefined;
+    await app.start("stage-1");
+    send(board);
+    expect(dialog.open).toBe(false);
+  });
+
+  test("止める直前に週末に入っていたら、カイゼンの選択に替える", async () => {
+    const { dialog } = await started();
+    send(weekend);
+    expect(dialog.textContent).toContain("週末カイゼン");
+    expect(dialog.textContent).not.toContain("遊び方");
+  });
+
+  test("記録を読めず、見たか分からなければ、出さない", async () => {
+    failure = { kind: "save_failed" };
+    const { app, dialog } = await opened();
+    failure = undefined;
+    await app.start("stage-1");
+    send(board);
+    expect(dialog.open).toBe(false);
+  });
+});
+
+describe("画面が見えないとき", () => {
+  const speeds = () => commands().map((call) => call.args);
+
+  test("見えなくなったら止め、見えるようになっても、再開するまで止めておく", async () => {
+    const { hud } = await started();
+    fire(keys, "keydown", { code: "Digit2" });
+    page.turn(true);
+    expect(speeds()).toEqual([{ speed: 2 }, { speed: 0 }]);
+    page.turn(false);
+    expect(speeds()).toHaveLength(2);
+    expect(hud.paused.hidden).toBe(false);
+    fire(keys, "keydown", { code: "Space" });
+    expect(speeds().at(-1)).toEqual({ speed: 2 });
+  });
+
+  test("見えるようになっただけでは、止めない", async () => {
+    await started();
+    page.turn(false);
+    expect(speeds()).toEqual([]);
+  });
+
+  test("一時停止中なら、何もしない", async () => {
+    await started();
+    fire(keys, "keydown", { code: "Space" });
+    page.turn(true);
+    expect(speeds()).toEqual([{ speed: 0 }]);
+  });
+
+  test("メニューを開いている間に見えなくなっても、戻ると元の速度で続ける", async () => {
+    const { menu, dialog } = await started();
+    fire(keys, "keydown", { code: "Digit2" });
+    menu.click();
+    page.turn(true);
+    page.turn(false);
+    dialog.press("ゲームに戻る");
+    expect(speeds()).toEqual([{ speed: 2 }, { speed: 0 }, { speed: 2 }]);
+  });
+
+  test("始める前と、結果が出たあとは、何もしない", async () => {
+    await opened();
+    page.turn(true);
+    expect(calls.map((call) => call.command)).not.toContain("set_speed");
+    page.turn(false);
+    await started();
+    send({ ...board, phase: "GAMEOVER", overflowedNode: "p1" });
+    page.turn(true);
+    expect(speeds()).toEqual([]);
+  });
+
+  test("見えない間に次の週が始まったら、止めておく", async () => {
+    const { dialog } = await started();
+    send(weekend);
+    dialog.press("高速コンベア");
+    page.turn(true);
+    expect(commands()).toHaveLength(1);
+    send({ ...board, week: 2 });
+    expect(commands().at(-1)).toEqual({ command: "set_speed", args: { speed: 0 } });
   });
 });

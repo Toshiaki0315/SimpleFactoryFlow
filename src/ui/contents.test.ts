@@ -4,7 +4,7 @@ import { nodeOf, snapshotOf } from "../../tests/snapshot";
 import type { NodeKind } from "../generated/NodeKind";
 import type { Offer } from "../generated/Offer";
 import type { StageSummary } from "../generated/StageSummary";
-import { phasePanel, stagePanel } from "./contents";
+import { guidePanel, phasePanel, stagePanel } from "./contents";
 
 const stages: StageSummary[] = [
   { id: "stage-1", name: "町工場", targetShipped: 100 },
@@ -166,6 +166,25 @@ describe("ゲームオーバー", () => {
   test("原因のノードを隠さないように、反対側に寄せる", () => {
     expect(over("PACKING", 700)?.side).toBe("left");
     expect(over("SUPPLY", 170)?.side).toBe("right");
+  });
+});
+
+describe("初回の案内", () => {
+  test("接続、分岐、撤去を順に示し、閉じるボタンだけを置く", () => {
+    const { title, notes, cards, buttons } = guidePanel();
+    expect(title).toBe("遊び方");
+    expect(notes?.map((note) => note.label)).toEqual(["線をつなぐ", "分岐する", "撤去する"]);
+    expect(cards).toEqual([]);
+    expect(buttons).toEqual([{ label: "はじめる", action: { type: "resume" } }]);
+  });
+
+  test("操作の方法を、短く書く", () => {
+    const details = guidePanel().notes?.map((note) => note.detail) ?? [];
+    expect(details[0]).toContain("ドラッグ");
+    expect(details[1]).toContain("2本以上");
+    expect(details[2]).toContain("右クリック");
+    expect(details[2]).toContain("Shift+クリック");
+    for (const detail of details) expect(detail.length).toBeLessThanOrEqual(60);
   });
 });
 

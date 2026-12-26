@@ -67,6 +67,11 @@ export function chooseUpgrade(upgradeId: Upgrade): Promise<void> {
   return invoke("choose_upgrade", { upgradeId });
 }
 
+/** 初回案内を見たことを残す。書けなければ、`StorageError` で失敗する。 */
+export function markTutorialSeen(): Promise<void> {
+  return invoke("mark_tutorial_seen");
+}
+
 /** 保存してある記録を返す。書けていない記録があれば、`StorageError` で失敗する。 */
 export function loadRecords(): Promise<Records> {
   return invoke("load_records");

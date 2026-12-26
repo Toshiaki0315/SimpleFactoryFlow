@@ -85,5 +85,17 @@ export function focusedElement(): FakeElement | undefined {
   return focused.at(-1);
 }
 
-/** `document` の代わり。 */
-export const fakeDocument = { createElement: (tagName: string) => new FakeElement(tagName) };
+/** `document` の代わり。画面が見えているかも変えられる。 */
+export class FakeDocument extends EventTarget {
+  hidden = false;
+
+  createElement(tagName: string): FakeElement {
+    return new FakeElement(tagName);
+  }
+
+  /** 画面が見えなくなったか、見えるようになった。 */
+  turn(hidden: boolean): void {
+    this.hidden = hidden;
+    this.dispatchEvent(new Event("visibilitychange"));
+  }
+}

@@ -25,11 +25,16 @@ export class SpeedControl {
     this.set(this.#current === 0 ? this.#running : 0);
   }
 
+  /** 一時停止する。すでに止まっていれば何もしない。 */
+  pause(): void {
+    if (this.#current !== 0) this.set(0);
+  }
+
   /** 画面を開いている間だけ止める。速度は `restore` で元に戻る。 */
   suspend(): void {
     if (this.#suspended !== undefined) return;
     this.#suspended = this.#current;
-    if (this.#current !== 0) this.set(0);
+    this.pause();
   }
 
   /** `suspend` で止める前の速度に戻す。止めていなければ何もしない。 */

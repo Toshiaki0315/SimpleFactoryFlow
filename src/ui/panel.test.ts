@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { fakeDocument, FakeElement, focusedElement } from "../../tests/dom";
+import { FakeDocument, FakeElement, focusedElement } from "../../tests/dom";
 import type { Action, PanelContent } from "./contents";
 import { Panel } from "./panel";
 
@@ -24,7 +24,7 @@ const content: PanelContent = {
 
 beforeEach(() => {
   act.mockReset();
-  vi.stubGlobal("document", fakeDocument);
+  vi.stubGlobal("document", new FakeDocument());
   dialog = new FakeElement("dialog");
   panel = new Panel(dialog as unknown as HTMLDialogElement, act);
 });
@@ -50,6 +50,26 @@ test("見出しを、ダイアログの名前にする", () => {
   const [title] = dialog.all("h2");
   expect(title?.textContent).toBe("目標を達成しました");
   expect(dialog.attributes.get("aria-labelledby")).toBe(title?.id);
+});
+
+test("説明を、順番のある箇条書きにする", () => {
+  panel.show({
+    ...content,
+    notes: [
+      { label: "線をつなぐ", detail: "ドラッグします" },
+      { label: "撤去する", detail: "右クリックします" },
+    ],
+  });
+  const [list] = dialog.all("ol");
+  expect(list?.all("li").map((item) => item.textContent)).toEqual([
+    "線をつなぐドラッグします",
+    "撤去する右クリックします",
+  ]);
+});
+
+test("説明がなければ、箇条書きを置かない", () => {
+  panel.show(content);
+  expect(dialog.all("ol")).toEqual([]);
 });
 
 test("押したボタンの動作を伝える", () => {

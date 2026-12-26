@@ -54,6 +54,16 @@ describe("再生速度", () => {
   });
 });
 
+test("止めるだけの操作は、直前の速度を覚え、停止中なら何も伝えない", () => {
+  const { control, applied } = recorded();
+  control.set(2);
+  control.pause();
+  control.pause();
+  expect(applied).toEqual([2, 0]);
+  control.toggle();
+  expect(applied).toEqual([2, 0, 2]);
+});
+
 describe("画面を開いている間の停止", () => {
   test("止めてから戻すと、元の速度に戻る", () => {
     const { control, applied } = recorded();

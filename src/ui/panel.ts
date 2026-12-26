@@ -38,6 +38,7 @@ export class Panel {
       element("p", "kicker", content.kicker),
       title,
       facts(content),
+      ...notes(content),
       this.#choices("cards", content.cards),
       this.#choices("buttons", content.buttons),
     );
@@ -78,6 +79,19 @@ function facts(content: PanelContent): HTMLElement {
     }),
   );
   return list;
+}
+
+function notes(content: PanelContent): HTMLElement[] {
+  if (!content.notes) return [];
+  const list = element("ol", "notes");
+  list.append(
+    ...content.notes.map(({ label, detail }) => {
+      const item = element("li", "");
+      item.append(element("strong", "", label), element("span", "", detail));
+      return item;
+    }),
+  );
+  return [list];
 }
 
 function element<K extends keyof HTMLElementTagNameMap>(

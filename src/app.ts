@@ -6,7 +6,14 @@ import type { StageSummary } from "./generated/StageSummary";
 import { listenKeys, listenPointer } from "./input/listen";
 import { SpeedControl } from "./input/speed";
 import { Wiring } from "./input/wiring";
-import { type Action, phasePanel, type RecordChange, stagePanel } from "./ui/contents";
+import {
+  type Action,
+  guidePanel,
+  type PanelContent,
+  phasePanel,
+  type RecordChange,
+  stagePanel,
+} from "./ui/contents";
 import { Hud, type HudParts } from "./ui/hud";
 import { messageOf } from "./ui/messages";
 import { Notice } from "./ui/notice";
@@ -58,8 +65,11 @@ export class App {
     listenPointer(canvas, (offset) => this.#screen.locate(offset), this.#wiring);
     listenKeys(window, () => this.#operable, this.#speed, this.#wiring);
     menu.addEventListener("click", () => {
-      this.#openMenu();
+      if (this.#latest && this.#operable) {
+        this.#interrupt(stagePanel(this.#stages, this.#latest.stage.id));
+      }
     });
+    document.addEventListener("visibilitychange", this.#pauseIfHidden);
   }
 
   /** ステージの一覧と記録を読み、選ぶ画面を開く。 */
@@ -96,6 +106,14 @@ export class App {
     this.#speed.restore();
     if (snapshot.phase === "CLEAR") void this.#showClear(snapshot);
     else this.#showPhase(snapshot);
+    if (snapshot.phase !== "PLAYING") return;
+    if (this.#records?.tutorialSeen === false) this.#interrupt(guidePanel());
+    this.#pauseIfHidden();
+  };
+
+  /** 画面が見えない間に進まないように止める。見えるようになっても、再開は遊ぶ人に任せる。 */
+  readonly #pauseIfHidden = (): void => {
+    if (document.hidden && this.#operable) this.#speed.pause();
   };
 
   /** 記録を読む。読めなければ理由を出し、`undefined` を返す。 */
@@ -125,12 +143,21 @@ export class App {
     else this.#panel.hide();
   }
 
-  /** プレイ中に、ゲームを止めてステージの選択を開く。 */
-  #openMenu(): void {
-    if (!this.#latest || !this.#operable) return;
+  /** プレイ中に、ゲームを止めて画面を開く。 */
+  #interrupt(content: PanelContent): void {
     this.#wiring.cancel();
     this.#speed.suspend();
-    this.#panel.show(stagePanel(this.#stages, this.#latest.stage.id));
+    this.#panel.show(content);
+  }
+
+  /** 開いていた画面を閉じ、ゲームを元の速度で続ける。 */
+  #resume(): void {
+    this.#panel.hide();
+    this.#speed.restore();
+    if (this.#records?.tutorialSeen !== false) return;
+    // 残せなくても、起動している間は出し直さない
+    this.#records = { ...this.#records, tutorialSeen: true };
+    game.markTutorialSeen().catch(this.#refused);
   }
 
   #act(action: Action): void {
@@ -145,8 +172,7 @@ export class App {
         this.#panel.show(stagePanel(this.#stages));
         break;
       case "resume":
-        this.#panel.hide();
-        this.#speed.restore();
+        this.#resume();
         break;
     }
   }
