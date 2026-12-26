@@ -3,9 +3,10 @@ import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { fakeCanvas } from "../tests/canvas";
+import { fakeDocument, FakeElement } from "../tests/dom";
 import { fire } from "../tests/events";
 import { itemOf, lineOf, nodeOf, snapshotOf } from "../tests/snapshot";
-import { App } from "./app";
+import { App, type AppParts } from "./app";
 import type { Snapshot } from "./generated/Snapshot";
 
 interface Call {
@@ -27,9 +28,21 @@ const board = snapshotOf({
   lines: [lineOf({ id: 7, from: "s1", to: "p1" })],
 });
 
-/** `start_game` 以外に呼ばれたコマンド。 */
+const stages = [
+  { id: "stage-1", name: "町工場", targetShipped: 100 },
+  { id: "stage-2", name: "量産ライン", targetShipped: 250 },
+];
+
+/** ゲームを始めたあとに呼ばれたコマンド。 */
 function commands(): Call[] {
-  return calls.filter((call) => call.command !== "start_game");
+  return calls.filter((call) => !["list_stages", "start_game"].includes(call.command));
+}
+
+/** 始めたステージ。 */
+function startedStages(): unknown[] {
+  return calls
+    .filter((call) => call.command === "start_game")
+    .map((call) => (call.args as { stageId: string }).stageId);
 }
 
 /** 最後に始めたゲームの状態として、Rust 側から送ったことにする。 */
@@ -48,16 +61,33 @@ async function settled(): Promise<void> {
   for (let i = 0; i < 10; i += 1) await Promise.resolve();
 }
 
-/** 盤面を等倍で表示した、始めた直後のアプリ。 */
-async function started() {
+/** 盤面を等倍で表示した、ステージを選ぶ前のアプリ。 */
+async function opened() {
   const { canvas, element } = fakeCanvas(1200, 680);
-  const notice = { textContent: "" };
-  const app = new App(element, notice as HTMLElement);
+  const texts = {
+    stage: new FakeElement(),
+    calendar: new FakeElement(),
+    shipped: new FakeElement(),
+    stock: new FakeElement(),
+    lines: new FakeElement(),
+    paused: new FakeElement(),
+  };
+  const speeds = [0, 1, 2].map(() => new FakeElement("button"));
+  const [notice, menu, dialog] = [new FakeElement(), new FakeElement(), new FakeElement("dialog")];
+  const parts = { canvas: element, notice, menu, dialog, hud: { ...texts, speeds } };
+  const app = new App(parts as unknown as AppParts);
+  await app.open();
+  return { app, canvas, notice, menu, dialog, hud: { ...texts, speeds } };
+}
+
+/** 始めた直後のアプリ。 */
+async function started() {
+  const { app, canvas, ...parts } = await opened();
   await app.start("stage-1", 42);
   send(board);
   const pointer = (type: string, x: number, y: number, more: object = {}) =>
     fire(canvas, type, { offsetX: x, offsetY: y, button: 0, pointerId: 1, ...more });
-  return { app, canvas, notice, pointer };
+  return { app, canvas, ...parts, pointer };
 }
 
 /** 時刻 `now`（ミリ秒）の描画をして、描いた命令の名前を返す。 */
@@ -74,12 +104,14 @@ beforeEach(() => {
   sent = new Map();
   keys = new EventTarget();
   vi.stubGlobal("window", globalThis);
+  vi.stubGlobal("document", fakeDocument);
   vi.stubGlobal("devicePixelRatio", 1);
   vi.stubGlobal("requestAnimationFrame", (frame: (now: number) => void) => frames.push(frame));
   vi.stubGlobal("addEventListener", keys.addEventListener.bind(keys));
   mockIPC((command, args) => {
     calls.push({ command, args });
-    if (failure !== undefined && command !== "start_game") return Promise.reject(failure as Error);
+    if (command === "list_stages") return stages;
+    if (failure !== undefined) return Promise.reject(failure as Error);
     return command === "connection_candidates" ? [] : null;
   });
 });
@@ -92,7 +124,7 @@ afterEach(() => {
 describe("ゲームの操作", () => {
   test("始めると、ステージとシードを伝え、届いた盤面を描く", async () => {
     const { canvas } = await started();
-    expect(calls[0]).toMatchObject({
+    expect(calls.at(-1)).toMatchObject({
       command: "start_game",
       args: { stageId: "stage-1", seed: 42 },
     });
@@ -198,5 +230,218 @@ describe("操作の打ち切り", () => {
         .slice(2)
         .map((call) => call.args),
     ).toEqual([{ speed: 0 }, { speed: 1 }]);
+  });
+});
+
+describe("ステージの選択", () => {
+  test("起動するとステージを選べ、選ぶと始まって閉じる", async () => {
+    const { dialog } = await opened();
+    expect(dialog.open).toBe(true);
+    expect(startedStages()).toEqual([]);
+    dialog.press("2 量産ライン");
+    expect(startedStages()).toEqual(["stage-2"]);
+    await settled();
+    send(board);
+    expect(dialog.open).toBe(false);
+  });
+
+  test("プレイ中に開くと止まり、戻ると元の速度に戻る", async () => {
+    const { menu, dialog, hud } = await started();
+    fire(keys, "keydown", { code: "Digit2" });
+    menu.click();
+    expect(dialog.open).toBe(true);
+    expect(hud.paused.hidden).toBe(false);
+    dialog.press("ゲームに戻る");
+    expect(dialog.open).toBe(false);
+    expect(commands().map((call) => call.args)).toEqual([{ speed: 2 }, { speed: 0 }, { speed: 2 }]);
+    expect(startedStages()).toHaveLength(1);
+  });
+
+  test("プレイ中に開いて別のステージを選ぶと、1倍速で始まる", async () => {
+    const { menu, dialog, hud } = await started();
+    fire(keys, "keydown", { code: "Digit2" });
+    menu.click();
+    dialog.press("2 量産ライン");
+    await settled();
+    send(board);
+    expect(startedStages()).toEqual(["stage-1", "stage-2"]);
+    expect(dialog.open).toBe(false);
+    expect(hud.speeds.map((button) => button.attributes.get("aria-pressed"))).toEqual([
+      "false",
+      "true",
+      "false",
+    ]);
+    // 始めた直後の速度は、Rust 側が1倍速にしている
+    expect(commands().map((call) => call.args)).toEqual([{ speed: 2 }, { speed: 0 }]);
+  });
+
+  test("開くと、ドラッグを取り消す", async () => {
+    const { menu, pointer } = await started();
+    pointer("pointerdown", 100, 100);
+    menu.click();
+    pointer("pointerup", 500, 100);
+    expect(commands().map((call) => call.command)).not.toContain("connect_nodes");
+  });
+
+  test("プレイ中でなければ、開かない", async () => {
+    const { app, menu, dialog } = await started();
+    await app.start("stage-1");
+    menu.click();
+    expect(dialog.open).toBe(false);
+    expect(commands()).toEqual([]);
+  });
+
+  test("カイゼンの答えを待つ間は、開かない", async () => {
+    const { menu, dialog } = await started();
+    send(weekend);
+    dialog.press("高速コンベア");
+    menu.click();
+    expect(dialog.open).toBe(false);
+    expect(commands().map((call) => call.command)).toEqual(["choose_upgrade"]);
+  });
+
+  test("プレイ中に選んだステージを始められなくても、選び直せる", async () => {
+    const { menu, dialog } = await started();
+    menu.click();
+    failure = { kind: "unknown_stage" };
+    dialog.press("2 量産ライン");
+    await settled();
+    expect(dialog.open).toBe(true);
+    expect(dialog.textContent).toContain("町工場");
+  });
+
+  test("止める直前に週末に入っていたら、カイゼンの選択に替え、速度を戻す", async () => {
+    const { menu, dialog } = await started();
+    menu.click();
+    send(weekend);
+    expect(dialog.textContent).toContain("週末カイゼン");
+    expect(commands().map((call) => call.args)).toEqual([{ speed: 0 }, { speed: 1 }]);
+  });
+
+  test("始められなければ、理由を出し、もう一度選べる", async () => {
+    const { dialog, notice } = await opened();
+    failure = { kind: "unknown_stage" };
+    dialog.press("1 町工場");
+    await settled();
+    expect(notice.textContent).toBe("ステージが見つかりません");
+    expect(dialog.open).toBe(true);
+  });
+});
+
+const weekend: Snapshot = {
+  ...board,
+  phase: "UPGRADE",
+  offers: [
+    { id: "conveyor_stock", stock: 25, connections: 4 },
+    { id: "express_belt", factor: 1.4 },
+  ],
+};
+
+describe("週末カイゼン", () => {
+  test("週末に入ると開き、選ぶと次の週へ進む", async () => {
+    const { dialog } = await started();
+    send(weekend);
+    expect(dialog.open).toBe(true);
+    dialog.press("高速コンベア");
+    expect(commands()).toEqual([
+      { command: "choose_upgrade", args: { upgradeId: "express_belt" } },
+    ]);
+    send({ ...board, week: 2 });
+    await settled();
+    expect(dialog.open).toBe(false);
+  });
+
+  test("続けて押しても、1回だけ選ぶ", async () => {
+    const { dialog } = await started();
+    send(weekend);
+    expect(dialog.open).toBe(true);
+    // 答えが届く前に閉じて、2回目を押せないようにする
+    dialog.press("高速コンベア");
+    expect(dialog.open).toBe(false);
+  });
+
+  test("断られたら、理由を出し、選び直せる", async () => {
+    const { dialog, notice } = await started();
+    send(weekend);
+    failure = { kind: "not_offered" };
+    dialog.press("高速コンベア");
+    await settled();
+    expect(notice.textContent).toBe("そのカイゼンは選べません");
+    expect(dialog.open).toBe(true);
+  });
+
+  test("開いている間に届いた盤面で、内容を組み直さない", async () => {
+    const { dialog } = await started();
+    send(weekend);
+    const [before] = dialog.all("button");
+    expect(before).toBeDefined();
+    send({ ...weekend, conveyorStock: 1 });
+    expect(dialog.all("button")[0]).toBe(before);
+  });
+});
+
+describe("クリアとゲームオーバー", () => {
+  test("クリアすると開き、次のステージへ進める", async () => {
+    const { dialog } = await started();
+    send({ ...board, phase: "CLEAR", shippedCount: 100, elapsedSeconds: 176 });
+    expect(dialog.textContent).toContain("2分56秒");
+    dialog.press("次のステージへ");
+    expect(startedStages()).toEqual(["stage-1", "stage-2"]);
+  });
+
+  test("ゲームオーバーになると開き、同じステージをもう一度遊べる", async () => {
+    const { dialog } = await started();
+    send({ ...board, phase: "GAMEOVER", overflowedNode: "p1" });
+    expect(dialog.textContent).toContain("生産");
+    dialog.press("もう一度");
+    expect(startedStages()).toEqual(["stage-1", "stage-1"]);
+  });
+
+  test("続けて同じ結果になっても、また開く", async () => {
+    const { dialog } = await started();
+    for (let i = 0; i < 2; i += 1) {
+      send({ ...board, phase: "GAMEOVER", overflowedNode: "p1" });
+      expect(dialog.open).toBe(true);
+      dialog.press("もう一度");
+      await settled();
+      send(board);
+      expect(dialog.open).toBe(false);
+    }
+  });
+
+  test("結果からステージを選べる。終わったゲームには戻れない", async () => {
+    const { dialog } = await started();
+    send({ ...board, phase: "CLEAR" });
+    dialog.press("ステージを選ぶ");
+    expect(dialog.textContent).toContain("2 量産ライン");
+    expect(dialog.textContent).not.toContain("ゲームに戻る");
+  });
+});
+
+describe("HUD", () => {
+  test("届いた盤面の値を示す", async () => {
+    const { hud } = await started();
+    send({ ...board, shippedCount: 3 });
+    expect(hud.stage.textContent).toBe("町工場");
+    expect(hud.shipped.textContent).toBe("3 / 100");
+  });
+
+  test("ボタンでも速度を変えられ、キーで変えた速度も示す", async () => {
+    const { hud } = await started();
+    const pressed = () => hud.speeds.map((button) => button.attributes.get("aria-pressed"));
+    hud.speeds[2]?.click();
+    expect(commands()).toEqual([{ command: "set_speed", args: { speed: 2 } }]);
+    expect(pressed()).toEqual(["false", "false", "true"]);
+    fire(keys, "keydown", { code: "Space" });
+    expect(pressed()).toEqual(["true", "false", "false"]);
+  });
+
+  test("画面が出ている間は、キーで速度を変えない", async () => {
+    const { menu } = await started();
+    menu.click();
+    const event = fire(keys, "keydown", { code: "Space" });
+    // ボタンを Space で押せるように、横取りもしない
+    expect(event.defaultPrevented).toBe(false);
+    expect(commands().map((call) => call.args)).toEqual([{ speed: 0 }]);
   });
 });

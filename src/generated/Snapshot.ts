@@ -3,9 +3,9 @@ import type { Board } from "./Board";
 import type { LineView } from "./LineView";
 import type { NodeId } from "./NodeId";
 import type { NodeView } from "./NodeView";
+import type { Offer } from "./Offer";
 import type { Phase } from "./Phase";
 import type { StageSummary } from "./StageSummary";
-import type { Upgrade } from "./Upgrade";
 
 /**
  * ある時点のゲームの状態。
@@ -42,7 +42,7 @@ lines: Array<LineView>,
 /**
  * 週末に提示しているカイゼン。プレイ中は空。
  */
-offers: Array<Upgrade>, 
+offers: Array<Offer>, 
 /**
  * ゲームオーバーの原因になったノード。
  */

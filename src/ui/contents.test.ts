@@ -1,0 +1,165 @@
+import { describe, expect, test } from "vitest";
+
+import { nodeOf, snapshotOf } from "../../tests/snapshot";
+import type { NodeKind } from "../generated/NodeKind";
+import type { Offer } from "../generated/Offer";
+import type { StageSummary } from "../generated/StageSummary";
+import { phasePanel, stagePanel } from "./contents";
+
+const stages: StageSummary[] = [
+  { id: "stage-1", name: "町工場", targetShipped: 100 },
+  { id: "stage-2", name: "量産ライン", targetShipped: 250 },
+];
+const [first, last] = stages as [StageSummary, StageSummary];
+
+test("プレイ中は、何も出さない", () => {
+  expect(phasePanel(snapshotOf(), stages)).toBeUndefined();
+});
+
+describe("週末カイゼン", () => {
+  const offers: Offer[] = [
+    { id: "conveyor_stock", stock: 25, connections: 4 },
+    { id: "extra_truck", factor: 1.5 },
+    { id: "buffer_expand", cap: 4 },
+  ];
+
+  test("提示された順に、名称と効果を並べ、選ぶ動作を付ける", () => {
+    const panel = phasePanel(snapshotOf({ phase: "UPGRADE", week: 2, offers }), stages);
+    expect(panel).toMatchObject({ kicker: "2週目が終わりました", buttons: [] });
+    expect(panel?.title).toContain("週末カイゼン");
+    expect(panel?.cards).toEqual([
+      {
+        label: "コンベア増強",
+        detail: "残量 +25、接続数の上限 +4",
+        action: { type: "upgrade", id: "conveyor_stock" },
+      },
+      {
+        label: "追加出荷トラック",
+        detail: "出荷の速さ ×1.5",
+        action: { type: "upgrade", id: "extra_truck" },
+      },
+      {
+        label: "一時保管バッファ増設",
+        detail: "各ノードの保管上限 +4",
+        action: { type: "upgrade", id: "buffer_expand" },
+      },
+    ]);
+  });
+
+  test("ほかの種類にも、名称と効果がある", () => {
+    const others: Offer[] = [
+      { id: "express_belt", factor: 1.4 },
+      { id: "process_boost", factor: 1.25 },
+    ];
+    const panel = phasePanel(snapshotOf({ phase: "UPGRADE", offers: others }), stages);
+    expect(panel?.cards).toMatchObject([
+      { label: "高速コンベア", detail: "搬送の速さ ×1.4" },
+      { label: "工程スピードUP", detail: "生産と梱包の速さ ×1.25" },
+    ]);
+  });
+});
+
+describe("クリア", () => {
+  const cleared = { phase: "CLEAR", shippedCount: 101 } as const;
+
+  test("ステージ名、クリアタイム、出荷数を示す", () => {
+    const panel = phasePanel(
+      snapshotOf({ ...cleared, stage: first, elapsedSeconds: 176.9 }),
+      stages,
+    );
+    expect(panel).toMatchObject({
+      tone: "good",
+      kicker: "ステージ1 町工場",
+      facts: [
+        { label: "クリアタイム", value: "2分56秒" },
+        { label: "出荷数", value: "101 / 100" },
+      ],
+    });
+  });
+
+  test.each([
+    [0, "0分00秒"],
+    [59.99, "0分59秒"],
+    [605, "10分05秒"],
+  ])("%d 秒のクリアタイムは「%s」", (elapsedSeconds, value) => {
+    const panel = phasePanel(snapshotOf({ ...cleared, elapsedSeconds }), stages);
+    expect(panel?.facts[0]?.value).toBe(value);
+  });
+
+  test("次のステージ、もう一度、ステージ選択へ進める", () => {
+    const panel = phasePanel(snapshotOf({ ...cleared, stage: first }), stages);
+    expect(panel?.buttons).toEqual([
+      { label: "次のステージへ", action: { type: "start", stageId: "stage-2" } },
+      { label: "もう一度", action: { type: "start", stageId: "stage-1" } },
+      { label: "ステージを選ぶ", action: { type: "stages" } },
+    ]);
+  });
+
+  test("最後のステージでは、もう一度を先頭にし、次は出さない", () => {
+    const panel = phasePanel(snapshotOf({ ...cleared, stage: last }), stages);
+    expect(panel?.buttons.map((button) => button.label)).toEqual(["もう一度", "ステージを選ぶ"]);
+  });
+});
+
+describe("ゲームオーバー", () => {
+  const over = (kind: NodeKind, x: number) =>
+    phasePanel(
+      snapshotOf({
+        phase: "GAMEOVER",
+        stage: last,
+        shippedCount: 85,
+        nodes: [nodeOf({ id: "a" }), nodeOf({ id: "b", kind, x })],
+        overflowedNode: "b",
+      }),
+      stages,
+    );
+
+  test("原因の工程と、出荷数／目標を示し、もう一度遊べる", () => {
+    expect(over("PACKING", 700)).toMatchObject({
+      tone: "bad",
+      kicker: "ステージ2 量産ライン",
+      facts: [
+        { label: "原因の工程", value: "梱包" },
+        { label: "出荷数", value: "85 / 250" },
+      ],
+      buttons: [
+        { label: "もう一度", action: { type: "start", stageId: "stage-2" } },
+        { label: "ステージを選ぶ", action: { type: "stages" } },
+      ],
+    });
+  });
+
+  test("原因のノードを隠さないように、反対側に寄せる", () => {
+    expect(over("PACKING", 700)?.side).toBe("left");
+    expect(over("SUPPLY", 170)?.side).toBe("right");
+  });
+});
+
+describe("ステージの選択", () => {
+  test("番号と名前、目標を並べ、選ぶと始める", () => {
+    const panel = stagePanel(stages);
+    expect(panel.title).toContain("ステージ");
+    expect(panel.cards).toEqual([
+      {
+        label: "1 町工場",
+        detail: "目標 100個",
+        action: { type: "start", stageId: "stage-1" },
+      },
+      {
+        label: "2 量産ライン",
+        detail: "目標 250個",
+        action: { type: "start", stageId: "stage-2" },
+      },
+    ]);
+    expect(panel.buttons).toEqual([]);
+  });
+
+  test("プレイ中に開いたら、ゲームに戻れ、今のステージはやり直しになると示す", () => {
+    const panel = stagePanel(stages, "stage-2");
+    expect(panel.buttons).toEqual([{ label: "ゲームに戻る", action: { type: "resume" } }]);
+    expect(panel.cards.map((card) => card.detail)).toEqual([
+      "目標 100個",
+      "目標 250個（やり直す）",
+    ]);
+  });
+});

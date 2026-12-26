@@ -19,7 +19,8 @@ const STOCK_SHOWN = 10;
 /** ラインを見分けるための色。工程や物資の意味は持たない。 */
 const LINE_COLORS = ["#2f80ed", "#f2994a", "#27ae60", "#9b51e0", "#eb5757", "#16a085"] as const;
 
-const NODE_NAMES: Record<NodeKind, string> = {
+/** 工程の名前。 */
+export const NODE_NAMES: Record<NodeKind, string> = {
   SUPPLY: "仕入れ",
   PROCESS: "生産",
   PACKING: "梱包",
@@ -59,6 +60,8 @@ export interface NodeShape extends Point {
   readonly overflow: number;
   /** 保管中の物資。 */
   readonly stock: readonly ItemShape[];
+  /** ゲームオーバーの原因になったか。 */
+  readonly cause: boolean;
 }
 
 /** ドラッグ中に、つなげる相手として強調するノード。 */
@@ -133,7 +136,7 @@ export function sceneOf(snapshot: Snapshot, overlay: Overlay = {}): Scene {
     lines,
     arrows,
     items,
-    nodes: snapshot.nodes.map(nodeShape),
+    nodes: snapshot.nodes.map((node) => nodeShape(node, node.id === snapshot.overflowedNode)),
     ...dragShapes(snapshot, overlay),
   };
 }
@@ -187,7 +190,7 @@ function pointBetween(from: Point, to: Point, ratio: number): Point {
   return { x: from.x + (to.x - from.x) * ratio, y: from.y + (to.y - from.y) * ratio };
 }
 
-function nodeShape(node: NodeView): NodeShape {
+function nodeShape(node: NodeView, cause: boolean): NodeShape {
   const { x, y, kind, items, maxCap, overflow } = node;
   const shown = items.slice(0, STOCK_SHOWN);
   const left = x - ((shown.length - 1) * STOCK_GAP) / 2;
@@ -199,5 +202,6 @@ function nodeShape(node: NodeView): NodeShape {
     full: items.length >= maxCap,
     overflow,
     stock: shown.map((item, i) => ({ x: left + i * STOCK_GAP, y: y + STOCK_OFFSET, kind: item })),
+    cause,
   };
 }

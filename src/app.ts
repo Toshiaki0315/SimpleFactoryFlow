@@ -1,52 +1,142 @@
 import * as game from "./bridge/game";
+import type { Snapshot } from "./generated/Snapshot";
 import type { StageId } from "./generated/StageId";
+import type { StageSummary } from "./generated/StageSummary";
 import { listenKeys, listenPointer } from "./input/listen";
 import { SpeedControl } from "./input/speed";
 import { Wiring } from "./input/wiring";
+import { type Action, phasePanel, stagePanel } from "./ui/contents";
+import { Hud, type HudParts } from "./ui/hud";
 import { messageOf } from "./ui/messages";
 import { Notice } from "./ui/notice";
+import { Panel } from "./ui/panel";
 import { BoardScreen } from "./view/screen";
 
-/** 盤面の表示と操作を、Rust 側のゲームにつなぐ。 */
+/** 画面の部品。 */
+export interface AppParts {
+  readonly canvas: HTMLCanvasElement;
+  readonly notice: HTMLElement;
+  readonly hud: HudParts;
+  /** ステージの選択を開くボタン。 */
+  readonly menu: HTMLButtonElement;
+  readonly dialog: HTMLDialogElement;
+}
+
+/** 盤面の表示と操作、各画面を、Rust 側のゲームにつなぐ。 */
 export class App {
+  readonly #notice: Notice;
   readonly #screen: BoardScreen;
   readonly #wiring: Wiring;
   readonly #speed: SpeedControl;
+  readonly #hud: Hud;
+  readonly #panel: Panel;
+  #stages: readonly StageSummary[] = [];
+  /** 進行中のゲームの、最後に届いた状態。 */
+  #latest: Snapshot | undefined;
 
-  /** `canvas` に盤面を、`notice` にお知らせを出す。 */
-  constructor(canvas: HTMLCanvasElement, notice: HTMLElement) {
-    const notices = new Notice(notice);
-    const notify = (message: string): void => {
-      notices.show(message);
-    };
-    const screen = new BoardScreen(canvas);
-    const wiring = new Wiring(game, notify);
-    const speed = new SpeedControl((next) => {
-      screen.speed = next;
-      game.setSpeed(next).catch((error: unknown) => {
-        notify(messageOf(error));
-      });
+  constructor({ canvas, notice, hud, menu, dialog }: AppParts) {
+    this.#notice = new Notice(notice);
+    this.#screen = new BoardScreen(canvas);
+    this.#wiring = new Wiring(game, (message) => {
+      this.#notice.show(message);
     });
-    screen.overlay = () => wiring.overlay;
-    listenPointer(canvas, (offset) => screen.locate(offset), wiring);
-    listenKeys(window, () => wiring.playing, speed, wiring);
-    this.#screen = screen;
-    this.#wiring = wiring;
-    this.#speed = speed;
+    this.#speed = new SpeedControl((speed) => {
+      this.#screen.speed = speed;
+      this.#hud.showSpeed(speed);
+      game.setSpeed(speed).catch(this.#refused);
+    });
+    this.#hud = new Hud(hud, (speed) => {
+      this.#speed.set(speed);
+    });
+    this.#panel = new Panel(dialog, (action) => {
+      this.#act(action);
+    });
+    this.#screen.overlay = () => this.#wiring.overlay;
+    listenPointer(canvas, (offset) => this.#screen.locate(offset), this.#wiring);
+    listenKeys(window, () => this.#operable, this.#speed, this.#wiring);
+    menu.addEventListener("click", () => {
+      this.#openMenu();
+    });
+  }
+
+  /** ステージの一覧を読み、選ぶ画面を開く。 */
+  async open(): Promise<void> {
+    this.#stages = await game.listStages();
+    this.#panel.show(stagePanel(this.#stages));
   }
 
   /** ステージを始める。進行中のゲームがあれば終わらせる。 */
   async start(stageId: StageId, seed?: number): Promise<void> {
+    this.#latest = undefined;
     this.#screen.reset();
     this.#wiring.reset();
     this.#speed.reset();
-    await game.startGame(
-      stageId,
-      (snapshot) => {
-        this.#screen.show(snapshot);
-        this.#wiring.update(snapshot);
-      },
-      seed,
-    );
+    this.#hud.showSpeed(1);
+    await game.startGame(stageId, this.#update, seed);
   }
+
+  /** 盤面と速度を操作できるか。 */
+  get #operable(): boolean {
+    return this.#wiring.playing && !this.#panel.open;
+  }
+
+  /** 届いた状態を、すべての表示に反映する。 */
+  readonly #update = (snapshot: Snapshot): void => {
+    const before = this.#latest?.phase;
+    this.#latest = snapshot;
+    this.#screen.show(snapshot);
+    this.#wiring.update(snapshot);
+    this.#hud.show(snapshot);
+    if (snapshot.phase === before) return;
+    // メニューを開くのと入れ違いに週末などへ進んだら、止めた速度を戻しておく
+    this.#speed.restore();
+    this.#showPhase(snapshot);
+  };
+
+  /** 進行状態に応じた画面を開く。プレイ中なら閉じる。 */
+  #showPhase(snapshot: Snapshot): void {
+    const content = phasePanel(snapshot, this.#stages);
+    if (content) this.#panel.show(content);
+    else this.#panel.hide();
+  }
+
+  /** プレイ中に、ゲームを止めてステージの選択を開く。 */
+  #openMenu(): void {
+    if (!this.#latest || !this.#operable) return;
+    this.#wiring.cancel();
+    this.#speed.suspend();
+    this.#panel.show(stagePanel(this.#stages, this.#latest.stage.id));
+  }
+
+  #act(action: Action): void {
+    switch (action.type) {
+      case "upgrade":
+        this.#attempt(game.chooseUpgrade(action.id));
+        break;
+      case "start":
+        this.#attempt(this.start(action.stageId));
+        break;
+      case "stages":
+        this.#panel.show(stagePanel(this.#stages));
+        break;
+      case "resume":
+        this.#panel.hide();
+        this.#speed.restore();
+        break;
+    }
+  }
+
+  /** 続けて押せないように画面を閉じて待ち、断られたら開き直す。 */
+  #attempt(work: Promise<void>): void {
+    this.#panel.hide();
+    work.catch((error: unknown) => {
+      this.#refused(error);
+      if (this.#latest) this.#showPhase(this.#latest);
+      else this.#panel.show(stagePanel(this.#stages));
+    });
+  }
+
+  readonly #refused = (error: unknown): void => {
+    this.#notice.show(messageOf(error));
+  };
 }

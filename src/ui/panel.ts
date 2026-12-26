@@ -1,0 +1,92 @@
+import type { Action, Choice, PanelContent } from "./contents";
+
+const TITLE_ID = "panel-title";
+
+/** 選択や結果を出すダイアログ。選ぶまで、盤面や HUD を操作できなくする。 */
+export class Panel {
+  readonly #dialog: HTMLDialogElement;
+  readonly #act: (action: Action) => void;
+  #content: PanelContent | undefined;
+
+  /** 押したボタンの動作を `act` で伝える。 */
+  constructor(dialog: HTMLDialogElement, act: (action: Action) => void) {
+    this.#dialog = dialog;
+    this.#act = act;
+    // Esc で閉じると、次に何をするかを選べなくなる
+    dialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      const resume = this.#content?.buttons.find(({ action }) => action.type === "resume");
+      if (resume) act(resume.action);
+    });
+  }
+
+  get open(): boolean {
+    return this.#dialog.open;
+  }
+
+  /** 内容を出す。開いていれば差し替える。 */
+  show(content: PanelContent): void {
+    this.#content = content;
+    const title = element("h2", "title", content.title);
+    title.id = TITLE_ID;
+    title.tabIndex = -1;
+    const dialog = this.#dialog;
+    dialog.dataset.tone = content.tone;
+    dialog.dataset.side = content.side ?? "center";
+    dialog.setAttribute("aria-labelledby", TITLE_ID);
+    dialog.replaceChildren(
+      element("p", "kicker", content.kicker),
+      title,
+      facts(content),
+      this.#choices("cards", content.cards),
+      this.#choices("buttons", content.buttons),
+    );
+    if (!dialog.open) dialog.showModal();
+    // 最初のボタンに焦点があると、直前まで押していた Space で選んでしまう
+    title.focus();
+  }
+
+  hide(): void {
+    this.#dialog.close();
+  }
+
+  #choices(className: string, choices: readonly Choice[]): HTMLElement {
+    const group = element("div", className);
+    group.append(
+      ...choices.map(({ label, detail, action }) => {
+        const button = element("button", "");
+        button.type = "button";
+        button.append(element("strong", "", label));
+        if (detail !== undefined) button.append(element("span", "", detail));
+        button.addEventListener("click", () => {
+          this.#act(action);
+        });
+        return button;
+      }),
+    );
+    return group;
+  }
+}
+
+function facts(content: PanelContent): HTMLElement {
+  const list = element("dl", "facts");
+  list.append(
+    ...content.facts.map(({ label, value }) => {
+      const pair = element("div", "");
+      pair.append(element("dt", "", label), element("dd", "", value));
+      return pair;
+    }),
+  );
+  return list;
+}
+
+function element<K extends keyof HTMLElementTagNameMap>(
+  tagName: K,
+  className: string,
+  text = "",
+): HTMLElementTagNameMap[K] {
+  const created = document.createElement(tagName);
+  created.className = className;
+  created.textContent = text;
+  return created;
+}

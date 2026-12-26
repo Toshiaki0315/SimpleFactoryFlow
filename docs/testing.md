@@ -27,7 +27,7 @@ GitHub Actions（`.github/workflows/ci.yml`）が、`main` への push と PR �
 
 Rust の単体テストは `node.rs` に対する `node/tests.rs` のように別ファイルに置く。同じファイルに書くと、必ず実行されるテストの行まで集計に入り、製品コードの率が高く見えるため。複数のテストで使う部品は `crates/core/src/tests.rs` に置く。
 
-TypeScript のテストで使う部品（スナップショット、描画の命令を記録する Canvas、ポインタやキーの出来事）は、集計の対象になる `src/` の外の `tests/` に置く。
+TypeScript のテストで使う部品（スナップショット、描画の命令を記録する Canvas、ポインタやキーの出来事、画面の部品の代わり）は、集計の対象になる `src/` の外の `tests/` に置く。
 
 ## 3. 層ごとの方針
 | 層 | 主なテスト |
@@ -36,6 +36,7 @@ TypeScript のテストで使う部品（スナップショット、描画の命
 | `src-tauri` | `clock`、`session`、`storage` を Tauri なしで検証。保存は一時フォルダを使う。`commands` は `tauri::test` の模擬の画面から呼ぶ |
 | `src/view`、`src/input` | 座標変換、当たり判定、補間、操作の変換を純粋関数として検証 |
 | 描画 | 描く内容を決める処理を分けて検証。Canvas は模擬の context で呼び出しを確認 |
+| `src/ui`、`src/app.ts` | 画面に出す内容は純粋関数として検証。組み立てと画面の切り替えは、部品の代わりと模擬の invoke で確認 |
 | `src/bridge` | `@tauri-apps/api/mocks` で invoke を模擬 |
 | 実機 | 見た目、操作感、トラックパッド、`.app` の起動は手動で確認 |
 

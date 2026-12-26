@@ -7,9 +7,39 @@
     <script type="module" src="/src/main.ts"></script>
   </head>
   <body>
-    <main id="app">
+    <header id="hud">
+      <div class="where">
+        <strong id="stage"></strong>
+        <span id="calendar"></span>
+      </div>
+      <dl>
+        <div>
+          <dt>出荷数</dt>
+          <dd id="shipped"></dd>
+        </div>
+        <div>
+          <dt>コンベア残量</dt>
+          <dd id="stock"></dd>
+        </div>
+        <div>
+          <dt>接続数</dt>
+          <dd id="lines"></dd>
+        </div>
+      </dl>
+      <div class="controls">
+        <div class="speeds" role="group" aria-label="再生速度">
+          <button id="speed-0" type="button" title="一時停止（Space）">停止</button>
+          <button id="speed-1" type="button" title="1倍速（1）">1倍</button>
+          <button id="speed-2" type="button" title="2倍速（2）">2倍</button>
+        </div>
+        <button id="menu" type="button">ステージ</button>
+      </div>
+    </header>
+    <main>
       <canvas id="board"></canvas>
-      <p id="notice" role="status"></p>
+      <p id="paused" hidden>一時停止中（Space で再開）</p>
     </main>
+    <p id="notice" role="status"></p>
+    <dialog id="panel"></dialog>
   </body>
 </html>

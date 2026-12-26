@@ -125,6 +125,13 @@ describe("ノード", () => {
     expect(shown.map((node) => node.full)).toEqual([false, true]);
   });
 
+  test("ゲームオーバーの原因になったノードだけを示す", () => {
+    const shown = sceneOf(
+      snapshotOf({ nodes: [nodeOf({ id: "n1" }), nodeOf({ id: "n2" })], overflowedNode: "n2" }),
+    ).nodes;
+    expect(shown.map((node) => node.cause)).toEqual([false, true]);
+  });
+
   test("過密ゲージの値をそのまま伝える", () => {
     const shown = sceneOf(snapshotOf({ nodes: [nodeOf({ overflow: 0.35 })] })).nodes;
     expect(shown[0]?.overflow).toBe(0.35);

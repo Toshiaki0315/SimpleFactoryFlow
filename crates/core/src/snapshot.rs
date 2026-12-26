@@ -4,7 +4,7 @@
 
 use serde::Serialize;
 
-use crate::config::{Stage, StageId};
+use crate::config::{Balance, Stage, StageId};
 use crate::item::{InTransit, ItemId, ItemKind};
 use crate::line::{Line, LineId};
 use crate::node::{Node, NodeId, NodeKind};
@@ -36,7 +36,7 @@ pub struct Snapshot {
     /// 接続した順に並ぶ。
     pub lines: Vec<LineView>,
     /// 週末に提示しているカイゼン。プレイ中は空。
-    pub offers: Vec<Upgrade>,
+    pub offers: Vec<Offer>,
     /// ゲームオーバーの原因になったノード。
     pub overflowed_node: Option<NodeId>,
 }
@@ -50,6 +50,23 @@ pub struct StageSummary {
     pub name: String,
     /// 目標の出荷数。
     pub target_shipped: u32,
+}
+
+/// 週末に提示するカイゼンと、効果の大きさ。
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(tag = "id", rename_all = "snake_case")]
+pub enum Offer {
+    /// 残量と、接続数の上限に足す数。
+    ConveyorStock { stock: u32, connections: u32 },
+    /// 搬送の速さに掛ける倍率。
+    ExpressBelt { factor: f64 },
+    /// 生産と梱包の速さに掛ける倍率。
+    ProcessBoost { factor: f64 },
+    /// すべてのノードの保管上限に足す数。
+    BufferExpand { cap: u32 },
+    /// 出荷の速さに掛ける倍率。
+    ExtraTruck { factor: f64 },
 }
 
 /// 盤面の大きさ（px）。
@@ -107,6 +124,29 @@ impl From<&Stage> for StageSummary {
             id: stage.id.clone(),
             name: stage.name.clone(),
             target_shipped: stage.target_shipped,
+        }
+    }
+}
+
+impl Offer {
+    fn new(upgrade: Upgrade, balance: &Balance) -> Self {
+        match upgrade {
+            Upgrade::ConveyorStock => Self::ConveyorStock {
+                stock: balance.upgrade_conveyor_stock,
+                connections: balance.upgrade_max_connections,
+            },
+            Upgrade::ExpressBelt => Self::ExpressBelt {
+                factor: balance.upgrade_belt_speed_multiplier,
+            },
+            Upgrade::ProcessBoost => Self::ProcessBoost {
+                factor: balance.upgrade_process_speed_multiplier,
+            },
+            Upgrade::BufferExpand => Self::BufferExpand {
+                cap: balance.upgrade_max_cap,
+            },
+            Upgrade::ExtraTruck => Self::ExtraTruck {
+                factor: balance.upgrade_shipping_speed_multiplier,
+            },
         }
     }
 }
@@ -177,7 +217,11 @@ impl Game {
                 .iter()
                 .map(|line| LineView::new(line, next.contains(&line.id)))
                 .collect(),
-            offers: self.offers.clone(),
+            offers: self
+                .offers
+                .iter()
+                .map(|upgrade| Offer::new(*upgrade, &self.balance))
+                .collect(),
             overflowed_node: self.overflowed_node().map(|node| node.id.clone()),
         }
     }

@@ -53,3 +53,50 @@ describe("再生速度", () => {
     expect(applied).toEqual([2, 0, 0, 1]);
   });
 });
+
+describe("画面を開いている間の停止", () => {
+  test("止めてから戻すと、元の速度に戻る", () => {
+    const { control, applied } = recorded();
+    control.set(2);
+    control.suspend();
+    control.restore();
+    expect(applied).toEqual([2, 0, 2]);
+  });
+
+  test("一時停止中に開いたら、戻しても止まったまま", () => {
+    const { control, applied } = recorded();
+    control.set(2);
+    control.toggle();
+    control.suspend();
+    control.restore();
+    expect(applied).toEqual([2, 0]);
+    control.toggle();
+    expect(applied).toEqual([2, 0, 2]);
+  });
+
+  test("止めていなければ、戻しても何も伝えない", () => {
+    const { control, applied } = recorded();
+    control.suspend();
+    control.restore();
+    control.restore();
+    expect(applied).toEqual([0, 1]);
+  });
+
+  test("続けて止めても、最初の速度を覚えている", () => {
+    const { control, applied } = recorded();
+    control.set(2);
+    control.suspend();
+    control.suspend();
+    control.restore();
+    expect(applied).toEqual([2, 0, 2]);
+  });
+
+  test("止めたままやり直したら、前の速度には戻さない", () => {
+    const { control, applied } = recorded();
+    control.set(2);
+    control.suspend();
+    control.reset();
+    control.restore();
+    expect(applied).toEqual([2, 0]);
+  });
+});

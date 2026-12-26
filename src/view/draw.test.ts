@@ -47,6 +47,7 @@ function nodeShape(changes: Partial<NodeShape> = {}): NodeShape {
     full: false,
     overflow: 0,
     stock: [],
+    cause: false,
     ...changes,
   };
 }
@@ -268,6 +269,36 @@ describe("ドラッグ中の表示", () => {
       (value) => named(draw({ lines: [{ ...line, hovered: value }] }), "stroke")[0],
     );
     expect(hovered?.style.lineWidth).toBeGreaterThan(plain?.style.lineWidth ?? Infinity);
+  });
+});
+
+describe("ゲームオーバーの原因", () => {
+  test("ノードのまわりを広く塗り、文字でも示す", () => {
+    const node = nodeShape({ overflow: 1 });
+    const [plain, cause] = [false, true].map((value) =>
+      draw({ nodes: [{ ...node, cause: value }] }),
+    );
+    const texts = (calls: Call[] = []) => named(calls, "fillText").map((call) => call.args[0]);
+    expect(texts(plain)).not.toContain("パンク");
+    expect(texts(cause)).toContain("パンク");
+    const widest = (calls: Call[] = []) =>
+      Math.max(...named(calls, "arc").map((call) => call.args[2] as number));
+    expect(widest(cause)).toBeGreaterThan(widest(plain));
+  });
+
+  test("名札を読めるように、まわりは線で囲まず、文字は保管中の物資の下に置く", () => {
+    const node = nodeShape({ stock: [{ x: 200, y: 346, kind: "raw" }] });
+    const [plain, cause] = [false, true].map((value) =>
+      draw({ nodes: [{ ...node, cause: value }] }),
+    ) as [Call[], Call[]];
+    expect(named(cause, "stroke")).toHaveLength(named(plain, "stroke").length);
+    const top = named(cause, "roundRect")[0]?.args[1] as number;
+    expect(top).toBeGreaterThan(346 + 4);
+  });
+
+  test("文字は、ほかのノードに隠れないように、最後に描く", () => {
+    const calls = draw({ nodes: [nodeShape({ cause: true }), nodeShape({ x: 260 })] });
+    expect(named(calls, "fillText").at(-1)?.args[0]).toBe("パンク");
   });
 });
 

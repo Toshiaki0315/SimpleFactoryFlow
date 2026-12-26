@@ -109,6 +109,33 @@ fn 経過時間は進めた刻みの分だけ増え_プレイ中でなければ�
 }
 
 #[test]
+fn カイゼンの効果の大きさを_設定から写す() {
+    let mut game = game_with(&[]);
+    let balance = game.balance.clone();
+    game.offers = vec![
+        Upgrade::ExtraTruck,
+        Upgrade::BufferExpand,
+        Upgrade::ProcessBoost,
+        Upgrade::ExpressBelt,
+        Upgrade::ConveyorStock,
+    ];
+    assert_eq!(
+        serde_json::to_value(game.snapshot().offers).unwrap(),
+        json!([
+            { "id": "extra_truck", "factor": balance.upgrade_shipping_speed_multiplier },
+            { "id": "buffer_expand", "cap": balance.upgrade_max_cap },
+            { "id": "process_boost", "factor": balance.upgrade_process_speed_multiplier },
+            { "id": "express_belt", "factor": balance.upgrade_belt_speed_multiplier },
+            {
+                "id": "conveyor_stock",
+                "stock": balance.upgrade_conveyor_stock,
+                "connections": balance.upgrade_max_connections,
+            },
+        ])
+    );
+}
+
+#[test]
 fn 出荷数と週末のカイゼンを写す() {
     let mut game = game_with(&[("s1", Supply, 0.0)]);
     game.shipped_count = 12;
@@ -122,8 +149,13 @@ fn 出荷数と週末のカイゼンを写す() {
     let snapshot = game.snapshot();
     assert_eq!(snapshot.shipped_count, 12);
     assert_eq!(snapshot.phase, Phase::Upgrade);
-    assert_eq!(snapshot.offers, game.offers());
-    assert_eq!(snapshot.offers.len(), 3);
+    let ids: Vec<_> = snapshot
+        .offers
+        .iter()
+        .map(|offer| serde_json::to_value(offer).unwrap()["id"].clone())
+        .collect();
+    assert_eq!(json!(ids), json!(game.offers()));
+    assert_eq!(ids.len(), 3);
 
     game.choose_upgrade(Upgrade::ConveyorStock).unwrap();
     assert_eq!(game.snapshot().week, 2);

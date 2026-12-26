@@ -38,6 +38,9 @@ const GAUGE_RADIUS = NODE_RADIUS + 9;
 /** つなげる相手を囲む輪の半径。過密ゲージの外側に置く。 */
 const TARGET_RADIUS = GAUGE_RADIUS + 6;
 
+/** ゲームオーバーの原因のまわりを塗る半径。保管中の物資まで含める。 */
+const CAUSE_RADIUS = NODE_RADIUS + 32;
+
 /** 強調した矢印が点滅する速さ（ラジアン／秒）。 */
 const BLINK_SPEED = 8;
 
@@ -55,7 +58,9 @@ export function drawScene(
 ): void {
   drawBackground(context, pixels, fit);
   context.setTransform(fit.scale, 0, 0, fit.scale, fit.offsetX, fit.offsetY);
+  const causes = scene.nodes.filter((node) => node.cause);
   for (const target of scene.targets) drawTarget(context, target);
+  for (const node of causes) drawCause(context, node);
   for (const line of scene.lines) drawLine(context, line);
   if (scene.preview) drawPreview(context, scene.preview);
   // 強調した矢印が、ほかの矢印に隠れないようにする
@@ -63,7 +68,11 @@ export function drawScene(
   for (const arrow of arrows) drawArrow(context, arrow, seconds);
   for (const item of scene.items) drawItem(context, item, MOVING_SIZE);
   for (const node of scene.nodes) drawNode(context, node);
-  if (scene.preview?.note !== undefined) drawNote(context, scene.preview, scene.preview.note);
+  if (scene.preview?.note !== undefined) {
+    const { to, note } = scene.preview;
+    drawTag(context, { x: to.x, y: to.y - TARGET_RADIUS - 24 }, note, previewColor(scene.preview));
+  }
+  for (const { x, y } of causes) drawTag(context, { x, y: y + CAUSE_RADIUS + 8 }, "パンク", ALERT);
 }
 
 /** 背景と格子を描く。格子線がにじまないように、画素の境目にそろえる。 */
@@ -112,6 +121,16 @@ function drawTarget(context: Context, target: TargetShape): void {
   context.restore();
 }
 
+/** ゲームオーバーの原因になったノードの、まわりを塗る。名札を横切るため、線では囲まない。 */
+function drawCause(context: Context, node: NodeShape): void {
+  context.save();
+  circle(context, node.x, node.y, CAUSE_RADIUS);
+  context.fillStyle = ALERT;
+  context.globalAlpha = 0.2;
+  context.fill();
+  context.restore();
+}
+
 function previewColor({ allowed }: PreviewShape): string {
   if (allowed === undefined) return LABEL;
   return allowed ? GO : ALERT;
@@ -129,20 +148,18 @@ function drawPreview(context: Context, preview: PreviewShape): void {
   context.restore();
 }
 
-/** 相手に添える文を、相手のノードの上に出す。 */
-function drawNote(context: Context, preview: PreviewShape, note: string): void {
-  const { x } = preview.to;
-  const y = preview.to.y - TARGET_RADIUS - 24;
+/** 色を付けた札に、短い文を書く。 */
+function drawTag(context: Context, { x, y }: Point, text: string, color: string): void {
   context.save();
   context.font = `700 13px ${FONT}`;
   context.textAlign = "center";
-  const width = context.measureText(note).width + 20;
+  const width = context.measureText(text).width + 20;
   context.beginPath();
   context.roundRect(x - width / 2, y - 13, width, 26, 6);
-  context.fillStyle = previewColor(preview);
+  context.fillStyle = color;
   context.fill();
   context.fillStyle = WHITE;
-  context.fillText(note, x, y + 5);
+  context.fillText(text, x, y + 5);
   context.restore();
 }
 

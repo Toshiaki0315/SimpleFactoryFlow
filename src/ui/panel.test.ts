@@ -1,0 +1,97 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+import { fakeDocument, FakeElement, focusedElement } from "../../tests/dom";
+import type { Action, PanelContent } from "./contents";
+import { Panel } from "./panel";
+
+const act = vi.fn<(action: Action) => void>();
+let dialog = new FakeElement("dialog");
+let panel: Panel;
+
+const content: PanelContent = {
+  tone: "good",
+  kicker: "ステージ1 町工場",
+  title: "目標を達成しました",
+  facts: [{ label: "出荷数", value: "100 / 100" }],
+  cards: [
+    { label: "高速コンベア", detail: "×1.4", action: { type: "upgrade", id: "express_belt" } },
+  ],
+  buttons: [
+    { label: "もう一度", action: { type: "start", stageId: "stage-1" } },
+    { label: "ステージを選ぶ", action: { type: "stages" } },
+  ],
+};
+
+beforeEach(() => {
+  act.mockReset();
+  vi.stubGlobal("document", fakeDocument);
+  dialog = new FakeElement("dialog");
+  panel = new Panel(dialog as unknown as HTMLDialogElement, act);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+test("内容を並べて開き、閉じる", () => {
+  expect(panel.open).toBe(false);
+  panel.show(content);
+  expect(panel.open).toBe(true);
+  for (const text of ["ステージ1 町工場", "目標を達成しました", "出荷数", "100 / 100", "×1.4"]) {
+    expect(dialog.textContent).toContain(text);
+  }
+  expect(dialog.dataset).toMatchObject({ tone: "good", side: "center" });
+  panel.hide();
+  expect(panel.open).toBe(false);
+});
+
+test("見出しを、ダイアログの名前にする", () => {
+  panel.show(content);
+  const [title] = dialog.all("h2");
+  expect(title?.textContent).toBe("目標を達成しました");
+  expect(dialog.attributes.get("aria-labelledby")).toBe(title?.id);
+});
+
+test("押したボタンの動作を伝える", () => {
+  panel.show(content);
+  dialog.press("高速コンベア");
+  dialog.press("ステージを選ぶ");
+  expect(act.mock.calls).toEqual([[{ type: "upgrade", id: "express_belt" }], [{ type: "stages" }]]);
+});
+
+test("開いたまま、内容を差し替える", () => {
+  panel.show(content);
+  panel.show({ ...content, title: "パンクしました", side: "left", facts: [], cards: [] });
+  expect(dialog.shown).toBe(1);
+  expect(dialog.textContent).toContain("パンクしました");
+  expect(dialog.textContent).not.toContain("目標を達成しました");
+  expect(dialog.dataset.side).toBe("left");
+});
+
+test("開いた直後の焦点は見出しに置き、Space を押しても何も選ばない", () => {
+  panel.show(content);
+  expect(focusedElement()?.tagName).toBe("h2");
+  expect(focusedElement()?.tabIndex).toBe(-1);
+});
+
+describe("Esc", () => {
+  /** Esc を押して、ブラウザが閉じようとした。 */
+  function escape(): Event {
+    const event = new Event("cancel", { cancelable: true });
+    dialog.dispatchEvent(event);
+    return event;
+  }
+
+  test("選ぶまでは閉じない", () => {
+    panel.show(content);
+    expect(escape().defaultPrevented).toBe(true);
+    expect(act).not.toHaveBeenCalled();
+  });
+
+  test("ゲームに戻れるときは、戻る", () => {
+    const resume = { label: "ゲームに戻る", action: { type: "resume" } } as const;
+    panel.show({ ...content, buttons: [resume] });
+    expect(escape().defaultPrevented).toBe(true);
+    expect(act.mock.calls).toEqual([[{ type: "resume" }]]);
+  });
+});
