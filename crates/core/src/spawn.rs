@@ -17,8 +17,10 @@ impl Game {
         self.spawn_timer +=
             (balance.node_spawn_interval_seconds - reduction).max(balance.node_spawn_interval_min);
         // 置けなければ見送る。次の時刻には乱数が進んでいるので、別の結果になる
-        let node = self.draw_node();
-        self.nodes.extend(node);
+        if let Some(node) = self.draw_node() {
+            self.nodes.push(node);
+            self.has_spawned = true;
+        }
     }
 
     /// 出すノードを決める。上限数に達しているか、置く場所がなければ `None`。
@@ -54,8 +56,12 @@ impl Game {
         }))
     }
 
-    /// 次に出す種類を決める。能力の足りない工程を優先し、足りていれば抽選する。
+    /// 次に出す種類を決める。最初は仕入れにし、以後は能力の足りない工程を優先して、足りていれば抽選する。
     fn draw_kind(&mut self) -> Option<NodeKind> {
+        // 仕入れが一度も出ないと、放置してもクリアできることがある
+        if !self.has_spawned {
+            return Some(NodeKind::Supply);
+        }
         if let Some(kind) = self.lacking_kind() {
             return Some(kind);
         }

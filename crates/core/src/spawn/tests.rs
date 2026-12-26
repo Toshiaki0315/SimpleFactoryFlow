@@ -24,7 +24,7 @@ const ENOUGH: [(NodeKind, f64); 4] = [
     (Shipping, 0.5),
 ];
 
-/// 種類と間隔を指定してノードを置き、出現するゲームを始める。
+/// 種類と間隔を指定してノードを置き、2つ目以降の出現を待つゲームを始める。
 fn factory(nodes: &[(NodeKind, f64)]) -> Game {
     const NAMES: [&str; 6] = ["n1", "n2", "n4", "n5", "n6", "n7"];
     let placed: Vec<_> = nodes
@@ -50,6 +50,7 @@ fn factory(nodes: &[(NodeKind, f64)]) -> Game {
     };
     game.stage.max_nodes = 1000;
     game.spawn_timer = SPAWN;
+    game.has_spawned = true;
     game
 }
 
@@ -139,6 +140,41 @@ fn 週末になった刻みでは出現しない() {
     game.balance.day_seconds = f64::INFINITY;
     game.step();
     assert_eq!(game.nodes().len(), ENOUGH.len() + 1, "次の週に出る");
+}
+
+#[test]
+fn 最初に出るノードは必ず仕入れになる() {
+    for seed in 0..50 {
+        let mut game = real_game(seed);
+        assert_eq!(spawn(&mut game).unwrap().kind, Supply, "シード {seed}");
+    }
+
+    // 能力が足りない工程があっても、最初は仕入れを優先する
+    let lacking = [
+        (Supply, 1.0),
+        (Process, 0.5),
+        (Packing, 5.0),
+        (Shipping, 0.5),
+    ];
+    let mut game = factory(&lacking);
+    game.has_spawned = false;
+    assert_eq!(possible_kinds(&game), HashSet::from([Supply]));
+    spawn(&mut game);
+    assert_eq!(
+        possible_kinds(&game),
+        HashSet::from([Packing]),
+        "2つ目からは不足を優先する"
+    );
+}
+
+#[test]
+fn 最初の出現を見送ったら_次も仕入れになる() {
+    let mut game = factory(&ENOUGH);
+    game.has_spawned = false;
+    game.balance.spawn_min_distance = f64::INFINITY;
+    assert!(spawn(&mut game).is_none());
+    game.balance.spawn_min_distance = 0.0;
+    assert_eq!(possible_kinds(&game), HashSet::from([Supply]));
 }
 
 #[test]

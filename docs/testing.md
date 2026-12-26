@@ -58,7 +58,10 @@ PROPTEST_RNG_SEED=2 PROPTEST_CASES=2000 cargo test -p factory-core 不変条件
 - `data/*.json` との一致（Rust は直接読むため不要。代わりに読み込みと値の検証を書く）
 
 ## 6. 難易度の回帰テスト
-機械的なプレイヤーを Rust に移し、シード60個で傾向を確認する。
+機械的なプレイヤーを `crates/core/src/tests/difficulty.rs` に置き、シード60個で傾向を確認する。数値を調整したら、次のコマンドで結果の表を見る。
+```bash
+cargo test -p factory-core 難易度 -- --nocapture
+```
 - 放置は全ステージで必ずゲームオーバー
 - ステージ1は、6秒に1手でクリア率 90% 以上
 - クリア率はステージ1 > 2 > 3

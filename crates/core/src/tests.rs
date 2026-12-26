@@ -1,5 +1,6 @@
 //! テストで共通して使う部品と、ルール全体にまたがるテスト。
 
+mod difficulty;
 mod invariants;
 
 use crate::config::{GameConfig, InitialNode};

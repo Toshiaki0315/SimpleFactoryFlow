@@ -62,6 +62,8 @@ pub struct Game {
     pub(crate) offers: Vec<Upgrade>,
     /// 次のノードが出るまでの残り時間（秒）。
     pub(crate) spawn_timer: f64,
+    /// 開始してから出たノードがあるか。
+    pub(crate) has_spawned: bool,
     /// カイゼンで上がった搬送の速さの倍率。
     pub(crate) belt_speed: f64,
     /// カイゼンで上がった作業の速さの倍率。
@@ -95,6 +97,7 @@ impl Game {
             day_timer: 0.0,
             offers: Vec::new(),
             spawn_timer: config.balance.node_spawn_interval_seconds,
+            has_spawned: false,
             belt_speed: 1.0,
             work_speed: PerKind {
                 supply: 1.0,

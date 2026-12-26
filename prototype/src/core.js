@@ -178,6 +178,7 @@
       bonusBufferCap: 0,
       nextNodeSeq: 7,
       spawnAttempt: 7,
+      hasSpawned: false,
       nextConnectionSeq: 1,
       nextItemSeq: 1,
       nextColorSeq: 0,
@@ -593,7 +594,8 @@
     }
     const rng = createRng(state.rngSeed + state.spawnAttempt++ * 7919);
     rng(); // 近いシード同士で初回の値が似るため1回捨てる
-    const type = pickSpawnType(state, rng);
+    // 仕入れが一度も出ないと放置してもクリアできることがあるため、最初は必ず仕入れにする
+    const type = state.hasSpawned ? pickSpawnType(state, rng) : NODE_TYPES.SUPPLY;
     const area = CONFIG.SPAWN_AREAS[type];
 
     let chosen = null;
@@ -630,6 +632,7 @@
     });
     node.pulseAge = 0;
     state.nodes.push(node);
+    state.hasSpawned = true;
     return node;
   }
 
