@@ -5,12 +5,18 @@ const TITLE_ID = "panel-title";
 /** 選択や結果を出すダイアログ。選ぶまで、盤面や HUD を操作できなくする。 */
 export class Panel {
   readonly #dialog: HTMLDialogElement;
+  readonly #notice: HTMLElement;
   readonly #act: (action: Action) => void;
   #content: PanelContent | undefined;
 
-  /** 押したボタンの動作を `act` で伝える。 */
-  constructor(dialog: HTMLDialogElement, act: (action: Action) => void) {
+  /**
+   * 押したボタンの動作を `act` で伝える。
+   *
+   * 開いている間は外側が暗くなり、読み上げもされないため、お知らせの `notice` を中に移す。
+   */
+  constructor(dialog: HTMLDialogElement, notice: HTMLElement, act: (action: Action) => void) {
     this.#dialog = dialog;
+    this.#notice = notice;
     this.#act = act;
     // Esc で閉じると、次に何をするかを選べなくなる
     dialog.addEventListener("cancel", (event) => {
@@ -41,14 +47,22 @@ export class Panel {
       ...notes(content),
       this.#choices("cards", content.cards),
       this.#choices("buttons", content.buttons),
+      this.#notice,
     );
     if (!dialog.open) dialog.showModal();
     // 最初のボタンに焦点があると、直前まで押していた Space で選んでしまう
     title.focus();
   }
 
+  /** 閉じたときと同じ内容で開き直す。 */
+  reopen(): void {
+    if (this.#content) this.show(this.#content);
+  }
+
   hide(): void {
+    if (!this.open) return;
     this.#dialog.close();
+    this.#dialog.after(this.#notice);
   }
 
   #choices(className: string, choices: readonly Choice[]): HTMLElement {

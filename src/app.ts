@@ -1,6 +1,7 @@
 import * as game from "./bridge/game";
 import type { Records } from "./generated/Records";
 import type { Snapshot } from "./generated/Snapshot";
+import type { Speed } from "./generated/Speed";
 import type { StageId } from "./generated/StageId";
 import type { StageSummary } from "./generated/StageSummary";
 import { listenKeys, listenPointer } from "./input/listen";
@@ -51,14 +52,13 @@ export class App {
       this.#notice.show(message);
     });
     this.#speed = new SpeedControl((speed) => {
-      this.#screen.speed = speed;
-      this.#hud.showSpeed(speed);
+      this.#showSpeed(speed);
       game.setSpeed(speed).catch(this.#refused);
     });
     this.#hud = new Hud(hud, (speed) => {
       this.#speed.set(speed);
     });
-    this.#panel = new Panel(dialog, (action) => {
+    this.#panel = new Panel(dialog, notice, (action) => {
       this.#act(action);
     });
     this.#screen.overlay = () => this.#wiring.overlay;
@@ -79,14 +79,31 @@ export class App {
     this.#panel.show(stagePanel(this.#stages));
   }
 
-  /** ステージを始める。進行中のゲームがあれば終わらせる。 */
+  /** ステージを始める。進行中のゲームがあれば終わらせる。始められなければ、そのゲームの表示に戻す。 */
   async start(stageId: StageId, seed?: number): Promise<void> {
+    const before = this.#latest;
     this.#latest = undefined;
     this.#screen.reset();
     this.#wiring.reset();
-    this.#speed.reset();
-    this.#hud.showSpeed(1);
-    await game.startGame(stageId, this.#update, seed);
+    const undo = this.#speed.reset();
+    this.#showSpeed(1);
+    try {
+      await game.startGame(stageId, this.#update, seed);
+    } catch (error) {
+      if (before) {
+        this.#latest = before;
+        this.#screen.show(before);
+        this.#wiring.update(before);
+        undo();
+        this.#showSpeed(this.#speed.current);
+      }
+      throw error;
+    }
+  }
+
+  #showSpeed(speed: Speed): void {
+    this.#screen.speed = speed;
+    this.#hud.showSpeed(speed);
   }
 
   /** 盤面と速度を操作できるか。 */
@@ -163,10 +180,15 @@ export class App {
   #act(action: Action): void {
     switch (action.type) {
       case "upgrade":
-        this.#attempt(game.chooseUpgrade(action.id));
+        this.#attempt(game.chooseUpgrade(action.id), () => {
+          // 断られる間に、次の週が始まっていることがある
+          if (this.#latest) this.#showPhase(this.#latest);
+        });
         break;
       case "start":
-        this.#attempt(this.start(action.stageId));
+        this.#attempt(this.start(action.stageId), () => {
+          this.#panel.reopen();
+        });
         break;
       case "stages":
         this.#panel.show(stagePanel(this.#stages));
@@ -177,13 +199,12 @@ export class App {
     }
   }
 
-  /** 続けて押せないように画面を閉じて待ち、断られたら開き直す。 */
-  #attempt(work: Promise<void>): void {
+  /** 続けて押せないように画面を閉じて待ち、断られたら `reopen` で開き直す。 */
+  #attempt(work: Promise<void>, reopen: () => void): void {
     this.#panel.hide();
     work.catch((error: unknown) => {
       this.#refused(error);
-      if (this.#latest) this.#showPhase(this.#latest);
-      else this.#panel.show(stagePanel(this.#stages));
+      reopen();
     });
   }
 

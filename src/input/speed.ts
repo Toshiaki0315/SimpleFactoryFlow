@@ -14,6 +14,10 @@ export class SpeedControl {
     this.#apply = apply;
   }
 
+  get current(): Speed {
+    return this.#current;
+  }
+
   set(speed: Speed): void {
     this.#current = speed;
     if (speed !== 0) this.#running = speed;
@@ -44,10 +48,20 @@ export class SpeedControl {
     if (speed) this.set(speed);
   }
 
-  /** 新しいゲームに備える。ゲームは1倍速で始まるため、伝えずに覚え直す。 */
-  reset(): void {
+  /**
+   * 新しいゲームに備える。ゲームは1倍速で始まるため、伝えずに覚え直す。
+   *
+   * 返した関数を呼ぶと、覚え直す前に戻る。
+   */
+  reset(): () => void {
+    const [current, running, suspended] = [this.#current, this.#running, this.#suspended];
     this.#current = 1;
     this.#running = 1;
     this.#suspended = undefined;
+    return () => {
+      this.#current = current;
+      this.#running = running;
+      this.#suspended = suspended;
+    };
   }
 }

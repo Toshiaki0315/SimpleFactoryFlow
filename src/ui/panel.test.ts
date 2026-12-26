@@ -6,6 +6,7 @@ import { Panel } from "./panel";
 
 const act = vi.fn<(action: Action) => void>();
 let dialog = new FakeElement("dialog");
+let notice = new FakeElement("p");
 let panel: Panel;
 
 const content: PanelContent = {
@@ -26,7 +27,8 @@ beforeEach(() => {
   act.mockReset();
   vi.stubGlobal("document", new FakeDocument());
   dialog = new FakeElement("dialog");
-  panel = new Panel(dialog as unknown as HTMLDialogElement, act);
+  notice = new FakeElement("p");
+  panel = new Panel(dialog as unknown as HTMLDialogElement, notice as unknown as HTMLElement, act);
 });
 
 afterEach(() => {
@@ -43,6 +45,20 @@ test("内容を並べて開き、閉じる", () => {
   expect(dialog.dataset).toMatchObject({ tone: "good", side: "center" });
   panel.hide();
   expect(panel.open).toBe(false);
+});
+
+test("開いている間は、お知らせを中に移し、外側と一緒に隠れないようにする", () => {
+  notice.textContent = "記録を保存できませんでした";
+  panel.show(content);
+  expect(notice.parent).toBe(dialog);
+  expect(dialog.textContent).toContain("記録を保存できませんでした");
+  // 差し替えても残る
+  panel.show({ ...content, title: "別の画面" });
+  expect(notice.parent).toBe(dialog);
+  expect(dialog.textContent).toContain("記録を保存できませんでした");
+  panel.hide();
+  expect(notice.parent).toBeUndefined();
+  expect(notice.textContent).toBe("記録を保存できませんでした");
 });
 
 test("見出しを、ダイアログの名前にする", () => {

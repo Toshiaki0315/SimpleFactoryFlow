@@ -101,6 +101,18 @@ describe("画面を開いている間の停止", () => {
     expect(applied).toEqual([2, 0, 2]);
   });
 
+  test("やり直しを取り消したら、止める前の速度に戻せる", () => {
+    const { control, applied } = recorded();
+    control.set(2);
+    control.suspend();
+    const undo = control.reset();
+    expect(control.current).toBe(1);
+    undo();
+    expect(control.current).toBe(0);
+    control.restore();
+    expect(applied).toEqual([2, 0, 2]);
+  });
+
   test("止めたままやり直したら、前の速度には戻さない", () => {
     const { control, applied } = recorded();
     control.set(2);

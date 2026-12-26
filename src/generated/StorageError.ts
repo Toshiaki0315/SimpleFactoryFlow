@@ -3,4 +3,4 @@
 /**
  * 記録を扱えなかった理由。画面の文言は TypeScript 側で決める。
  */
-export type StorageError = { "kind": "save_failed" };
+export type StorageError = { "kind": "read_failed" } | { "kind": "save_failed" };

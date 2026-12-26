@@ -130,7 +130,12 @@ export class Wiring {
 function affectsCandidates(before: Snapshot, after: Snapshot): boolean {
   return (
     before.nodes.length !== after.nodes.length ||
+    before.conveyorStock !== after.conveyorStock ||
+    before.maxConnections !== after.maxConnections ||
     before.lines.length !== after.lines.length ||
-    before.conveyorStock !== after.conveyorStock
+    before.lines.some((line, i) => {
+      const other = after.lines[i];
+      return line.id !== other?.id || line.draining !== other.draining;
+    })
   );
 }

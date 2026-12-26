@@ -1,6 +1,8 @@
 /** テストで使う、画面の部品の代わり。組み立てた内容と、開いているかだけを持つ。 */
 export class FakeElement extends EventTarget {
   children: FakeElement[] = [];
+  /** 入っている部品。どこにも入っていないか、すぐ隣に置いただけなら `undefined`。 */
+  parent: FakeElement | undefined;
   className = "";
   id = "";
   tabIndex = 0;
@@ -31,12 +33,27 @@ export class FakeElement extends EventTarget {
   }
 
   append(...children: FakeElement[]): void {
-    this.children.push(...children);
+    for (const child of children) {
+      child.remove();
+      child.parent = this;
+      this.children.push(child);
+    }
   }
 
   replaceChildren(...children: FakeElement[]): void {
     this.#text = "";
-    this.children = children;
+    for (const child of [...this.children]) child.remove();
+    this.append(...children);
+  }
+
+  /** すぐ後ろに置く。ほかの部品の中にあれば、そこから出す。 */
+  after(next: FakeElement): void {
+    next.remove();
+  }
+
+  remove(): void {
+    if (this.parent) this.parent.children = this.parent.children.filter((child) => child !== this);
+    this.parent = undefined;
   }
 
   setAttribute(name: string, value: string): void {

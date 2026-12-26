@@ -337,13 +337,22 @@
     return getOutgoingConnections(state, nodeId).filter((c) => !c.draining);
   }
 
+  /**
+   * 次に流れるライン。満杯の送り先は、送り出しと同じように飛ばす。
+   * すべて満杯なら、順番のラインを返す。
+   */
   function getNextDispatchConnectionId(state, nodeId) {
     const node = getNodeById(state, nodeId);
     if (!node) return null;
     const outgoing = getActiveOutgoing(state, nodeId);
     if (outgoing.length === 0) return null;
-    const safeIdx = node.nextDispatchIndex % outgoing.length;
-    return outgoing[safeIdx].id;
+    const first = node.nextDispatchIndex % outgoing.length;
+    const inOrder = [...outgoing.slice(first), ...outgoing.slice(0, first)];
+    const accepting = inOrder.find((line) => {
+      const destNode = getNodeById(state, line.toId);
+      return destNode && canDestinationAccept(state, destNode);
+    });
+    return (accepting || inOrder[0]).id;
   }
 
   function canDestinationAccept(state, destNode) {

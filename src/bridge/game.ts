@@ -16,7 +16,7 @@ import type { StageId } from "../generated/StageId";
 import type { StageSummary } from "../generated/StageSummary";
 import type { Upgrade } from "../generated/Upgrade";
 
-/** 最後に始めたゲームの受け口。 */
+/** 進行中のゲームの受け口。 */
 let latest: Channel<Snapshot> | undefined;
 
 /** 選べるステージの一覧を、表示する順に返す。 */
@@ -25,7 +25,7 @@ export function listStages(): Promise<StageSummary[]> {
 }
 
 /**
- * ゲームを1倍速で始める。前のゲームは終わる。
+ * ゲームを1倍速で始める。前のゲームは終わる。始められなければ、前のゲームが続く。
  *
  * 状態が変わるたびに `onSnapshot` を呼ぶ。`seed` を省くと、毎回違う展開になる。
  */
@@ -38,8 +38,14 @@ export async function startGame(
     // 送信済みだった前のゲームの分が、始めたあとに届くことがある
     if (channel === latest) onSnapshot(snapshot);
   });
+  const previous = latest;
   latest = channel;
-  await invoke("start_game", { stageId, seed, onSnapshot: channel });
+  try {
+    await invoke("start_game", { stageId, seed, onSnapshot: channel });
+  } catch (error) {
+    if (latest === channel) latest = previous;
+    throw error;
+  }
 }
 
 /** 再生速度を変える。0 は一時停止。 */
