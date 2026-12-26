@@ -44,6 +44,10 @@ pub struct Balance {
     pub spawn_weights: PerKind<u32>,
     pub spawn_areas: PerKind<Area>,
     pub spawn_min_distance: f64,
+    /// 新しいノードの中心を、ラインから離す距離。
+    pub spawn_line_clearance: f64,
+    /// ノードの見た目が占める範囲。中心から見た位置で表す。図形、名札、保管中の物資に分ける。
+    pub node_footprint: Vec<Area>,
     pub spawn_max_attempts: u32,
     pub spawn_supply_interval: f64,
     pub spawn_process_interval: f64,
@@ -87,6 +91,7 @@ impl Balance {
             ("nodeSpawnWeeklyReduction", self.node_spawn_weekly_reduction),
             ("spawnMinCapacityRatio", self.spawn_min_capacity_ratio),
             ("spawnMinDistance", self.spawn_min_distance),
+            ("spawnLineClearance", self.spawn_line_clearance),
         ] {
             require(value >= 0.0, field, "0 以上の値が必要です")?;
         }
@@ -153,15 +158,18 @@ impl Balance {
             ("spawnAreas.SHIPPING", self.spawn_areas.shipping),
         ] {
             require(
-                area.min_x <= area.max_x
-                    && area.min_y <= area.max_y
+                area.is_ordered()
                     && self.contains(area.min_x, area.min_y)
                     && self.contains(area.max_x, area.max_y),
                 field,
                 "盤面の中で、最小が最大以下になる範囲が必要です",
             )?;
         }
-        Ok(())
+        require(
+            self.node_footprint.iter().all(Area::is_ordered),
+            "nodeFootprint",
+            "最小が最大以下になる範囲が必要です",
+        )
     }
 
     /// 盤面の中にある座標か。
@@ -170,7 +178,7 @@ impl Balance {
     }
 }
 
-/// ノードが出現する範囲。
+/// 四角い範囲。
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Area {
@@ -178,4 +186,19 @@ pub struct Area {
     pub max_x: f64,
     pub min_y: f64,
     pub max_y: f64,
+}
+
+impl Area {
+    /// 最小が最大以下になっているか。
+    fn is_ordered(&self) -> bool {
+        self.min_x <= self.max_x && self.min_y <= self.max_y
+    }
+
+    /// `other` を `(dx, dy)` だけずらした範囲と重なるか。接するだけなら重ならない。
+    pub(crate) fn overlaps(&self, other: &Self, dx: f64, dy: f64) -> bool {
+        self.min_x < other.max_x + dx
+            && other.min_x + dx < self.max_x
+            && self.min_y < other.max_y + dy
+            && other.min_y + dy < self.max_y
+    }
 }

@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import { type Call, fakeContext, tracedPoints } from "../../tests/canvas";
 import { nodeOf, snapshotOf } from "../../tests/snapshot";
+import balance from "../../data/balance.json";
 import type { ItemKind } from "../generated/ItemKind";
 import type { NodeKind } from "../generated/NodeKind";
 import { NODE_RADIUS } from "./board";
@@ -260,6 +261,116 @@ describe("ライン", () => {
   });
 });
 
+describe("途切れるライン", () => {
+  const visible = [
+    { from: { x: 0, y: 0 }, to: { x: 100, y: 0 } },
+    { from: { x: 200, y: 0 }, to: { x: 300, y: 0 } },
+  ];
+  const passing = { visible, hidden: [{ from: { x: 100, y: 0 }, to: { x: 200, y: 0 } }] };
+  const line = {
+    from: { x: 0, y: 0 },
+    to: { x: 300, y: 0 },
+    color: "#2f80ed",
+    draining: false,
+    hovered: true,
+  };
+  /** 切り抜く前に、下を通る区間へ引いた線。 */
+  const underOf = (draining: boolean) => {
+    const calls = draw({ lines: [{ ...line, draining, passing }] });
+    return calls.slice(
+      0,
+      calls.findIndex((call) => call.name === "clip"),
+    );
+  };
+  /** 切り抜くまでの命令。 */
+  const cutOf = (calls: Call[]) =>
+    calls.slice(0, calls.findIndex((call) => call.name === "clip") + 1);
+
+  test("見せる区間がなければ、切り抜かない", () => {
+    const calls = draw({ lines: [line], items: [{ x: 50, y: 0, kind: "raw" }] });
+    expect(named(calls, "clip")).toEqual([]);
+  });
+
+  test("隠れる区間には、下を通っていると分かるように、ベルトの薄い影を残す", () => {
+    const calls = underOf(false);
+    const [shadow] = named(calls, "stroke");
+    expect(shadow?.style.globalAlpha).toBeLessThan(0.3);
+    expect(shadow?.style.lineDash).toEqual([]);
+    const points = tracedPoints(
+      calls.slice(
+        0,
+        calls.findIndex((call) => call === shadow),
+      ),
+    );
+    expect(points).toEqual([
+      { x: 100, y: 0 },
+      { x: 200, y: 0 },
+    ]);
+  });
+
+  test("隠れる区間の両ふちに、ラインの色の細い点線を引く", () => {
+    const calls = underOf(false);
+    const [shadow, edges, ...rest] = named(calls, "stroke");
+    expect(rest).toEqual([]);
+    expect(edges?.style.strokeStyle).toBe(line.color);
+    expect(edges?.style.globalAlpha).toBe(1);
+    expect(edges?.style.lineWidth).toBeLessThanOrEqual(1.5);
+    // 撤去中の破線と見間違えないように、細かい点にする
+    const [draining] = named(draw({ lines: [{ ...line, draining: true }] }), "stroke");
+    const dots = edges?.style.lineDash ?? [];
+    expect(dots).toHaveLength(2);
+    expect(Math.max(...dots)).toBeLessThan(Math.min(...(draining?.style.lineDash ?? [])));
+    // 影の幅の内側の、両側のふちに沿わせる
+    const drawn = calls.slice(
+      calls.findIndex((call) => call === shadow) + 1,
+      calls.findIndex((call) => call === edges),
+    );
+    const half = (shadow?.style.lineWidth ?? NaN) / 2;
+    for (const [side, points] of [
+      [1, tracedPoints(drawn).filter(({ y }) => y > 0)],
+      [-1, tracedPoints(drawn).filter(({ y }) => y < 0)],
+    ] as const) {
+      expect(points.map(({ x }) => x)).toEqual([100, 200]);
+      for (const { y } of points) {
+        expect(y * side).toBeGreaterThan(half - 2.5);
+        expect(y * side).toBeLessThan(half);
+      }
+    }
+  });
+
+  test("撤去中なら、隠れる区間の点線も薄くする", () => {
+    const [normal, draining] = [false, true].map((value) => named(underOf(value), "stroke")[1]);
+    expect(draining?.style.globalAlpha).toBeLessThan((normal?.style.globalAlpha ?? 0) / 2);
+  });
+
+  test("ベルトも物資も、見せる区間だけに切り抜いてから描く", () => {
+    for (const [parts, size] of [
+      [{ lines: [{ ...line, passing }] }, 21],
+      [{ items: [{ x: 150, y: 0, kind: "packed" as const, visible }] }, 27],
+    ] as const) {
+      const calls = draw(parts);
+      expect(named(calls, "clip")).toHaveLength(1);
+      // 影のあとに、切り抜く形をたどり直す
+      const start = cutOf(calls)
+        .map((call) => call.name)
+        .lastIndexOf("beginPath");
+      const corners = tracedPoints(cutOf(calls).slice(start));
+      // 切り抜く前に描くのは、下を通る区間の薄い影と細い点線だけ
+      for (const { style } of named(cutOf(calls), "stroke", "fill")) {
+        expect(style.globalAlpha < 0.3 || style.lineWidth <= 1.5).toBe(true);
+      }
+      expect(named(calls.slice(cutOf(calls).length), "stroke").length).toBeGreaterThan(0);
+      expect(new Set(corners.map(({ x }) => Math.round(x)))).toEqual(new Set([0, 100, 200, 300]));
+      // 幅は削らない
+      expect(Math.min(...corners.map(({ y }) => y))).toBeLessThan(-size / 2);
+      expect(Math.max(...corners.map(({ y }) => y))).toBeGreaterThan(size / 2);
+      // ほかの形まで切り抜かないように、元に戻す
+      const after = calls.slice(cutOf(calls).length).map((call) => call.name);
+      expect(after.at(-1)).toBe("restore");
+    }
+  });
+});
+
 describe("矢印", () => {
   const arrow: ArrowShape = { x: 50, y: 60, angle: 1, color: "#2f80ed", emphasized: false };
   const emphasized = { ...arrow, emphasized: true };
@@ -363,6 +474,33 @@ describe("ノードと物資", () => {
     for (const kind of ITEM_KINDS) {
       const stock = boxOf(stockOf({ x: 200, y: stockHeight(), kind }));
       expect(top, kind).toBeGreaterThan(stock.bottom + 2);
+    }
+  });
+
+  test("ノードの見た目は、出す場所を決めるときの範囲に収まる", () => {
+    const [shape] = sceneOf(
+      snapshotOf({
+        nodes: [
+          nodeOf({
+            x: 0,
+            y: 0,
+            items: Array.from({ length: 6 }, (): ItemKind => "packed"),
+            overflow: 1,
+            warned: true,
+          }),
+        ],
+      }),
+    ).nodes;
+    for (const kind of NODE_KINDS) {
+      const points = shape ? tracedPoints(draw({ nodes: [{ ...shape, kind }] })) : [];
+      expect(points.length).toBeGreaterThan(0);
+      const outside = points.filter(
+        ({ x, y }) =>
+          !balance.nodeFootprint.some(
+            (part) => x >= part.minX && x <= part.maxX && y >= part.minY && y <= part.maxY,
+          ),
+      );
+      expect(outside, kind).toEqual([]);
     }
   });
 

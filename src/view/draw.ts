@@ -8,10 +8,12 @@ import type {
   FloatShape,
   ItemShape,
   LineShape,
+  MovingShape,
   NodeShape,
   PreviewShape,
   PulseShape,
   Scene,
+  Segment,
   TargetShape,
 } from "./scene";
 
@@ -39,9 +41,16 @@ const BELT_HOVER = 6;
 /** ベルトの片側の、枠の太さ。 */
 const BELT_FRAME = 2.25;
 
+/** 途切れるラインを切り抜く、中心から片側の幅。指しているベルトと、物資の縁取りまで含める。 */
+const VISIBLE_REACH = 20;
+
 /** ベルトを横切る桟の、太さと間。撤去中は、ベルトを `DRAINING_DASH` で途切れさせる。 */
 const SLAT_DASH = [1.5, 9] as const;
 const DRAINING_DASH = [7.5, 6] as const;
+/** 撤去中のラインの濃さ。 */
+const DRAINING_ALPHA = 0.35;
+/** ノードの下を通る区間の、両ふちの点線。 */
+const UNDER_DASH = [2, 3] as const;
 
 /** 物資の大きさ。中心から縁までの長さ。 */
 const MOVING_SIZE = 11.25;
@@ -101,7 +110,7 @@ export function drawScene(
   // 強調した矢印が、ほかの矢印に隠れないようにする
   const arrows = [...scene.arrows].sort((a, b) => Number(a.emphasized) - Number(b.emphasized));
   for (const arrow of arrows) drawArrow(context, arrow, motion?.seconds);
-  for (const item of scene.items) drawItem(context, item, MOVING_SIZE);
+  for (const item of scene.items) drawMoving(context, item);
   const moving = motion !== undefined;
   for (const pulse of scene.pulses) drawPulse(context, pulse, moving);
   for (const node of scene.nodes) drawNode(context, node);
@@ -137,11 +146,15 @@ function drawBackground(context: Context, pixels: Size, fit: BoardFit): void {
 function drawLine(context: Context, line: LineShape, travel: number): void {
   const width = BELT_WIDTH + (line.hovered ? BELT_HOVER : 0);
   context.save();
+  if (line.passing) {
+    for (const part of line.passing.hidden) drawUnder(context, part, line);
+    clipTo(context, line.passing.visible);
+  }
   context.beginPath();
   context.moveTo(line.from.x, line.from.y);
   context.lineTo(line.to.x, line.to.y);
   if (line.draining) {
-    context.globalAlpha = 0.35;
+    context.globalAlpha = DRAINING_ALPHA;
     context.setLineDash([...DRAINING_DASH]);
   }
   context.strokeStyle = line.color;
@@ -157,6 +170,52 @@ function drawLine(context: Context, line: LineShape, travel: number): void {
     context.stroke();
   }
   context.restore();
+}
+
+/** 下を通っている区間を、ベルトの薄い影と、両ふちの細い点線で示す。 */
+function drawUnder(context: Context, { from, to }: Segment, line: LineShape): void {
+  context.save();
+  context.beginPath();
+  context.moveTo(from.x, from.y);
+  context.lineTo(to.x, to.y);
+  context.strokeStyle = BELT;
+  context.lineWidth = BELT_WIDTH;
+  context.globalAlpha = 0.12;
+  context.stroke();
+
+  // 点線は、ベルトの枠の中央に重ねる
+  const { x, y } = across(from, to, (BELT_WIDTH - BELT_FRAME) / 2);
+  context.beginPath();
+  for (const side of [1, -1]) {
+    context.moveTo(from.x + x * side, from.y + y * side);
+    context.lineTo(to.x + x * side, to.y + y * side);
+  }
+  context.setLineDash([...UNDER_DASH]);
+  context.strokeStyle = line.color;
+  context.lineWidth = 1.5;
+  context.globalAlpha = line.draining ? DRAINING_ALPHA : 1;
+  context.stroke();
+  context.restore();
+}
+
+/** 区間を横切る向きの、長さ `reach` のずれ。 */
+function across(from: Point, to: Point, reach: number): Point {
+  const ratio = reach / Math.hypot(to.x - from.x, to.y - from.y);
+  return { x: (from.y - to.y) * ratio, y: (to.x - from.x) * ratio };
+}
+
+/** このあとに描くものを、ラインの見せる区間だけに切り抜く。 */
+function clipTo(context: Context, parts: readonly Segment[]): void {
+  context.beginPath();
+  for (const { from, to } of parts) {
+    const { x, y } = across(from, to, VISIBLE_REACH);
+    context.moveTo(from.x + x, from.y + y);
+    context.lineTo(to.x + x, to.y + y);
+    context.lineTo(to.x - x, to.y - y);
+    context.lineTo(from.x - x, from.y - y);
+    context.closePath();
+  }
+  context.clip();
 }
 
 /** つなげる相手を、ノードの外側の輪で示す。 */
@@ -266,6 +325,14 @@ function drawArrow(context: Context, arrow: ArrowShape, seconds: number | undefi
   context.lineWidth = 1.5;
   context.fill();
   context.stroke();
+  context.restore();
+}
+
+/** 搬送中の物資を、ベルトと同じ区間だけに描く。 */
+function drawMoving(context: Context, item: MovingShape): void {
+  context.save();
+  if (item.visible) clipTo(context, item.visible);
+  drawItem(context, item, MOVING_SIZE);
   context.restore();
 }
 
