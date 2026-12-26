@@ -16,4 +16,5 @@ expect_used = "deny"
 codegen-units = 1
 lto = true
 panic = "abort"
-strip = true
+# strip するとライブラリの配置がずれ、macOS が読み込みを拒否してビルドに失敗することがある
+strip = "none"
