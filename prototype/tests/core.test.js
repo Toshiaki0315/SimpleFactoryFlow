@@ -235,13 +235,14 @@ test("週が進むと仕入れが加速し、下限より速くはならない",
   assert.equal(supply.spawnInterval, Core.CONFIG.SUPPLY_INTERVAL_MIN);
 });
 
-test("出現: 不足工程があれば最優先で補い、上限数を守り、シードで順番が変わる", () => {
+test("出現: 最初は必ず仕入れ、以後は不足工程を最優先で補い、上限数を守り、シードで順番が変わる", () => {
   const orders = new Set();
   for (let seed = 1; seed <= 30; seed += 1) {
     const state = Core.createInitialState({ stageId: "stage-3", seed: seed * 101 });
     const supply = Core.getNodeById(state, "n1");
     const original = supply.spawnInterval;
-    supply.spawnInterval = 1.8; // 梱包だけが不足する投入量にする
+    assert.equal(Core.spawnNewNode(state).type, "SUPPLY");
+    supply.spawnInterval = 1.8; // 梱包が最も不足する投入量にする
     assert.equal(Core.spawnNewNode(state).type, "PACKING");
     supply.spawnInterval = original;
     for (let i = 0; i < 40; i += 1) Core.spawnNewNode(state);

@@ -1,0 +1,420 @@
+import { describe, expect, test } from "vitest";
+
+import { type Call, fakeContext } from "../../tests/canvas";
+import type { ItemKind } from "../generated/ItemKind";
+import type { NodeKind } from "../generated/NodeKind";
+import { drawScene } from "./draw";
+import type { ArrowShape, NodeShape, PreviewShape, Scene } from "./scene";
+
+const pixels = { width: 2400, height: 1544 };
+const fit = { scale: 2, offsetX: 0, offsetY: 92 };
+
+const empty: Scene = {
+  lines: [],
+  arrows: [],
+  items: [],
+  nodes: [],
+  targets: [],
+  preview: undefined,
+};
+
+/** 描いた命令のうち、名前が一致するもの。 */
+function named(calls: Call[], ...names: string[]): Call[] {
+  return calls.filter((call) => names.includes(call.name));
+}
+
+/** 指定したものだけがある盤面を描き、何もない盤面との差を返す。 */
+function draw(parts: Partial<Scene>, seconds = 0): Call[] {
+  const [target, base] = [fakeContext(), fakeContext()];
+  drawScene(target.context, pixels, fit, { ...empty, ...parts }, seconds);
+  drawScene(base.context, pixels, fit, empty, seconds);
+  return target.calls.slice(base.calls.length);
+}
+
+/** 背景の色。 */
+function paper(): string | undefined {
+  const { context, calls } = fakeContext();
+  drawScene(context, pixels, fit, empty, 0);
+  return named(calls, "fillRect")[0]?.style.fillStyle;
+}
+
+function nodeShape(changes: Partial<NodeShape> = {}): NodeShape {
+  return {
+    x: 200,
+    y: 300,
+    kind: "SUPPLY",
+    label: "仕入れ 0/6",
+    full: false,
+    overflow: 0,
+    stock: [],
+    cause: false,
+    ...changes,
+  };
+}
+
+/** 色の明るさ（WCAG の相対輝度）。 */
+function luminance(color = ""): number {
+  const [red = NaN, green = NaN, blue = NaN] = [1, 3, 5].map((start) => {
+    const value = parseInt(color.slice(start, start + 2), 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+/** 2つの色の明るさの差。1（同じ）から 21（黒と白）まで。 */
+function contrast(a?: string, b?: string): number {
+  const [dark = NaN, light = NaN] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+  return (light + 0.05) / (dark + 0.05);
+}
+
+/** 書いた文字のうち `text` と、そのすぐ前に塗った色。 */
+function textOn(calls: Call[], text: string): { color?: string; under?: string } {
+  const index = calls.findIndex((call) => call.name === "fillText" && call.args[0] === text);
+  return {
+    color: calls[index]?.style.fillStyle,
+    under: named(calls.slice(0, index), "fill").at(-1)?.style.fillStyle,
+  };
+}
+
+/** 形を比べるための、命令と引数の並び。 */
+function shapeOf(calls: Call[]): string {
+  return JSON.stringify(calls.map(({ name, args }) => [name, args]));
+}
+
+describe("背景", () => {
+  test("Canvas 全体を塗り直してから、盤面を画素に直す変換をかける", () => {
+    const { context, calls } = fakeContext();
+    drawScene(context, pixels, fit, empty, 0);
+    expect(named(calls, "setTransform", "fillRect").slice(0, 2)).toMatchObject([
+      { name: "setTransform", args: [1, 0, 0, 1, 0, 0] },
+      { name: "fillRect", args: [0, 0, 2400, 1544] },
+    ]);
+    expect(named(calls, "setTransform").at(-1)?.args).toEqual([2, 0, 0, 2, 0, 92]);
+  });
+
+  test("格子線は、半端な倍率でも画素の境目にそろえる", () => {
+    const { context, calls } = fakeContext();
+    const uneven = { scale: 1.37, offsetX: 10.3, offsetY: 7.7 };
+    drawScene(context, pixels, uneven, empty, 0);
+    const grid = named(calls, "fillRect").slice(1);
+    expect(grid.length).toBeGreaterThan(10);
+    for (const line of grid) {
+      expect(line.args.every((value) => Number.isInteger(value))).toBe(true);
+      expect(line.args[2] === 1 || line.args[3] === 1).toBe(true);
+    }
+  });
+});
+
+describe("ライン", () => {
+  const line = {
+    from: { x: 0, y: 0 },
+    to: { x: 100, y: 50 },
+    color: "#2f80ed",
+    draining: false,
+    hovered: false,
+  };
+
+  test("送り元から送り先まで、ラインの色で引く", () => {
+    const calls = draw({ lines: [line] });
+    expect(named(calls, "moveTo", "lineTo").map((call) => call.args)).toEqual([
+      [0, 0],
+      [100, 50],
+    ]);
+    expect(named(calls, "stroke")[0]?.style).toMatchObject({
+      strokeStyle: "#2f80ed",
+      lineDash: [],
+    });
+  });
+
+  test("撤去中のラインは、薄い破線にする", () => {
+    const [normal] = named(draw({ lines: [line] }), "stroke");
+    const [draining] = named(draw({ lines: [{ ...line, draining: true }] }), "stroke");
+    expect(draining?.style.lineDash).not.toEqual([]);
+    expect(draining?.style.globalAlpha).toBeLessThan((normal?.style.globalAlpha ?? 0) / 2);
+  });
+});
+
+describe("矢印", () => {
+  const arrow: ArrowShape = { x: 50, y: 60, angle: 1, color: "#2f80ed", emphasized: false };
+  const emphasized = { ...arrow, emphasized: true };
+
+  test("置く場所へ動かし、送り先の向きに回して、ラインの色で塗る", () => {
+    const calls = draw({ arrows: [arrow] });
+    expect(named(calls, "translate")[0]?.args).toEqual([50, 60]);
+    expect(named(calls, "rotate")[0]?.args).toEqual([1]);
+    expect(named(calls, "fill")[0]?.style.fillStyle).toBe("#2f80ed");
+  });
+
+  test("強調した矢印は白抜きにし、大きさと濃さを時間とともに変える", () => {
+    const looks = [0, 0.1, 0.2, 0.3].map((seconds) => {
+      const calls = draw({ arrows: [emphasized] }, seconds);
+      const [fill] = named(calls, "fill");
+      expect(fill?.style.fillStyle).toBe("#ffffff");
+      expect(named(calls, "stroke")[0]?.style.strokeStyle).toBe("#2f80ed");
+      return { scale: named(calls, "scale")[0]?.args[0], alpha: fill?.style.globalAlpha };
+    });
+    expect(new Set(looks.map((look) => look.scale)).size).toBe(4);
+    expect(new Set(looks.map((look) => look.alpha)).size).toBe(4);
+    // 強調しない矢印より、いつも大きい
+    for (const look of looks) expect(look.scale).toBeGreaterThan(1);
+  });
+
+  test("動きを減らすときは、強調した矢印を点滅させず、一番目立つ姿のまま示す", () => {
+    const look = (seconds: number | undefined) => {
+      const { context, calls } = fakeContext();
+      drawScene(context, pixels, fit, { ...empty, arrows: [emphasized] }, seconds);
+      return {
+        scale: named(calls, "scale")[0]?.args[0] as number,
+        alpha: named(calls, "fill").at(-1)?.style.globalAlpha ?? 0,
+      };
+    };
+    const still = look(undefined);
+    for (let seconds = 0; seconds < 1; seconds += 0.05) {
+      expect(still.scale).toBeGreaterThanOrEqual(look(seconds).scale);
+      expect(still.alpha).toBeGreaterThanOrEqual(look(seconds).alpha);
+    }
+  });
+
+  test("強調した矢印は、ほかの矢印に隠れないように、あとから描く", () => {
+    const calls = draw({ arrows: [emphasized, { ...arrow, x: 70 }] });
+    expect(named(calls, "translate").map((call) => call.args[0])).toEqual([70, 50]);
+  });
+
+  test("強調しない矢印は、同じ色のラインに埋もれないように、背景の色で縁取る", () => {
+    const calls = draw({ arrows: [arrow] });
+    expect(named(calls, "stroke")[0]?.style.strokeStyle).toBe(paper());
+  });
+
+  test("強調しない矢印は、時間がたっても変わらない", () => {
+    expect(draw({ arrows: [arrow] }, 0.3)).toEqual(draw({ arrows: [arrow] }, 0));
+  });
+});
+
+describe("ノードと物資", () => {
+  test("工程ごとに、違う形にする", () => {
+    const kinds: NodeKind[] = ["SUPPLY", "PROCESS", "PACKING", "SHIPPING"];
+    const shapes = kinds.map((kind) => shapeOf(draw({ nodes: [nodeShape({ kind })] })));
+    expect(new Set(shapes).size).toBe(4);
+  });
+
+  test("物資の種類ごとに、違う形にする", () => {
+    const kinds: ItemKind[] = ["raw", "processed", "packed"];
+    const shapes = kinds.map((kind) => shapeOf(draw({ items: [{ x: 10, y: 20, kind }] })));
+    expect(new Set(shapes).size).toBe(3);
+  });
+
+  test("加工品はひし形、箱は正方形にする", () => {
+    const turns = (kind: ItemKind) =>
+      named(draw({ items: [{ x: 10, y: 20, kind }] }), "rotate").map((call) => call.args[0]);
+    expect(turns("processed")).toEqual([Math.PI / 4]);
+    expect(turns("packed")).toEqual([]);
+  });
+
+  test("保管中の物資は、搬送中の物資より小さく描く", () => {
+    const item = { x: 10, y: 20, kind: "raw" as const };
+    const [moving] = named(draw({ items: [item] }), "arc");
+    const stored = named(draw({ nodes: [nodeShape({ stock: [item] })] }), "arc").at(-1);
+    expect(stored?.args[2]).toBeLessThan(moving?.args[2] as number);
+  });
+
+  test("名札は、ラインと重なっても読めるように、背景の色で縁取ってから書く", () => {
+    const [edge, text] = named(draw({ nodes: [nodeShape()] }), "strokeText", "fillText");
+    expect(edge).toMatchObject({ name: "strokeText", style: { strokeStyle: paper() } });
+    expect(text).toMatchObject({ name: "fillText", args: edge?.args });
+  });
+
+  test("満杯の名札は、塗った札に文字を抜いて示し、色がなくても見分けられる", () => {
+    const [normal, full] = [false, true].map((value) =>
+      draw({ nodes: [nodeShape({ full: value })] }),
+    ) as [Call[], Call[]];
+    expect(named(normal, "fillText")[0]?.args[0]).toBe("仕入れ 0/6");
+    expect(named(normal, "roundRect")).toEqual([]);
+    expect(contrast(textOn(normal, "仕入れ 0/6").color, paper())).toBeGreaterThan(4.5);
+
+    expect(named(full, "roundRect")).toHaveLength(1);
+    const [x, y, width, height] = named(full, "roundRect")[0]?.args as number[];
+    const [, right, baseline] = named(full, "fillText")[0]?.args as [string, number, number];
+    expect(x).toBeLessThan(right - 40);
+    expect((x ?? 0) + (width ?? 0)).toBeGreaterThan(right);
+    expect(y).toBeLessThan(baseline - 8);
+    expect((y ?? 0) + (height ?? 0)).toBeGreaterThan(baseline);
+    // 地の色とも、文字とも、明るさが違う
+    const { color, under } = textOn(full, "仕入れ 0/6");
+    expect(contrast(under, paper())).toBeGreaterThan(3);
+    expect(luminance(color)).toBeGreaterThan(luminance(under));
+  });
+
+  test("色を塗った札やアイコンの文字は、背景と 4.5:1 以上の差をつける", () => {
+    const warned = draw({ nodes: [nodeShape({ full: true, overflow: 0.5, cause: true })] });
+    const note = (allowed: boolean) =>
+      textOn(draw({ preview: { ...preview, allowed, note: "札" } }), "札");
+    for (const { color, under } of [
+      textOn(warned, "仕入れ 0/6"),
+      textOn(warned, "!"),
+      textOn(warned, "パンク"),
+      note(true),
+      note(false),
+    ]) {
+      expect(contrast(color, under)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});
+
+describe("過密ゲージ", () => {
+  /** ノードを描いた命令から、真上から始まる円弧の終わりの角度を取り出す。 */
+  function gaugeEnd(calls: Call[]): unknown {
+    return named(calls, "arc").find((call) => call.args[3] === -Math.PI / 2)?.args[4];
+  }
+
+  test("真上から右回りに、割合どおりの円弧を描く", () => {
+    expect(gaugeEnd(draw({ nodes: [nodeShape({ overflow: 0.25 })] }))).toBeCloseTo(0);
+    expect(gaugeEnd(draw({ nodes: [nodeShape({ overflow: 1 })] }))).toBeCloseTo(Math.PI * 1.5);
+  });
+
+  test("色だけに頼らず、警告アイコンを添える", () => {
+    const texts = (overflow: number) =>
+      named(draw({ nodes: [nodeShape({ overflow })] }), "fillText").map((call) => call.args[0]);
+    expect(texts(0.01)).toContain("!");
+    expect(texts(0)).not.toContain("!");
+  });
+
+  test("警告中のノードは、色がなくても普段より沈まないように、外形を太くする", () => {
+    const [normal, warned] = [0, 0.01].map(
+      (overflow) => named(draw({ nodes: [nodeShape({ overflow })] }), "stroke")[0]?.style,
+    );
+    expect(warned?.strokeStyle).not.toBe(normal?.strokeStyle);
+    expect(warned?.lineWidth).toBeGreaterThan(normal?.lineWidth ?? Infinity);
+  });
+
+  test("0 なら、円弧を描かない", () => {
+    expect(gaugeEnd(draw({ nodes: [nodeShape()] }))).toBeUndefined();
+  });
+});
+
+const preview: PreviewShape = {
+  from: { x: 10, y: 20 },
+  to: { x: 300, y: 400 },
+  allowed: undefined,
+  note: undefined,
+};
+
+describe("ドラッグ中の表示", () => {
+  /** 仮の線を引いた命令。 */
+  function previewLine(allowed: boolean | undefined): Call | undefined {
+    return named(draw({ preview: { ...preview, allowed } }), "stroke")[0];
+  }
+
+  test("つなげる相手を輪で囲み、重ねた相手はより太く囲む", () => {
+    const [plain, hovered] = [false, true].map((value) =>
+      draw({ targets: [{ x: 300, y: 400, hovered: value }] }),
+    );
+    expect(named(plain ?? [], "arc")[0]?.args.slice(0, 2)).toEqual([300, 400]);
+    expect(named(plain ?? [], "arc")[0]?.args[2]).toBeGreaterThan(28);
+    expect(named(hovered ?? [], "stroke")[0]?.style.lineWidth).toBeGreaterThan(
+      named(plain ?? [], "stroke")[0]?.style.lineWidth ?? Infinity,
+    );
+  });
+
+  test("仮の線を破線で引き、つなげるかどうかで色を変える", () => {
+    const calls = draw({ preview });
+    expect(named(calls, "moveTo", "lineTo").map((call) => call.args)).toEqual([
+      [10, 20],
+      [300, 400],
+    ]);
+    const looks = [undefined, true, false].map(previewLine);
+    for (const look of looks) expect(look?.style.lineDash).not.toEqual([]);
+    expect(new Set(looks.map((look) => look?.style.strokeStyle)).size).toBe(3);
+  });
+
+  test("添える文は、ノードより手前に、相手の上に出す", () => {
+    const node = nodeShape({ x: 300, y: 400 });
+    const calls = draw({
+      nodes: [node],
+      preview: { ...preview, allowed: true, note: "必要な残量 5" },
+    });
+    const note = named(calls, "fillText").at(-1);
+    expect(note?.args[0]).toBe("必要な残量 5");
+    expect(note?.args[1]).toBe(300);
+    expect(note?.args[2]).toBeLessThan(400 - 28);
+    expect(named(draw({ nodes: [node], preview }), "fillText")).toHaveLength(1);
+  });
+
+  test("指しているラインは太くする", () => {
+    const line = { from: { x: 0, y: 0 }, to: { x: 9, y: 9 }, color: "#2f80ed", draining: false };
+    const [plain, hovered] = [false, true].map(
+      (value) => named(draw({ lines: [{ ...line, hovered: value }] }), "stroke")[0],
+    );
+    expect(hovered?.style.lineWidth).toBeGreaterThan(plain?.style.lineWidth ?? Infinity);
+  });
+});
+
+describe("ゲームオーバーの原因", () => {
+  test("ノードのまわりを広く塗り、文字でも示す", () => {
+    const node = nodeShape({ overflow: 1 });
+    const [plain, cause] = [false, true].map((value) =>
+      draw({ nodes: [{ ...node, cause: value }] }),
+    );
+    const texts = (calls: Call[] = []) => named(calls, "fillText").map((call) => call.args[0]);
+    expect(texts(plain)).not.toContain("パンク");
+    expect(texts(cause)).toContain("パンク");
+    const widest = (calls: Call[] = []) =>
+      Math.max(...named(calls, "arc").map((call) => call.args[2] as number));
+    expect(widest(cause)).toBeGreaterThan(widest(plain));
+  });
+
+  test("名札を読めるように、まわりは線で囲まず、文字は保管中の物資の下に置く", () => {
+    const node = nodeShape({ stock: [{ x: 200, y: 346, kind: "raw" }] });
+    const [plain, cause] = [false, true].map((value) =>
+      draw({ nodes: [{ ...node, cause: value }] }),
+    ) as [Call[], Call[]];
+    expect(named(cause, "stroke")).toHaveLength(named(plain, "stroke").length);
+    const top = named(cause, "roundRect")[0]?.args[1] as number;
+    expect(top).toBeGreaterThan(346 + 4);
+  });
+
+  test("文字は、ほかのノードに隠れないように、最後に描く", () => {
+    const calls = draw({ nodes: [nodeShape({ cause: true }), nodeShape({ x: 260 })] });
+    expect(named(calls, "fillText").at(-1)?.args[0]).toBe("パンク");
+  });
+});
+
+describe("重ね方", () => {
+  const scene: Scene = {
+    lines: [
+      {
+        from: { x: 0, y: 0 },
+        to: { x: 9, y: 9 },
+        color: "#2f80ed",
+        draining: true,
+        hovered: false,
+      },
+    ],
+    arrows: [{ x: 1, y: 1, angle: 0, color: "#2f80ed", emphasized: true }],
+    items: [{ x: 5, y: 5, kind: "processed" }],
+    nodes: [nodeShape({ overflow: 0.5, stock: [{ x: 1, y: 2, kind: "packed" }] })],
+    targets: [{ x: 7, y: 7, hovered: true }],
+    preview: undefined,
+  };
+
+  test("強調、ライン、矢印、物資、ノードの順に重ねる", () => {
+    const order = [
+      draw({ targets: scene.targets }),
+      draw({ lines: scene.lines }),
+      draw({ arrows: scene.arrows }),
+      draw({ items: scene.items }),
+      draw({ nodes: scene.nodes }),
+    ];
+    for (const layer of order) expect(layer.length).toBeGreaterThan(0);
+    expect(shapeOf(draw(scene))).toBe(shapeOf(order.flat()));
+  });
+
+  test("設定を残さず、続けて描いても同じ結果になる", () => {
+    const { context, calls } = fakeContext();
+    const dragging: Scene = { ...scene, preview: { ...preview, allowed: true, note: "5" } };
+    drawScene(context, pixels, fit, dragging, 0);
+    const first = calls.splice(0);
+    drawScene(context, pixels, fit, dragging, 0);
+    expect(first.length).toBeGreaterThan(0);
+    expect(calls).toEqual(first);
+  });
+});

@@ -1,4 +1,4 @@
-use super::NodeKind;
+use super::{NodeKind, PerKind};
 
 #[test]
 fn 工程は仕入れ_生産_梱包_出荷の順に進む() {
@@ -10,4 +10,15 @@ fn 工程は仕入れ_生産_梱包_出荷の順に進む() {
 #[test]
 fn 出荷の次の工程はない() {
     assert_eq!(NodeKind::Shipping.next(), None);
+}
+
+#[test]
+fn 種類ごとの値を取り違えずに取り出す() {
+    let values = PerKind {
+        supply: 1,
+        process: 2,
+        packing: 3,
+        shipping: 4,
+    };
+    assert_eq!(NodeKind::ALL.map(|kind| *values.get(kind)), [1, 2, 3, 4]);
 }

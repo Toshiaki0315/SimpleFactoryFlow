@@ -1,0 +1,34 @@
+import { describe, expect, test } from "vitest";
+
+import page from "../index.html?raw";
+import style from "./style.css?raw";
+
+/** `id` のある部品の、開始タグ。 */
+function tagOf(id: string): string {
+  return new RegExp(`<[^>]*\\bid="${id}"[^>]*>`).exec(page)?.[0] ?? "";
+}
+
+describe("読み上げ", () => {
+  test("盤面に、読み上げる名前がある", () => {
+    expect(tagOf("board")).toContain('role="img"');
+    expect(tagOf("board")).toMatch(/aria-label="[^"]+"/);
+  });
+
+  test("すべてのボタンに文字があり、ステージのボタンは画面を開くと伝える", () => {
+    const buttons = [...page.matchAll(/<button[^>]*>([^<]*)<\/button>/g)];
+    expect(buttons).toHaveLength(page.split("<button").length - 1);
+    for (const [, text] of buttons) expect(text?.trim()).not.toBe("");
+    expect(tagOf("menu")).toContain('aria-haspopup="dialog"');
+  });
+
+  test("お知らせは、空の間も読み上げの対象から外さない", () => {
+    expect(tagOf("notice")).toContain('role="status"');
+    const rule = /#notice:empty\s*{([^}]*)}/.exec(style)?.[1];
+    expect(rule).toBeDefined();
+    expect(rule).not.toMatch(/display|visibility/);
+  });
+
+  test("画面を開いたとき、出ているお知らせも読み上げる", () => {
+    expect(tagOf("panel")).toContain('aria-describedby="notice"');
+  });
+});

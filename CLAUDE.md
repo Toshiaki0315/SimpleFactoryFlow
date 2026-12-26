@@ -55,7 +55,7 @@
 不具合の修正も、再現テストから始める。テストを通すためにテストの期待値を緩めたり、`skip` にしたり、カバレッジの除外を増やしたりしない。
 
 ## コマンド
-`package.json` に用意してある。
+`package.json` に用意してある。よく使う3つは `make` でも実行できる。
 ```bash
 npm run tauri dev      # アプリを起動
 npm run test           # TypeScript のテスト
@@ -65,6 +65,10 @@ npm run lint           # clippy / rustfmt / ESLint / Prettier / tsc
 npm run format         # Prettier と rustfmt で整形
 npm run check          # lint + coverage。完了前に必ず実行
 npm run tauri build    # .app / .dmg を作成
+npm run dist           # 配布用の .app / .dmg を作成し、検査する
+make dev               # npm run tauri dev と同じ
+make app               # 配布用の .app だけを作成し、検査する
+make dmg               # npm run dist と同じ
 ```
 プロトタイプは今すぐ使える。
 ```bash

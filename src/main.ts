@@ -1,1 +1,31 @@
 import "./style.css";
+
+import { App } from "./app";
+
+/** `index.html` にある部品を取り出す。 */
+function part<T extends HTMLElement>(id: string, kind: new () => T): T {
+  const found = document.getElementById(id);
+  if (!(found instanceof kind)) throw new Error(`画面の部品 ${id} がありません`);
+  return found;
+}
+
+const app = new App({
+  canvas: part("board", HTMLCanvasElement),
+  notice: part("notice", HTMLElement),
+  menu: part("menu", HTMLButtonElement),
+  dialog: part("panel", HTMLDialogElement),
+  hud: {
+    stage: part("stage", HTMLElement),
+    calendar: part("calendar", HTMLElement),
+    shipped: part("shipped", HTMLElement),
+    stock: part("stock", HTMLElement),
+    lines: part("lines", HTMLElement),
+    paused: part("paused", HTMLElement),
+    speeds: {
+      0: part("speed-0", HTMLButtonElement),
+      1: part("speed-1", HTMLButtonElement),
+      2: part("speed-2", HTMLButtonElement),
+    },
+  },
+});
+await app.open();

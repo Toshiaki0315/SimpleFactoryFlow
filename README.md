@@ -2,19 +2,34 @@
 
 工場の4工程（仕入れ → 生産 → 梱包 → 出荷）を線でつなぐ、ミニマルな物流パズルです。滞留を防ぎながら、目標の出荷数を目指します。
 
-> **状態：開発中。** macOS アプリ本体（Tauri v2 / Rust / TypeScript）は、空のウィンドウが開く段階です。遊べるのは、挙動を確かめるための JavaScript 版プロトタイプです。
+> **状態：開発中。** 3つのステージを最後まで遊べます。難しさは、試遊の結果で変わることがあります。
 
-## プロトタイプで遊ぶ
-`prototype/index.html` をブラウザで開きます。インストールは不要です。
+## 遊ぶ
+必要なもの：macOS 13 以降、Apple シリコン（M1 以降）の Mac。通信はしません。
+
+### インストール
+1. `.dmg` を開き、`Simple Factory Flow` を「アプリケーション」フォルダへドラッグする
+2. アプリを開く。初回は「開発元を検証できない」などの警告が出るので、開かずに閉じる
+3. 「システム設定」→「プライバシーとセキュリティ」を下へスクロールし、「このまま開く」を押す
+4. もう一度出る警告で「開く」を選ぶ。次からは、ふつうに開ける
+
+警告が出るのは、Apple の審査（公証）を受けていないためです。信頼できる人から受け取った `.dmg` だけを、この手順で開いてください。手順の詳細は [Apple の説明](https://support.apple.com/ja-jp/102445) にあります。
+
+### 遊び方
+仕入れ → 生産 → 梱包 → 出荷の順に線でつなぎ、物資を流します。
 
 | 操作 | 方法 |
 |---|---|
-| 接続 | ノードから次の工程のノードへドラッグ |
-| 撤去 | ライン上で右クリック（2本指クリック）、または Shift+クリック |
+| 接続 | 工程から次の工程へドラッグ |
+| 撤去 | 線の上で右クリック（2本指クリック）、または Shift+クリック |
 | 一時停止／再開 | Space |
+| 速度の変更 | 1 / 2 キー、または画面のボタン |
+| ドラッグの取り消し | Esc |
 
 - **クリア**：目標の出荷数に達する
-- **ゲームオーバー**：保管上限に達した滞留が25秒続く
+- **ゲームオーバー**：どこかの工程で、保管上限に達した滞留が25秒続く
+
+記録は `~/Library/Application Support/com.toshiaki0315.simplefactoryflow/records.json` に残ります。消すと、記録と初回の案内が最初の状態に戻ります。
 
 ## 開発に必要なもの
 - macOS 13 以降、Xcode Command Line Tools（`xcode-select --install`）
@@ -28,13 +43,26 @@ cargo install cargo-llvm-cov
 
 ## アプリを起動する
 ```bash
-npm install
-npm run tauri dev
+make dev
 ```
+初めてのときは、npm の部品も入れます。`make` だけを実行すると、コマンドの一覧が出ます。
 
 変更したら、テスト・静的検査・カバレッジをまとめて確認します。
 ```bash
 npm run check
+```
+
+## 配布用のアプリを作る
+| コマンド | できるもの | 場所 |
+|---|---|---|
+| `make app` | `.app` だけ | `target/release/bundle/macos/` |
+| `make dmg` | 配布用の `.dmg` と `.app` | `target/release/bundle/dmg/` |
+
+どちらも、作ったあとに署名、必要な macOS、部品のライセンス表示などを検査します。検査だけをやり直すときは `scripts/verify-bundle.sh` を使います（`.app` だけなら `--app` を付ける）。
+
+アイコンの元は `src-tauri/icons/icon.svg` です。変えたら、次のコマンドで作り直し、`src-tauri/icons/` にある5つのファイルだけを置き換えます。
+```bash
+npm run tauri icon src-tauri/icons/icon.svg -- -o target/icons
 ```
 
 ## 資料
@@ -50,20 +78,8 @@ npm run check
 | `data/` | ゲームの数値とステージ（正） |
 | `prototype/` | JavaScript 版プロトタイプと難易度シミュレーション |
 
-## はじめかた
-### 1. 最初のコミット
-展開した `SimpleFactoryFlow` フォルダで実行します。
-```bash
-git init -b main
-git add .
-git commit -m "docs: 仕様と開発ルール、プロトタイプを追加"
-git remote add origin git@github.com:Toshiaki0315/SimpleFactoryFlow.git
-git push -u origin main
-```
+## プロトタイプ
+`prototype/index.html` をブラウザで開くと、挙動を確かめるための JavaScript 版で遊べます。インストールは不要です。
 
-### 2. Claude Code への最初の指示
-```text
-CLAUDE.md、TASKS.md、docs/ の資料を読んでください。
-読み終えたら、仕様の矛盾や不明点があれば質問してください。
-なければ TASKS.md の 0-1 の進め方を示し、私の確認後に作業を始めてください。
-```
+## ライセンス
+[MIT](LICENSE)。アプリに入っている部品のライセンスは、アプリの中の `Contents/Resources/THIRD_PARTY_LICENSES.txt` と `RUST_LIBRARY_LICENSES.html` にあります。

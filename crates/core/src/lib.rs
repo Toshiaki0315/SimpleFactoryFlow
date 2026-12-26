@@ -2,4 +2,21 @@
 //!
 //! Tauri・時刻・ファイル・乱数の外部状態には依存させない。
 
+mod calendar;
+pub mod config;
+mod dispatch;
+mod ending;
+pub mod item;
+pub mod line;
 pub mod node;
+pub mod records;
+pub mod removal;
+mod rng;
+pub mod snapshot;
+mod spawn;
+pub mod state;
+pub mod step;
+pub mod upgrade;
+
+#[cfg(test)]
+mod tests;

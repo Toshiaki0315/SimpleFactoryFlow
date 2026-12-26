@@ -7,9 +7,6 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
-  const WORLD_WIDTH = 1200;
-  const WORLD_HEIGHT = 680;
-
   const NODE_TYPES = {
     SUPPLY: "SUPPLY",
     PROCESS: "PROCESS",
@@ -48,6 +45,8 @@
 
   // 数値の正は data/balance.json と data/stages.json。テストで一致を検証している。
   const CONFIG = {
+    WORLD_WIDTH: 1200,
+    WORLD_HEIGHT: 680,
     DAY_SECONDS: 15,
     DAYS_PER_WEEK: 7,
     OVERFLOW_DURATION: 25,
@@ -60,6 +59,10 @@
     WEEKLY_CONVEYOR_STOCK: 15,
     UPGRADE_CONVEYOR_STOCK: 25,
     UPGRADE_MAX_CONNECTIONS: 4,
+    UPGRADE_BELT_SPEED_MULTIPLIER: 1.4,
+    UPGRADE_PROCESS_SPEED_MULTIPLIER: 1.25,
+    UPGRADE_SHIPPING_SPEED_MULTIPLIER: 1.5,
+    UPGRADE_MAX_CAP: 4,
     DEFAULT_MAX_CAP: 6,
     SHIPPING_MAX_CAP: 10,
     NODE_SPAWN_INTERVAL_SECONDS: 24,
@@ -67,6 +70,14 @@
     NODE_SPAWN_WEEKLY_REDUCTION: 2,
     SPAWN_MIN_CAPACITY_RATIO: 1.1,
     SPAWN_WEIGHTS: { SUPPLY: 45, PROCESS: 25, PACKING: 20, SHIPPING: 10 },
+    SPAWN_AREAS: {
+      SUPPLY: { minX: 110, maxX: 250, minY: 120, maxY: 560 },
+      PROCESS: { minX: 380, maxX: 560, minY: 120, maxY: 560 },
+      PACKING: { minX: 670, maxX: 840, minY: 120, maxY: 560 },
+      SHIPPING: { minX: 960, maxX: 1090, minY: 120, maxY: 560 },
+    },
+    SPAWN_MIN_DISTANCE: 90,
+    SPAWN_MAX_ATTEMPTS: 40,
     SPAWN_SUPPLY_INTERVAL: 3.4,
     SPAWN_PROCESS_INTERVAL: 2.6,
     SPAWN_PACKING_INTERVAL: 2.1,
@@ -85,25 +96,25 @@
       id: "express_belt",
       badge: "SPEED",
       title: "高速コンベア",
-      detail: "すべての物資の移動速度が 1.4 倍になります。",
+      detail: "すべての物資の移動速度が " + CONFIG.UPGRADE_BELT_SPEED_MULTIPLIER + " 倍になります。",
     },
     {
       id: "process_boost",
       badge: "THROUGHPUT",
       title: "工程スピードUP",
-      detail: "生産・梱包ノードの処理速度が 25% 向上します。",
+      detail: "生産・梱包ノードの処理速度が " + CONFIG.UPGRADE_PROCESS_SPEED_MULTIPLIER + " 倍になります。",
     },
     {
       id: "buffer_expand",
       badge: "BUFFER",
       title: "一時保管バッファ増設",
-      detail: "全ノードの保管上限を +4 増やします。",
+      detail: "全ノードの保管上限を +" + CONFIG.UPGRADE_MAX_CAP + " 増やします。",
     },
     {
       id: "extra_truck",
       badge: "SHIPPING",
       title: "追加出荷トラック",
-      detail: "出荷ノードの処理速度が 1.5 倍になります。",
+      detail: "出荷ノードの処理速度が " + CONFIG.UPGRADE_SHIPPING_SPEED_MULTIPLIER + " 倍になります。",
     },
   ];
 
@@ -167,6 +178,7 @@
       bonusBufferCap: 0,
       nextNodeSeq: 7,
       spawnAttempt: 7,
+      hasSpawned: false,
       nextConnectionSeq: 1,
       nextItemSeq: 1,
       nextColorSeq: 0,
@@ -510,16 +522,16 @@
       state.conveyorStock += CONFIG.UPGRADE_CONVEYOR_STOCK;
       state.maxConnections += CONFIG.UPGRADE_MAX_CONNECTIONS;
     } else if (upgradeId === "express_belt") {
-      state.beltSpeedMultiplier = Number((state.beltSpeedMultiplier * 1.4).toFixed(2));
+      state.beltSpeedMultiplier = Number((state.beltSpeedMultiplier * CONFIG.UPGRADE_BELT_SPEED_MULTIPLIER).toFixed(2));
     } else if (upgradeId === "process_boost") {
-      state.processSpeedMultiplier = Number((state.processSpeedMultiplier * 1.25).toFixed(2));
+      state.processSpeedMultiplier = Number((state.processSpeedMultiplier * CONFIG.UPGRADE_PROCESS_SPEED_MULTIPLIER).toFixed(2));
     } else if (upgradeId === "buffer_expand") {
-      state.bonusBufferCap += 4;
+      state.bonusBufferCap += CONFIG.UPGRADE_MAX_CAP;
       for (let i = 0; i < state.nodes.length; i += 1) {
-        state.nodes[i].maxCap += 4;
+        state.nodes[i].maxCap += CONFIG.UPGRADE_MAX_CAP;
       }
     } else if (upgradeId === "extra_truck") {
-      state.shippingSpeedMultiplier = Number((state.shippingSpeedMultiplier * 1.5).toFixed(2));
+      state.shippingSpeedMultiplier = Number((state.shippingSpeedMultiplier * CONFIG.UPGRADE_SHIPPING_SPEED_MULTIPLIER).toFixed(2));
     } else {
       return { ok: false, reason: "不明なアップグレードIDです。" };
     }
@@ -576,27 +588,21 @@
     return candidates[candidates.length - 1];
   }
 
-  function getColumnRangeForType(type) {
-    if (type === NODE_TYPES.SUPPLY) return [110, 250];
-    if (type === NODE_TYPES.PROCESS) return [380, 560];
-    if (type === NODE_TYPES.PACKING) return [670, 840];
-    return [960, 1090];
-  }
-
   function spawnNewNode(state) {
     if (state.nodes.length >= state.stage.maxNodes) {
       return null;
     }
     const rng = createRng(state.rngSeed + state.spawnAttempt++ * 7919);
     rng(); // 近いシード同士で初回の値が似るため1回捨てる
-    const type = pickSpawnType(state, rng);
-    const xRange = getColumnRangeForType(type);
+    // 仕入れが一度も出ないと放置してもクリアできることがあるため、最初は必ず仕入れにする
+    const type = state.hasSpawned ? pickSpawnType(state, rng) : NODE_TYPES.SUPPLY;
+    const area = CONFIG.SPAWN_AREAS[type];
 
     let chosen = null;
-    for (let attempt = 0; attempt < 40; attempt += 1) {
-      const cx = xRange[0] + rng() * (xRange[1] - xRange[0]);
-      const cy = 120 + rng() * (WORLD_HEIGHT - 240);
-      const tooClose = state.nodes.some((n) => Math.hypot(n.x - cx, n.y - cy) < 90);
+    for (let attempt = 0; attempt < CONFIG.SPAWN_MAX_ATTEMPTS; attempt += 1) {
+      const cx = area.minX + rng() * (area.maxX - area.minX);
+      const cy = area.minY + rng() * (area.maxY - area.minY);
+      const tooClose = state.nodes.some((n) => Math.hypot(n.x - cx, n.y - cy) < CONFIG.SPAWN_MIN_DISTANCE);
       if (!tooClose) {
         chosen = { x: Math.round(cx), y: Math.round(cy) };
         break;
@@ -626,6 +632,7 @@
     });
     node.pulseAge = 0;
     state.nodes.push(node);
+    state.hasSpawned = true;
     return node;
   }
 
@@ -752,8 +759,8 @@
   }
 
   return {
-    WORLD_WIDTH: WORLD_WIDTH,
-    WORLD_HEIGHT: WORLD_HEIGHT,
+    WORLD_WIDTH: CONFIG.WORLD_WIDTH,
+    WORLD_HEIGHT: CONFIG.WORLD_HEIGHT,
     NODE_TYPES: NODE_TYPES,
     STAGE_ORDER: STAGE_ORDER,
     STAGE_LABELS: STAGE_LABELS,

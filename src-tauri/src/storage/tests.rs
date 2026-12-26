@@ -1,0 +1,208 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use factory_core::config::StageId;
+use factory_core::records::Records;
+use serde_json::{Value, json};
+
+use super::{Storage, StorageError};
+
+/// テストごとの一時フォルダ。使い終わったら消える。
+pub struct TempFolder(PathBuf);
+
+impl TempFolder {
+    pub fn new() -> Self {
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        let number = COUNT.fetch_add(1, Ordering::Relaxed);
+        let name = format!("simple-factory-flow-test-{}-{number}", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+
+    fn file(&self) -> PathBuf {
+        self.0.join("records.json")
+    }
+
+    fn backup(&self) -> PathBuf {
+        self.0.join("records.json.bak")
+    }
+
+    fn open(&self) -> Storage {
+        Storage::open(&self.0)
+    }
+
+    fn names(&self) -> Vec<String> {
+        let entries = fs::read_dir(&self.0).unwrap();
+        let names = entries.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+        let mut names: Vec<_> = names.collect();
+        names.sort();
+        names
+    }
+}
+
+impl Drop for TempFolder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn stage(number: u32) -> StageId {
+    StageId(format!("stage-{number}"))
+}
+
+/// ステージ1のクリア回数と最短時間。
+fn first_stage(records: &Records) -> Option<(u32, f64)> {
+    let record = records.stages.get(&stage(1))?;
+    Some((record.clear_count, record.best_time_seconds))
+}
+
+#[test]
+fn ファイルがなければ_初期値で始め_何も作らない() {
+    let folder = TempFolder::new();
+    assert_eq!(folder.open().records(), Ok(Records::default()));
+    assert_eq!(folder.names(), Vec::<String>::new());
+}
+
+#[test]
+fn 残した記録は_開き直しても読める() {
+    let folder = TempFolder::new();
+    let storage = folder.open();
+    storage.add_clear(&stage(1), 176.4).unwrap();
+    storage.add_clear(&stage(1), 180.0).unwrap();
+    storage.mark_tutorial_seen().unwrap();
+    let saved = storage.records().unwrap();
+    assert_eq!(first_stage(&saved), Some((2, 176.4)));
+    assert!(saved.tutorial_seen);
+
+    assert_eq!(folder.open().records(), Ok(saved));
+}
+
+#[test]
+fn 版の番号を持つ_決めた形で書く() {
+    let folder = TempFolder::new();
+    folder.open().add_clear(&stage(1), 176.4).unwrap();
+    let written: Value = serde_json::from_slice(&fs::read(folder.file()).unwrap()).unwrap();
+    assert_eq!(
+        written,
+        json!({
+            "version": 1,
+            "tutorialSeen": false,
+            "stages": { "stage-1": { "clearCount": 1, "bestTimeSeconds": 176.4 } },
+        })
+    );
+    assert_eq!(folder.names(), ["records.json"], "書きかけを残さない");
+}
+
+#[test]
+fn 保存先のフォルダがなければ_作って書く() {
+    let folder = TempFolder::new();
+    let missing = folder.path().join("a").join("b");
+    Storage::open(&missing).add_clear(&stage(1), 100.0).unwrap();
+    let records = Storage::open(&missing).records().unwrap();
+    assert_eq!(first_stage(&records), Some((1, 100.0)));
+}
+
+#[test]
+fn 読めないファイルは控えに移し_初期値で始める() {
+    let entry = |count: Value, time: Value| {
+        json!({
+            "version": 1,
+            "tutorialSeen": true,
+            "stages": { "stage-1": { "clearCount": count, "bestTimeSeconds": time } },
+        })
+        .to_string()
+        .into_bytes()
+    };
+    let broken: [(&str, Vec<u8>); 8] = [
+        ("空", vec![]),
+        ("途中まで", br#"{ "version": 1, "tutorial"#.to_vec()),
+        ("JSON でない", vec![0xff, 0x00, 0xfe]),
+        ("形が違う", b"[1, 2, 3]".to_vec()),
+        (
+            "版がない",
+            br#"{ "tutorialSeen": true, "stages": {} }"#.to_vec(),
+        ),
+        (
+            "新しい版",
+            br#"{ "version": 2, "tutorialSeen": true, "stages": {} }"#.to_vec(),
+        ),
+        ("負の時間", entry(json!(1), json!(-3.0))),
+        ("文字の回数", entry(json!("1"), json!(100.0))),
+    ];
+    for (name, content) in broken {
+        let folder = TempFolder::new();
+        fs::write(folder.file(), &content).unwrap();
+        let storage = folder.open();
+        assert_eq!(storage.records(), Ok(Records::default()), "{name}");
+        assert_eq!(fs::read(folder.backup()).unwrap(), content, "{name}");
+
+        // そのあとの記録は、また残せる
+        storage.add_clear(&stage(1), 100.0).unwrap();
+        let records = folder.open().records().unwrap();
+        assert_eq!(first_stage(&records), Some((1, 100.0)), "{name}");
+        assert_eq!(fs::read(folder.backup()).unwrap(), content, "{name}");
+    }
+}
+
+#[test]
+fn 控えを残せなければ_元のファイルを上書きしない() {
+    let folder = TempFolder::new();
+    fs::write(folder.file(), "壊れた記録").unwrap();
+    // 控えと同じ名前のフォルダがあると、移せない
+    fs::create_dir(folder.backup()).unwrap();
+    let storage = folder.open();
+    assert_eq!(storage.records(), Ok(Records::default()));
+    assert_eq!(
+        storage.add_clear(&stage(1), 100.0),
+        Err(StorageError::SaveFailed)
+    );
+    assert_eq!(fs::read_to_string(folder.file()).unwrap(), "壊れた記録");
+}
+
+#[test]
+fn 書けなければ知らせ_前の記録を残し_書けるようになったらまとめて残す() {
+    let folder = TempFolder::new();
+    let storage = folder.open();
+    storage.add_clear(&stage(1), 200.0).unwrap();
+    // 書きかけと同じ名前のフォルダがあると、書けない
+    let blocker = folder.path().join("records.json.tmp");
+    fs::create_dir(&blocker).unwrap();
+
+    assert_eq!(
+        storage.add_clear(&stage(1), 150.0),
+        Err(StorageError::SaveFailed)
+    );
+    assert_eq!(storage.records(), Err(StorageError::SaveFailed));
+    let before = folder.open().records().unwrap();
+    assert_eq!(first_stage(&before), Some((1, 200.0)));
+
+    fs::remove_dir(&blocker).unwrap();
+    let after = storage.records().unwrap();
+    assert_eq!(first_stage(&after), Some((2, 150.0)));
+    assert_eq!(folder.open().records(), Ok(after));
+}
+
+#[test]
+fn 案内を見たことは_一度だけ書く() {
+    let folder = TempFolder::new();
+    let storage = folder.open();
+    storage.mark_tutorial_seen().unwrap();
+    assert!(folder.open().records().unwrap().tutorial_seen);
+    fs::remove_file(folder.file()).unwrap();
+    storage.mark_tutorial_seen().unwrap();
+    assert_eq!(folder.names(), Vec::<String>::new());
+}
+
+#[test]
+fn 失敗の種類を_決めた形で伝える() {
+    assert_eq!(
+        serde_json::to_value(StorageError::SaveFailed).unwrap(),
+        json!({ "kind": "save_failed" })
+    );
+}

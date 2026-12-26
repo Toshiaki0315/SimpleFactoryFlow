@@ -1,0 +1,231 @@
+//! 画面に渡す、ある時点のゲームの状態。
+//!
+//! 画面はこの内容だけで盤面と情報を描き、ルールを計算しない。
+
+use serde::Serialize;
+
+use crate::config::{Balance, Stage, StageId};
+use crate::item::{InTransit, ItemId, ItemKind};
+use crate::line::{Line, LineId};
+use crate::node::{Node, NodeId, NodeKind};
+use crate::state::{Game, Phase};
+use crate::step::TICK_SECONDS;
+use crate::upgrade::Upgrade;
+
+/// ある時点のゲームの状態。
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct Snapshot {
+    pub stage: StageSummary,
+    pub board: Board,
+    pub phase: Phase,
+    /// 開始してからのゲーム内の時間（秒）。
+    pub elapsed_seconds: f64,
+    /// 何週目か。1 から始まる。
+    pub week: u32,
+    /// 週の何日目か。1 から始まる。
+    pub day: u32,
+    /// 出荷数。
+    pub shipped_count: u32,
+    /// コンベアの残量。
+    pub conveyor_stock: u32,
+    /// 接続数の上限。撤去中のラインも接続数に数える。
+    pub max_connections: u32,
+    pub nodes: Vec<NodeView>,
+    /// 接続した順に並ぶ。
+    pub lines: Vec<LineView>,
+    /// 週末に提示しているカイゼン。プレイ中は空。
+    pub offers: Vec<Offer>,
+    /// ゲームオーバーの原因になったノード。
+    pub overflowed_node: Option<NodeId>,
+}
+
+/// ステージの ID、名前、目標。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct StageSummary {
+    pub id: StageId,
+    pub name: String,
+    /// 目標の出荷数。
+    pub target_shipped: u32,
+}
+
+/// 週末に提示するカイゼンと、効果の大きさ。
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(tag = "id", rename_all = "snake_case")]
+pub enum Offer {
+    /// 残量と、接続数の上限に足す数。
+    ConveyorStock { stock: u32, connections: u32 },
+    /// 搬送の速さに掛ける倍率。
+    ExpressBelt { factor: f64 },
+    /// 生産と梱包の速さに掛ける倍率。
+    ProcessBoost { factor: f64 },
+    /// すべてのノードの保管上限に足す数。
+    BufferExpand { cap: u32 },
+    /// 出荷の速さに掛ける倍率。
+    ExtraTruck { factor: f64 },
+}
+
+/// 盤面の大きさ（px）。
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct Board {
+    pub width: f64,
+    pub height: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct NodeView {
+    pub id: NodeId,
+    pub kind: NodeKind,
+    /// 中心の位置（px）。
+    pub x: f64,
+    pub y: f64,
+    /// 保管中の物資。加工を待つもの、送り出しを待つものの順に並ぶ。
+    pub items: Vec<ItemKind>,
+    /// 保管数の上限。
+    pub max_cap: u32,
+    /// 過密ゲージ。1 で満了する。
+    pub overflow: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct LineView {
+    pub id: LineId,
+    pub from: NodeId,
+    pub to: NodeId,
+    /// 撤去中か。
+    pub draining: bool,
+    /// 送り元から次に物資が流れるラインか。
+    pub next: bool,
+    /// 搬送中の物資。先に送り出したものから並ぶ。
+    pub items: Vec<ItemView>,
+}
+
+/// 搬送中の物資。
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct ItemView {
+    pub id: ItemId,
+    pub kind: ItemKind,
+    /// 送り元を 0、送り先を 1 とした位置。
+    pub progress: f64,
+}
+
+impl From<&Stage> for StageSummary {
+    fn from(stage: &Stage) -> Self {
+        Self {
+            id: stage.id.clone(),
+            name: stage.name.clone(),
+            target_shipped: stage.target_shipped,
+        }
+    }
+}
+
+impl Offer {
+    fn new(upgrade: Upgrade, balance: &Balance) -> Self {
+        match upgrade {
+            Upgrade::ConveyorStock => Self::ConveyorStock {
+                stock: balance.upgrade_conveyor_stock,
+                connections: balance.upgrade_max_connections,
+            },
+            Upgrade::ExpressBelt => Self::ExpressBelt {
+                factor: balance.upgrade_belt_speed_multiplier,
+            },
+            Upgrade::ProcessBoost => Self::ProcessBoost {
+                factor: balance.upgrade_process_speed_multiplier,
+            },
+            Upgrade::BufferExpand => Self::BufferExpand {
+                cap: balance.upgrade_max_cap,
+            },
+            Upgrade::ExtraTruck => Self::ExtraTruck {
+                factor: balance.upgrade_shipping_speed_multiplier,
+            },
+        }
+    }
+}
+
+impl From<&Node> for NodeView {
+    fn from(node: &Node) -> Self {
+        let items = node.input.iter().chain(&node.output);
+        Self {
+            id: node.id.clone(),
+            kind: node.kind,
+            x: node.x,
+            y: node.y,
+            items: items.map(|item| item.kind).collect(),
+            max_cap: node.max_cap,
+            overflow: node.overflow,
+        }
+    }
+}
+
+impl From<&InTransit> for ItemView {
+    fn from(moving: &InTransit) -> Self {
+        Self {
+            id: moving.item.id,
+            kind: moving.item.kind,
+            progress: moving.progress,
+        }
+    }
+}
+
+impl LineView {
+    fn new(line: &Line, next: bool) -> Self {
+        Self {
+            id: line.id,
+            from: line.from.clone(),
+            to: line.to.clone(),
+            draining: line.draining,
+            next,
+            items: line.items.iter().map(ItemView::from).collect(),
+        }
+    }
+}
+
+impl Game {
+    /// 今の状態を、画面に渡す形で写し取る。
+    pub fn snapshot(&self) -> Snapshot {
+        let next: Vec<LineId> = self
+            .nodes
+            .iter()
+            .filter_map(|node| self.next_line(node))
+            .map(|line| line.id)
+            .collect();
+        Snapshot {
+            stage: StageSummary::from(&self.stage),
+            board: Board {
+                width: self.balance.world_width,
+                height: self.balance.world_height,
+            },
+            phase: self.phase,
+            elapsed_seconds: self.ticks as f64 * TICK_SECONDS,
+            week: self.week,
+            day: self.day,
+            shipped_count: self.shipped_count,
+            conveyor_stock: self.conveyor_stock,
+            max_connections: self.max_connections,
+            nodes: self.nodes.iter().map(NodeView::from).collect(),
+            lines: self
+                .lines
+                .iter()
+                .map(|line| LineView::new(line, next.contains(&line.id)))
+                .collect(),
+            offers: self
+                .offers
+                .iter()
+                .map(|upgrade| Offer::new(*upgrade, &self.balance))
+                .collect(),
+            overflowed_node: self.overflowed_node().map(|node| node.id.clone()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

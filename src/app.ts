@@ -1,0 +1,193 @@
+import * as game from "./bridge/game";
+import type { Records } from "./generated/Records";
+import type { Snapshot } from "./generated/Snapshot";
+import type { StageId } from "./generated/StageId";
+import type { StageSummary } from "./generated/StageSummary";
+import { listenKeys, listenPointer } from "./input/listen";
+import { SpeedControl } from "./input/speed";
+import { Wiring } from "./input/wiring";
+import {
+  type Action,
+  guidePanel,
+  type PanelContent,
+  phasePanel,
+  type RecordChange,
+  stagePanel,
+} from "./ui/contents";
+import { Hud, type HudParts } from "./ui/hud";
+import { messageOf } from "./ui/messages";
+import { Notice } from "./ui/notice";
+import { Panel } from "./ui/panel";
+import { BoardScreen } from "./view/screen";
+
+/** 画面の部品。 */
+export interface AppParts {
+  readonly canvas: HTMLCanvasElement;
+  readonly notice: HTMLElement;
+  readonly hud: HudParts;
+  /** ステージの選択を開くボタン。 */
+  readonly menu: HTMLButtonElement;
+  readonly dialog: HTMLDialogElement;
+}
+
+/** 盤面の表示と操作、各画面を、Rust 側のゲームにつなぐ。 */
+export class App {
+  readonly #notice: Notice;
+  readonly #screen: BoardScreen;
+  readonly #wiring: Wiring;
+  readonly #speed: SpeedControl;
+  readonly #hud: Hud;
+  readonly #panel: Panel;
+  #stages: readonly StageSummary[] = [];
+  /** 最後に読めた記録。 */
+  #records: Records | undefined;
+  /** 進行中のゲームの、最後に届いた状態。 */
+  #latest: Snapshot | undefined;
+
+  constructor({ canvas, notice, hud, menu, dialog }: AppParts) {
+    this.#notice = new Notice(notice);
+    this.#screen = new BoardScreen(canvas);
+    this.#wiring = new Wiring(game, (message) => {
+      this.#notice.show(message);
+    });
+    this.#speed = new SpeedControl((speed) => {
+      this.#screen.speed = speed;
+      this.#hud.showSpeed(speed);
+      game.setSpeed(speed).catch(this.#refused);
+    });
+    this.#hud = new Hud(hud, (speed) => {
+      this.#speed.set(speed);
+    });
+    this.#panel = new Panel(dialog, (action) => {
+      this.#act(action);
+    });
+    this.#screen.overlay = () => this.#wiring.overlay;
+    listenPointer(canvas, (offset) => this.#screen.locate(offset), this.#wiring);
+    listenKeys(window, () => this.#operable, this.#speed, this.#wiring);
+    menu.addEventListener("click", () => {
+      if (this.#latest && this.#operable) {
+        this.#interrupt(stagePanel(this.#stages, this.#latest.stage.id));
+      }
+    });
+    document.addEventListener("visibilitychange", this.#pauseIfHidden);
+  }
+
+  /** ステージの一覧と記録を読み、選ぶ画面を開く。 */
+  async open(): Promise<void> {
+    this.#stages = await game.listStages();
+    await this.#loadRecords();
+    this.#panel.show(stagePanel(this.#stages));
+  }
+
+  /** ステージを始める。進行中のゲームがあれば終わらせる。 */
+  async start(stageId: StageId, seed?: number): Promise<void> {
+    this.#latest = undefined;
+    this.#screen.reset();
+    this.#wiring.reset();
+    this.#speed.reset();
+    this.#hud.showSpeed(1);
+    await game.startGame(stageId, this.#update, seed);
+  }
+
+  /** 盤面と速度を操作できるか。 */
+  get #operable(): boolean {
+    return this.#wiring.playing && !this.#panel.open;
+  }
+
+  /** 届いた状態を、すべての表示に反映する。 */
+  readonly #update = (snapshot: Snapshot): void => {
+    const before = this.#latest?.phase;
+    this.#latest = snapshot;
+    this.#screen.show(snapshot);
+    this.#wiring.update(snapshot);
+    this.#hud.show(snapshot);
+    if (snapshot.phase === before) return;
+    // メニューを開くのと入れ違いに週末などへ進んだら、止めた速度を戻しておく
+    this.#speed.restore();
+    if (snapshot.phase === "CLEAR") void this.#showClear(snapshot);
+    else this.#showPhase(snapshot);
+    if (snapshot.phase !== "PLAYING") return;
+    if (this.#records?.tutorialSeen === false) this.#interrupt(guidePanel());
+    this.#pauseIfHidden();
+  };
+
+  /** 画面が見えない間に進まないように止める。見えるようになっても、再開は遊ぶ人に任せる。 */
+  readonly #pauseIfHidden = (): void => {
+    if (document.hidden && this.#operable) this.#speed.pause();
+  };
+
+  /** 記録を読む。読めなければ理由を出し、`undefined` を返す。 */
+  async #loadRecords(): Promise<Records | undefined> {
+    try {
+      this.#records = await game.loadRecords();
+      return this.#records;
+    } catch (error) {
+      this.#refused(error);
+      return undefined;
+    }
+  }
+
+  /** 記録を読んでから、クリアの画面を開く。今回の分は、もう記録に入っている。 */
+  async #showClear(snapshot: Snapshot): Promise<void> {
+    const { id } = snapshot.stage;
+    const before = this.#records?.stages[id];
+    const after = (await this.#loadRecords())?.stages[id];
+    if (this.#latest?.phase !== "CLEAR") return;
+    this.#showPhase(snapshot, after && { before, after });
+  }
+
+  /** 進行状態に応じた画面を開く。プレイ中なら閉じる。 */
+  #showPhase(snapshot: Snapshot, change?: RecordChange): void {
+    const content = phasePanel(snapshot, this.#stages, change);
+    if (content) this.#panel.show(content);
+    else this.#panel.hide();
+  }
+
+  /** プレイ中に、ゲームを止めて画面を開く。 */
+  #interrupt(content: PanelContent): void {
+    this.#wiring.cancel();
+    this.#speed.suspend();
+    this.#panel.show(content);
+  }
+
+  /** 開いていた画面を閉じ、ゲームを元の速度で続ける。 */
+  #resume(): void {
+    this.#panel.hide();
+    this.#speed.restore();
+    if (this.#records?.tutorialSeen !== false) return;
+    // 残せなくても、起動している間は出し直さない
+    this.#records = { ...this.#records, tutorialSeen: true };
+    game.markTutorialSeen().catch(this.#refused);
+  }
+
+  #act(action: Action): void {
+    switch (action.type) {
+      case "upgrade":
+        this.#attempt(game.chooseUpgrade(action.id));
+        break;
+      case "start":
+        this.#attempt(this.start(action.stageId));
+        break;
+      case "stages":
+        this.#panel.show(stagePanel(this.#stages));
+        break;
+      case "resume":
+        this.#resume();
+        break;
+    }
+  }
+
+  /** 続けて押せないように画面を閉じて待ち、断られたら開き直す。 */
+  #attempt(work: Promise<void>): void {
+    this.#panel.hide();
+    work.catch((error: unknown) => {
+      this.#refused(error);
+      if (this.#latest) this.#showPhase(this.#latest);
+      else this.#panel.show(stagePanel(this.#stages));
+    });
+  }
+
+  readonly #refused = (error: unknown): void => {
+    this.#notice.show(messageOf(error));
+  };
+}

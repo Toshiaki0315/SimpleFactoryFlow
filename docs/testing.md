@@ -12,7 +12,7 @@ TDD（Red → Green → Refactor）で進める。カバレッジは **Rust・Ty
 cargo llvm-cov --workspace --fail-under-lines 80 --ignore-filename-regex 'src-tauri/src/(main|lib)\.rs'
 ```
 
-GitHub Actions（`.github/workflows/ci.yml`）が、`main` への push と PR の更新のたびに `npm run check` と署名なしのビルドを macOS で実行する。
+GitHub Actions（`.github/workflows/ci.yml`）が、`main` への push と PR の更新のたびに `npm run check` と、配布物の作成・検査（`npm run dist`）を macOS で実行する。
 
 80% は下限であり目標ではない。`crates/core` はルールの中心なので 90% 以上を目安にする。
 
@@ -25,22 +25,30 @@ GitHub Actions（`.github/workflows/ci.yml`）が、`main` への push と PR �
 
 `coverage.include` に `src/**/*.ts` を指定し、テストのないファイルも集計に含める。
 
-Rust の単体テストは `node.rs` に対する `node/tests.rs` のように別ファイルに置く。同じファイルに書くと、必ず実行されるテストの行まで集計に入り、製品コードの率が高く見えるため。
+Rust の単体テストは `node.rs` に対する `node/tests.rs` のように別ファイルに置く。同じファイルに書くと、必ず実行されるテストの行まで集計に入り、製品コードの率が高く見えるため。複数のテストで使う部品は `crates/core/src/tests.rs` に置く。
+
+TypeScript のテストで使う部品（スナップショット、描画の命令を記録する Canvas、ポインタやキーの出来事、画面の部品の代わり）は、集計の対象になる `src/` の外の `tests/` に置く。
 
 ## 3. 層ごとの方針
 | 層 | 主なテスト |
 |---|---|
 | `crates/core` | ルールの単体テスト、不変条件、長時間シミュレーション |
-| `src-tauri` | `session` と `storage` を Tauri なしで検証。保存は一時フォルダを使う |
+| `src-tauri` | `clock`、`session`、`storage` を Tauri なしで検証。保存は一時フォルダを使う。`commands` は `tauri::test` の模擬の画面から呼ぶ |
 | `src/view`、`src/input` | 座標変換、当たり判定、補間、操作の変換を純粋関数として検証 |
 | 描画 | 描く内容を決める処理を分けて検証。Canvas は模擬の context で呼び出しを確認 |
+| `src/ui`、`src/app.ts` | 画面に出す内容は純粋関数として検証。組み立てと画面の切り替えは、部品の代わりと模擬の invoke で確認 |
+| `index.html`、`src/style.css` | 読み上げに必要な属性と指定が残っているかを、`src/page.test.ts` で文字として確認 |
 | `src/bridge` | `@tauri-apps/api/mocks` で invoke を模擬 |
-| 実機 | 見た目、操作感、トラックパッド、`.app` の起動は手動で確認 |
+| 配布物 | `scripts/verify-bundle.sh` で、`.app` と `.dmg` の署名、必要な macOS、使うライブラリ、ライセンス表示などを確認。版と権限は `src/distribution.test.ts` |
+| 実機 | 見た目、操作感、トラックパッド、VoiceOver での読み上げ、`.app` の起動は手動で確認 |
 
 macOS の Tauri では公式の WebDriver による自動操作が使えない前提で、E2E は必須にしない。
 
 ## 4. 必ず守る不変条件
-乱数で作った操作列に対して検証する（`proptest` を推奨）。
+`proptest` で乱数の操作列を作り、`crates/core/src/tests/invariants.rs` で検証する。結果が毎回同じになるように、シードは固定する。広く探すときは環境変数で変える。
+```bash
+PROPTEST_RNG_SEED=2 PROPTEST_CASES=2000 cargo test -p factory-core 不変条件
+```
 1. 仕入れた数 = 出荷数 + 保管中 + 搬送中
 2. 残量 + 敷設中（撤去中を含む）の消費量 = 初期値 + 週次の支給 + カイゼンの増分
 3. 残量は負にならず、接続数は上限を超えない
@@ -55,7 +63,10 @@ macOS の Tauri では公式の WebDriver による自動操作が使えない�
 - `data/*.json` との一致（Rust は直接読むため不要。代わりに読み込みと値の検証を書く）
 
 ## 6. 難易度の回帰テスト
-機械的なプレイヤーを Rust に移し、シード60個で傾向を確認する。
+機械的なプレイヤーを `crates/core/src/tests/difficulty.rs` に置き、シード60個で傾向を確認する。数値を調整したら、次のコマンドで結果の表を見る。
+```bash
+cargo test -p factory-core 難易度 -- --nocapture
+```
 - 放置は全ステージで必ずゲームオーバー
 - ステージ1は、6秒に1手でクリア率 90% 以上
 - クリア率はステージ1 > 2 > 3
