@@ -1,0 +1,8 @@
+# パッケージ名を core にすると Rust 標準の core と衝突するため、factory-core とする。
+[package]
+name = "factory-core"
+description = "Simple Factory Flow のゲームルール"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
