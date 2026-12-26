@@ -43,9 +43,9 @@ cargo install cargo-llvm-cov
 
 ## アプリを起動する
 ```bash
-npm install
-npm run tauri dev
+make dev
 ```
+初めてのときは、npm の部品も入れます。`make` だけを実行すると、コマンドの一覧が出ます。
 
 変更したら、テスト・静的検査・カバレッジをまとめて確認します。
 ```bash
@@ -53,10 +53,12 @@ npm run check
 ```
 
 ## 配布用のアプリを作る
-```bash
-npm run dist
-```
-`target/release/bundle/dmg/` に `.dmg` ができます。続けて、署名、必要な macOS、部品のライセンス表示などを検査します。検査だけをやり直すときは `scripts/verify-bundle.sh` を使います。
+| コマンド | できるもの | 場所 |
+|---|---|---|
+| `make app` | `.app` だけ | `target/release/bundle/macos/` |
+| `make dmg` | 配布用の `.dmg` と `.app` | `target/release/bundle/dmg/` |
+
+どちらも、作ったあとに署名、必要な macOS、部品のライセンス表示などを検査します。検査だけをやり直すときは `scripts/verify-bundle.sh` を使います（`.app` だけなら `--app` を付ける）。
 
 アイコンの元は `src-tauri/icons/icon.svg` です。変えたら、次のコマンドで作り直し、`src-tauri/icons/` にある5つのファイルだけを置き換えます。
 ```bash

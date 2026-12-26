@@ -1,9 +1,14 @@
 #!/bin/bash
 # 配布物（.app と .dmg）が、開発環境のない Mac に渡せる状態かを確かめる。
-# 使い方: scripts/verify-bundle.sh [bundle のフォルダ]
+# 使い方: scripts/verify-bundle.sh [--app] [bundle のフォルダ]    --app を付けると、.dmg は調べない
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
+app_only=
+if [ "${1:-}" = --app ]; then
+  app_only=1
+  shift
+fi
 bundle=${1:-target/release/bundle}
 app="$bundle/macos/Simple Factory Flow.app"
 binary="$app/Contents/MacOS/simple-factory-flow"
@@ -40,8 +45,12 @@ lists_every_dependency() {
   done
 }
 
-if [ ! -d "$app" ] || [ ! -f "$dmg" ]; then
-  echo "配布物がありません。先に npm run dist を実行してください: $app, $dmg" >&2
+if [ ! -d "$app" ]; then
+  echo "アプリがありません。先に make app か make dmg を実行してください: $app" >&2
+  exit 1
+fi
+if [ -z "$app_only" ] && [ ! -f "$dmg" ]; then
+  echo ".dmg がありません。先に make dmg を実行してください: $dmg" >&2
   exit 1
 fi
 
@@ -58,6 +67,8 @@ check "アイコンがリポジトリのものと同じ" cmp "$resources/icon.ic
 check "アプリ自身のライセンス" cmp "$resources/LICENSE.txt" LICENSE
 check "使っている部品のライセンス" lists_every_dependency
 check "ビルドした人のホームのパスが残っていない" has_no_home_path
+
+[ -n "$app_only" ] && exit "$failed"
 
 volume=$(mktemp -d)
 check ".dmg を開ける" hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$volume"
