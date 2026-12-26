@@ -12,5 +12,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 
+[dev-dependencies]
+# 不変条件を、乱数で作った操作列で確かめる。別プロセスでの実行などの機能は使わない
+proptest = { version = "1", default-features = false, features = ["std"] }
+
 [lints]
 workspace = true

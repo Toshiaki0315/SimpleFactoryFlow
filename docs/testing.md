@@ -40,7 +40,10 @@ Rust の単体テストは `node.rs` に対する `node/tests.rs` のように�
 macOS の Tauri では公式の WebDriver による自動操作が使えない前提で、E2E は必須にしない。
 
 ## 4. 必ず守る不変条件
-乱数で作った操作列に対して検証する（`proptest` を推奨）。
+`proptest` で乱数の操作列を作り、`crates/core/src/tests/invariants.rs` で検証する。結果が毎回同じになるように、シードは固定する。広く探すときは環境変数で変える。
+```bash
+PROPTEST_RNG_SEED=2 PROPTEST_CASES=2000 cargo test -p factory-core 不変条件
+```
 1. 仕入れた数 = 出荷数 + 保管中 + 搬送中
 2. 残量 + 敷設中（撤去中を含む）の消費量 = 初期値 + 週次の支給 + カイゼンの増分
 3. 残量は負にならず、接続数は上限を超えない
