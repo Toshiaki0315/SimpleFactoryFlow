@@ -17,6 +17,12 @@ impl Rng {
         z ^ (z >> 31)
     }
 
+    /// 0 以上 1 未満の小数。
+    pub fn unit(&mut self) -> f64 {
+        // f64 が正確に表せる 53 ビットだけを使う
+        (self.next() >> 11) as f64 / (1_u64 << 53) as f64
+    }
+
     /// 0 以上 `count` 未満の整数。
     pub fn below(&mut self, count: usize) -> usize {
         ((u128::from(self.next()) * count as u128) >> 64) as usize

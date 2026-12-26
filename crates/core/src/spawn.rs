@@ -1,0 +1,120 @@
+//! ノードの出現。
+
+use crate::config::InitialNode;
+use crate::node::{Node, NodeId, NodeKind};
+use crate::state::Game;
+use crate::step::TICK_SECONDS;
+
+impl Game {
+    /// 出現までの時間を1刻み進め、時刻になったらノードを1つ出す。
+    pub(crate) fn advance_spawn(&mut self) {
+        self.spawn_timer -= TICK_SECONDS;
+        if self.spawn_timer > 0.0 {
+            return;
+        }
+        let balance = &self.balance;
+        let reduction = f64::from(self.week - 1) * balance.node_spawn_weekly_reduction;
+        self.spawn_timer +=
+            (balance.node_spawn_interval_seconds - reduction).max(balance.node_spawn_interval_min);
+        // 置けなければ見送る。次の時刻には乱数が進んでいるので、別の結果になる
+        let node = self.draw_node();
+        self.nodes.extend(node);
+    }
+
+    /// 出すノードを決める。上限数に達しているか、置く場所がなければ `None`。
+    fn draw_node(&mut self) -> Option<Node> {
+        if self.nodes.len() >= self.stage.max_nodes {
+            return None;
+        }
+        let kind = self.draw_kind()?;
+        let (x, y) = self.draw_position(kind)?;
+        let id = self.unused_id()?;
+        let balance = &self.balance;
+        let max_cap = match kind {
+            NodeKind::Shipping => balance.shipping_max_cap,
+            _ => balance.default_max_cap,
+        };
+        let interval = match kind {
+            NodeKind::Supply => {
+                let factor = self.stage.supply_weekly_factor;
+                (balance.spawn_supply_interval * factor.powf(f64::from(self.week - 1)))
+                    .max(balance.supply_interval_min)
+            }
+            NodeKind::Process => balance.spawn_process_interval,
+            NodeKind::Packing => balance.spawn_packing_interval,
+            NodeKind::Shipping => balance.shipping_interval,
+        };
+        Some(Node::from(&InitialNode {
+            id,
+            kind,
+            x,
+            y,
+            max_cap: max_cap + self.bonus_cap,
+            interval,
+        }))
+    }
+
+    /// 次に出す種類を決める。能力の足りない工程を優先し、足りていれば抽選する。
+    fn draw_kind(&mut self) -> Option<NodeKind> {
+        if let Some(kind) = self.lacking_kind() {
+            return Some(kind);
+        }
+        let after_supply = self.nodes.last().map(|node| node.kind) == Some(NodeKind::Supply);
+        let candidates: Vec<_> = NodeKind::ALL
+            .into_iter()
+            .filter(|&kind| !(after_supply && kind == NodeKind::Supply))
+            .collect();
+        let weight = |&kind: &NodeKind| *self.balance.spawn_weights.get(kind) as usize;
+        let mut roll = self.rng.below(candidates.iter().map(weight).sum());
+        candidates.into_iter().find(|kind| {
+            let chosen = roll < weight(kind);
+            roll = roll.saturating_sub(weight(kind));
+            chosen
+        })
+    }
+
+    /// 能力が仕入れの量に対して足りない後工程のうち、最も足りないもの。
+    fn lacking_kind(&self) -> Option<NodeKind> {
+        let needed = self.capacity(NodeKind::Supply) * self.balance.spawn_min_capacity_ratio;
+        [NodeKind::Process, NodeKind::Packing, NodeKind::Shipping]
+            .into_iter()
+            .map(|kind| (kind, self.capacity(kind)))
+            .filter(|&(_, capacity)| capacity < needed)
+            .min_by(|(_, a), (_, b)| a.total_cmp(b))
+            .map(|(kind, _)| kind)
+    }
+
+    /// その種類のノード全体が、1秒にこなす数。
+    fn capacity(&self, kind: NodeKind) -> f64 {
+        self.nodes
+            .iter()
+            .filter(|node| node.kind == kind)
+            .map(|node| self.work_speed.get(kind) / node.interval)
+            .sum()
+    }
+
+    /// 既存のノードから離れた場所を探す。見つからなければ `None`。
+    fn draw_position(&mut self, kind: NodeKind) -> Option<(f64, f64)> {
+        let area = *self.balance.spawn_areas.get(kind);
+        let gap = self.balance.spawn_min_distance;
+        (0..self.balance.spawn_max_attempts).find_map(|_| {
+            let x = area.min_x + self.rng.unit() * (area.max_x - area.min_x);
+            let y = area.min_y + self.rng.unit() * (area.max_y - area.min_y);
+            let clear = self
+                .nodes
+                .iter()
+                .all(|node| node.distance_from(x, y) >= gap);
+            clear.then_some((x, y))
+        })
+    }
+
+    /// まだ使っていない ID。
+    fn unused_id(&self) -> Option<NodeId> {
+        (self.nodes.len() + 1..)
+            .map(|number| NodeId(format!("n{number}")))
+            .find(|id| self.node(id).is_err())
+    }
+}
+
+#[cfg(test)]
+mod tests;

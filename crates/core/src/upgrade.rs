@@ -71,6 +71,7 @@ impl Game {
                 self.work_speed.packing *= balance.upgrade_process_speed_multiplier;
             }
             Upgrade::BufferExpand => {
+                self.bonus_cap += balance.upgrade_max_cap;
                 for node in &mut self.nodes {
                     node.max_cap += balance.upgrade_max_cap;
                 }

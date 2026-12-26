@@ -17,6 +17,7 @@ impl Game {
         if self.phase != Phase::Playing {
             return;
         }
+        self.advance_spawn();
         self.move_items();
         self.finish_removals();
         self.work_nodes();

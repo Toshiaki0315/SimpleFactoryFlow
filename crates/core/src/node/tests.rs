@@ -20,11 +20,5 @@ fn 種類ごとの値を取り違えずに取り出す() {
         packing: 3,
         shipping: 4,
     };
-    let kinds = [
-        NodeKind::Supply,
-        NodeKind::Process,
-        NodeKind::Packing,
-        NodeKind::Shipping,
-    ];
-    assert_eq!(kinds.map(|kind| *values.get(kind)), [1, 2, 3, 4]);
+    assert_eq!(NodeKind::ALL.map(|kind| *values.get(kind)), [1, 2, 3, 4]);
 }

@@ -60,10 +60,14 @@ pub struct Game {
     pub(crate) day: u32,
     pub(crate) day_timer: f64,
     pub(crate) offers: Vec<Upgrade>,
+    /// 次のノードが出るまでの残り時間（秒）。
+    pub(crate) spawn_timer: f64,
     /// カイゼンで上がった搬送の速さの倍率。
     pub(crate) belt_speed: f64,
     /// カイゼンで上がった作業の速さの倍率。
     pub(crate) work_speed: PerKind<f64>,
+    /// カイゼンで増えた保管数の上限。以後に出るノードにも加える。
+    pub(crate) bonus_cap: u32,
 }
 
 impl Game {
@@ -90,6 +94,7 @@ impl Game {
             day: 1,
             day_timer: 0.0,
             offers: Vec::new(),
+            spawn_timer: config.balance.node_spawn_interval_seconds,
             belt_speed: 1.0,
             work_speed: PerKind {
                 supply: 1.0,
@@ -97,6 +102,7 @@ impl Game {
                 packing: 1.0,
                 shipping: 1.0,
             },
+            bonus_cap: 0,
         };
         for connection in &config.initial_connections {
             game.connect(&connection.from, &connection.to)?;

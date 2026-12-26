@@ -30,3 +30,18 @@ fn 指定した個数の範囲から偏りなく選ぶ() {
         );
     }
 }
+
+#[test]
+fn 小数は0以上1未満の全体から偏りなく出る() {
+    let mut rng = Rng::new(7);
+    let mut tenths = [0; 10];
+    for _ in 0..10_000 {
+        let value = rng.unit();
+        assert!((0.0..1.0).contains(&value));
+        tenths[(value * 10.0) as usize] += 1;
+    }
+    assert!(
+        tenths.iter().all(|n| (900..=1100).contains(n)),
+        "{tenths:?}"
+    );
+}

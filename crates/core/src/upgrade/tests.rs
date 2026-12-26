@@ -7,13 +7,6 @@ use crate::node::NodeKind;
 use crate::state::{Game, GameError, Phase};
 use crate::tests::{CAP, SPEED, STOCK, game_with, id, item, node, run};
 
-const ALL_KINDS: [NodeKind; 4] = [
-    NodeKind::Supply,
-    NodeKind::Process,
-    NodeKind::Packing,
-    NodeKind::Shipping,
-];
-
 /// 週末まで進める。
 fn finish_week(game: &mut Game) {
     for _ in 0..10_000 {
@@ -166,7 +159,7 @@ fn 高速コンベアは搬送を速くする() {
 fn 工程スピードupは生産と梱包だけを速くする() {
     for (times, fast) in [(0, 4), (1, 8), (2, 16)] {
         let upgrades = vec![Upgrade::ProcessBoost; times];
-        let made = ALL_KINDS.map(|kind| throughput(kind, &upgrades));
+        let made = NodeKind::ALL.map(|kind| throughput(kind, &upgrades));
         assert_eq!(made, [4, fast, fast, 4], "{times}回");
     }
 }
@@ -175,14 +168,14 @@ fn 工程スピードupは生産と梱包だけを速くする() {
 fn 追加出荷トラックは出荷だけを速くする() {
     for (times, fast) in [(0, 4), (1, 12), (2, 36)] {
         let upgrades = vec![Upgrade::ExtraTruck; times];
-        let made = ALL_KINDS.map(|kind| throughput(kind, &upgrades));
+        let made = NodeKind::ALL.map(|kind| throughput(kind, &upgrades));
         assert_eq!(made, [4, 4, 4, fast], "{times}回");
     }
 }
 
 #[test]
 fn バッファ増設は全ノードの上限を増やす() {
-    let nodes = ALL_KINDS.map(|kind| ("a", kind, 0.0));
+    let nodes = NodeKind::ALL.map(|kind| ("a", kind, 0.0));
     for times in 0..3 {
         let game = upgraded(&nodes, &vec![Upgrade::BufferExpand; times as usize]);
         assert_eq!(game.nodes().len(), 4);

@@ -25,7 +25,7 @@ pub fn id(name: &str) -> NodeId {
 }
 
 /// 指定したノードだけを置き、ラインのないゲームを始める。数値の調整に影響されない。
-/// 長く動かせるように、週末にもクリアにもゲームオーバーにもならない設定にする。
+/// 長く動かせるように、週末にもクリアにもゲームオーバーにもならず、ノードも増えない設定にする。
 pub fn game_with(nodes: &[(&str, NodeKind, f64)]) -> Game {
     let mut config = GameConfig::embedded().unwrap();
     config.balance.initial_conveyor_stock = STOCK;
@@ -33,6 +33,7 @@ pub fn game_with(nodes: &[(&str, NodeKind, f64)]) -> Game {
     config.balance.dispatch_interval = DISPATCH;
     config.balance.base_belt_speed = SPEED;
     config.balance.day_seconds = f64::INFINITY;
+    config.balance.node_spawn_interval_seconds = f64::INFINITY;
     config.balance.overflow_duration = f64::INFINITY;
     config.stages[0].target_shipped = u32::MAX;
     config.initial_connections.clear();

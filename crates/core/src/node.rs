@@ -9,7 +9,7 @@ use crate::config::InitialNode;
 use crate::item::{Item, ItemKind};
 
 /// ノードの種類。工程の順に並べる。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum NodeKind {
     Supply,
@@ -19,6 +19,9 @@ pub enum NodeKind {
 }
 
 impl NodeKind {
+    /// 工程の順に並べた全種類。
+    pub const ALL: [Self; 4] = [Self::Supply, Self::Process, Self::Packing, Self::Shipping];
+
     /// 次の工程を返す。最後の工程なら `None`。
     pub fn next(self) -> Option<Self> {
         match self {
@@ -87,7 +90,12 @@ impl Node {
 
     /// 中心間の距離（px）。
     pub(crate) fn distance_to(&self, other: &Self) -> f64 {
-        (other.x - self.x).hypot(other.y - self.y)
+        self.distance_from(other.x, other.y)
+    }
+
+    /// 座標から中心までの距離（px）。
+    pub(crate) fn distance_from(&self, x: f64, y: f64) -> f64 {
+        (self.x - x).hypot(self.y - y)
     }
 }
 
