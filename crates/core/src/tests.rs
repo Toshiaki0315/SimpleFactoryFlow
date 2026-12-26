@@ -1,7 +1,8 @@
 //! テストで共通して使う部品。
 
 use crate::config::{GameConfig, InitialNode};
-use crate::node::{NodeId, NodeKind};
+use crate::item::{Item, ItemId, ItemKind};
+use crate::node::{Node, NodeId, NodeKind};
 use crate::state::Game;
 use crate::step::TICK_SECONDS;
 
@@ -47,4 +48,23 @@ pub fn run(game: &mut Game, seconds: f64) {
     for _ in 0..(seconds / TICK_SECONDS).round() as u32 {
         game.step();
     }
+}
+
+pub fn item(number: u64, kind: ItemKind) -> Item {
+    Item {
+        id: ItemId(number),
+        kind,
+    }
+}
+
+pub fn node<'a>(game: &'a Game, name: &str) -> &'a Node {
+    game.nodes().iter().find(|n| n.id == id(name)).unwrap()
+}
+
+pub fn node_mut<'a>(game: &'a mut Game, name: &str) -> &'a mut Node {
+    game.nodes.iter_mut().find(|n| n.id == id(name)).unwrap()
+}
+
+pub fn in_transit(game: &Game) -> usize {
+    game.lines().iter().map(|line| line.items.len()).sum()
 }

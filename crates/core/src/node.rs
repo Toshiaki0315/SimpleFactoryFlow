@@ -68,6 +68,8 @@ pub struct Node {
     pub output: VecDeque<Item>,
     pub(crate) work_timer: f64,
     pub(crate) dispatch_timer: f64,
+    /// 次に送る順番。このノードから出るラインを、接続した順に数えた位置。
+    pub(crate) next_line: usize,
 }
 
 impl Node {
@@ -95,6 +97,7 @@ impl From<&InitialNode> for Node {
             output: VecDeque::new(),
             work_timer: 0.0,
             dispatch_timer: 0.0,
+            next_line: 0,
         }
     }
 }

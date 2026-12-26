@@ -81,7 +81,15 @@ impl Game {
             length,
             items: VecDeque::new(),
         });
+        self.reset_dispatch_order(from);
         Ok(id)
+    }
+
+    /// ラインの構成が変わったら、送り元の順番を先頭に戻す。
+    fn reset_dispatch_order(&mut self, from: &NodeId) {
+        for node in self.nodes.iter_mut().filter(|node| node.id == *from) {
+            node.next_line = 0;
+        }
     }
 
     fn connection_cost(&self, from: &Node, to: &Node) -> u32 {

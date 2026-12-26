@@ -1,32 +1,15 @@
-use crate::item::{InTransit, Item, ItemId, ItemKind};
+use crate::item::{InTransit, ItemId, ItemKind};
 use crate::node::{Node, NodeKind};
 use crate::state::{Game, Phase};
 use crate::step::TICK_SECONDS;
-use crate::tests::{CAP, DISPATCH, INTERVAL, SPEED, game_with, id, run};
+use crate::tests::{
+    CAP, DISPATCH, INTERVAL, SPEED, game_with, id, in_transit, item, node, node_mut, run,
+};
 
 /// 間隔ちょうどの前後を見分けるための、わずかな時間（秒）。
 const MARGIN: f64 = 0.1;
 /// 十分に長い時間（秒）。間隔の整数倍を避け、止まるはずのタイマーが動けば気づけるようにする。
 const LONG: f64 = 30.3;
-
-fn item(number: u64, kind: ItemKind) -> Item {
-    Item {
-        id: ItemId(number),
-        kind,
-    }
-}
-
-fn node<'a>(game: &'a Game, name: &str) -> &'a Node {
-    game.nodes().iter().find(|n| n.id == id(name)).unwrap()
-}
-
-fn node_mut<'a>(game: &'a mut Game, name: &str) -> &'a mut Node {
-    game.nodes.iter_mut().find(|n| n.id == id(name)).unwrap()
-}
-
-fn in_transit(game: &Game) -> usize {
-    game.lines().iter().map(|line| line.items.len()).sum()
-}
 
 #[test]
 fn 仕入れは間隔ごとに原材料を1個作る() {
@@ -185,6 +168,7 @@ fn 間隔が刻みで割り切れなくても_回数がずれない() {
     ]);
     game.connect(&id("p"), &id("k")).unwrap();
     game.balance.dispatch_interval = interval;
+    node_mut(&mut game, "k").max_cap = 200;
     node_mut(&mut game, "p").output = (1..=200).map(|n| item(n, ItemKind::Processed)).collect();
     run(&mut game, seconds);
     assert_eq!(in_transit(&game), 100);
