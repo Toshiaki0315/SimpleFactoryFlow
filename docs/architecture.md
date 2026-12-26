@@ -21,9 +21,10 @@ SimpleFactoryFlow/
 │   ├── main.ts             # 起動と組み立てだけ
 │   ├── bridge/             # invoke / Channel の窓口
 │   ├── input/              # ポインタ・キー → 操作
-│   ├── view/               # 座標変換、当たり判定、補間、描画
+│   ├── view/               # board（座標変換）、playback（補間）、scene（描く内容）、draw（Canvas）、screen（描画の繰り返し）、当たり判定
 │   ├── ui/                 # HUD、モーダル、案内
 │   └── generated/          # Rust から生成した型（手で編集しない）
+├── tests/                  # TypeScript のテストで使う部品
 ├── crates/core/            # パッケージ名は factory-core（Rust 標準の core と区別する）
 │   └── src/                # state, node, item, line, removal, dispatch, ending, calendar, step, spawn, upgrade, snapshot, config, rng
 ├── src-tauri/
@@ -59,7 +60,10 @@ SimpleFactoryFlow/
 - Rust のループが実時間をためて必要回数だけ `step()` を呼ぶ。遅れが 0.25 秒を超えた分は捨てる
 - 各回の終わりに、前回から変化があればスナップショットを Tauri v2 の `Channel` で送る。停止中も、配線を変えれば届く
 - スナップショットが届く間隔は一定ではない（実測で毎秒25回ほど）。補間は届いた回数ではなく `elapsedSeconds` を基準にする
-- TypeScript は `requestAnimationFrame` で、直近2つのスナップショットの間を補間して描く
+- TypeScript は `requestAnimationFrame` で、表示用の時計（`Playback`）を実時間と再生速度に合わせて進め、その時刻の前後のスナップショットの間を補間して描く
+  - 補間するのは搬送中の物資の位置だけ。ラインやノードはいつも最新の状態で描き、操作をすぐ反映する
+  - 物資の表示は最新より最大 0.15 秒（実時間）遅らせる。それより遅れたら、少し速く進めて取り戻す
+- Canvas の画素数は「表示の大きさ × 画素の密度」にし、描画のたびに確かめる。密度の違う画面へ移してもにじまない
 - やり直すときは、前のループが終わるのを待ってから次を始める。始めた直後は1倍速にする
 - 前のゲームの送信済みの分があとから届くことがあるため、`src/bridge` で捨てる
 - 状態は `Mutex` で守り、ロックしたまま送信やファイル操作をしない

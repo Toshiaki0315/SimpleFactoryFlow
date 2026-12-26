@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fitBoard } from "./board";
+import { fitBoard, pixelSize, toBoard } from "./board";
 
 describe("盤面の拡大縮小", () => {
   const board = { width: 1200, height: 600 };
@@ -18,5 +18,19 @@ describe("盤面の拡大縮小", () => {
       offsetX: 0,
       offsetY: 200,
     });
+  });
+});
+
+describe("画面と盤面の座標", () => {
+  it("画面の位置を、余白と倍率を除いて盤面の座標に直す", () => {
+    const fit = { scale: 0.5, offsetX: 200, offsetY: 30 };
+    expect(toBoard(fit, { x: 200, y: 30 })).toEqual({ x: 0, y: 0 });
+    expect(toBoard(fit, { x: 700, y: 180 })).toEqual({ x: 1000, y: 300 });
+  });
+
+  it("Canvas の画素数は、表示の大きさに画素の密度を掛けた値にする", () => {
+    expect(pixelSize({ width: 1200, height: 772 }, 2)).toEqual({ width: 2400, height: 1544 });
+    // Canvas の画素数は整数しか持てない
+    expect(pixelSize({ width: 101, height: 33 }, 1.5)).toEqual({ width: 152, height: 50 });
   });
 });

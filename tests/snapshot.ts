@@ -1,0 +1,45 @@
+/** テストで使うスナップショットの部品。 */
+import type { ItemView } from "../src/generated/ItemView";
+import type { LineView } from "../src/generated/LineView";
+import type { NodeView } from "../src/generated/NodeView";
+import type { Snapshot } from "../src/generated/Snapshot";
+
+export function snapshotOf(changes: Partial<Snapshot> = {}): Snapshot {
+  return {
+    stage: { id: "stage-1", name: "町工場", targetShipped: 100 },
+    board: { width: 1200, height: 680 },
+    phase: "PLAYING",
+    elapsedSeconds: 0,
+    week: 1,
+    day: 1,
+    shippedCount: 0,
+    conveyorStock: 65,
+    maxConnections: 12,
+    nodes: [],
+    lines: [],
+    offers: [],
+    overflowedNode: null,
+    ...changes,
+  };
+}
+
+export function nodeOf(changes: Partial<NodeView> = {}): NodeView {
+  return {
+    id: "n1",
+    kind: "SUPPLY",
+    x: 200,
+    y: 300,
+    items: [],
+    maxCap: 6,
+    overflow: 0,
+    ...changes,
+  };
+}
+
+export function lineOf(changes: Partial<LineView> = {}): LineView {
+  return { id: 1, from: "n1", to: "n2", draining: false, next: false, items: [], ...changes };
+}
+
+export function itemOf(changes: Partial<ItemView> = {}): ItemView {
+  return { id: 1, kind: "raw", progress: 0, ...changes };
+}

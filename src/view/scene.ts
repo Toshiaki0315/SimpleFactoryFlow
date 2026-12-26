@@ -1,0 +1,123 @@
+import type { ItemKind } from "../generated/ItemKind";
+import type { LineId } from "../generated/LineId";
+import type { NodeKind } from "../generated/NodeKind";
+import type { NodeView } from "../generated/NodeView";
+import type { Snapshot } from "../generated/Snapshot";
+import type { Point } from "./board";
+
+/** ノードの中心から縁までの長さ（盤面の px）。 */
+export const NODE_RADIUS = 28;
+
+/** ノードの中心から、根元の矢印までの長さ。 */
+const ARROW_DISTANCE = NODE_RADIUS + 20;
+
+/** 保管中の物資を並べる間隔と、ノードの中心からの下がり、並べる数の上限。 */
+const STOCK_GAP = 10;
+const STOCK_OFFSET = NODE_RADIUS + 18;
+const STOCK_SHOWN = 10;
+
+/** ラインを見分けるための色。工程や物資の意味は持たない。 */
+const LINE_COLORS = ["#2f80ed", "#f2994a", "#27ae60", "#9b51e0", "#eb5757", "#16a085"] as const;
+
+const NODE_NAMES: Record<NodeKind, string> = {
+  SUPPLY: "仕入れ",
+  PROCESS: "生産",
+  PACKING: "梱包",
+  SHIPPING: "出荷",
+};
+
+/** 送り元と送り先を結ぶ帯。 */
+export interface LineShape {
+  readonly from: Point;
+  readonly to: Point;
+  readonly color: string;
+  readonly draining: boolean;
+}
+
+/** ラインの根元に置く矢印。 */
+export interface ArrowShape extends Point {
+  /** 送り先の向き（ラジアン）。 */
+  readonly angle: number;
+  readonly color: string;
+  /** 分岐のうち、次に流れるラインとして強調するか。 */
+  readonly emphasized: boolean;
+}
+
+export interface ItemShape extends Point {
+  readonly kind: ItemKind;
+}
+
+export interface NodeShape extends Point {
+  readonly kind: NodeKind;
+  /** 工程名と、保管数／上限。 */
+  readonly label: string;
+  /** 保管数が上限に達しているか。 */
+  readonly full: boolean;
+  /** 過密ゲージ。1 で満了する。 */
+  readonly overflow: number;
+  /** 保管中の物資。 */
+  readonly stock: readonly ItemShape[];
+}
+
+/** 盤面に描くもの。位置は盤面の座標で表す。 */
+export interface Scene {
+  readonly lines: readonly LineShape[];
+  readonly arrows: readonly ArrowShape[];
+  readonly items: readonly ItemShape[];
+  readonly nodes: readonly NodeShape[];
+}
+
+/** スナップショットから、盤面に描くものを決める。 */
+export function sceneOf(snapshot: Snapshot): Scene {
+  const nodes = new Map(snapshot.nodes.map((node) => [node.id, node]));
+  const branches = snapshot.lines.filter((line) => !line.draining);
+  const [lines, arrows, items]: [LineShape[], ArrowShape[], ItemShape[]] = [[], [], []];
+  for (const line of snapshot.lines) {
+    const [from, to] = [nodes.get(line.from), nodes.get(line.to)];
+    if (!from || !to) continue;
+    const color = colorOf(line.id);
+    lines.push({
+      from: { x: from.x, y: from.y },
+      to: { x: to.x, y: to.y },
+      color,
+      draining: line.draining,
+    });
+    for (const item of line.items) {
+      items.push({ ...pointBetween(from, to, item.progress), kind: item.kind });
+    }
+    if (line.draining) continue;
+    const angle = Math.atan2(to.y - from.y, to.x - from.x);
+    arrows.push({
+      x: from.x + Math.cos(angle) * ARROW_DISTANCE,
+      y: from.y + Math.sin(angle) * ARROW_DISTANCE,
+      angle,
+      color,
+      emphasized: line.next && branches.filter((other) => other.from === line.from).length >= 2,
+    });
+  }
+  return { lines, arrows, items, nodes: snapshot.nodes.map(nodeShape) };
+}
+
+/** ラインの ID から色を決める。ほかのラインが増えたり減ったりしても変わらない。 */
+function colorOf(id: LineId): string {
+  return LINE_COLORS[id % LINE_COLORS.length] ?? LINE_COLORS[0];
+}
+
+function pointBetween(from: Point, to: Point, ratio: number): Point {
+  return { x: from.x + (to.x - from.x) * ratio, y: from.y + (to.y - from.y) * ratio };
+}
+
+function nodeShape(node: NodeView): NodeShape {
+  const { x, y, kind, items, maxCap, overflow } = node;
+  const shown = items.slice(0, STOCK_SHOWN);
+  const left = x - ((shown.length - 1) * STOCK_GAP) / 2;
+  return {
+    x,
+    y,
+    kind,
+    label: `${NODE_NAMES[kind]} ${items.length.toString()}/${maxCap.toString()}`,
+    full: items.length >= maxCap,
+    overflow,
+    stock: shown.map((item, i) => ({ x: left + i * STOCK_GAP, y: y + STOCK_OFFSET, kind: item })),
+  };
+}
