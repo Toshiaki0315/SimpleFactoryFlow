@@ -55,13 +55,14 @@
 不具合の修正も、再現テストから始める。テストを通すためにテストの期待値を緩めたり、`skip` にしたり、カバレッジの除外を増やしたりしない。
 
 ## コマンド
-Phase 0 で以下を `package.json` に用意する。それまでは存在しない。
+`package.json` に用意してある。
 ```bash
 npm run tauri dev      # アプリを起動
 npm run test           # TypeScript のテスト
 npm run test:rust      # Rust のテスト
 npm run coverage       # 両方のカバレッジ（80% 未満で失敗）
 npm run lint           # clippy / rustfmt / ESLint / Prettier / tsc
+npm run format         # Prettier と rustfmt で整形
 npm run check          # lint + coverage。完了前に必ず実行
 npm run tauri build    # .app / .dmg を作成
 ```

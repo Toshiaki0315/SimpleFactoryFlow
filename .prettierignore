@@ -1,0 +1,11 @@
+# 生成物
+dist/
+coverage/
+target/
+src/generated/
+src-tauri/gen/
+
+# 整形の対象にしない資料・データ・参考実装
+*.md
+data/
+prototype/

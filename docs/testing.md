@@ -23,6 +23,8 @@ cargo llvm-cov --workspace --fail-under-lines 80 --ignore-filename-regex 'src-ta
 
 `coverage.include` に `src/**/*.ts` を指定し、テストのないファイルも集計に含める。
 
+Rust の単体テストは `node.rs` に対する `node/tests.rs` のように別ファイルに置く。同じファイルに書くと、必ず実行されるテストの行まで集計に入り、製品コードの率が高く見えるため。
+
 ## 3. 層ごとの方針
 | 層 | 主なテスト |
 |---|---|
