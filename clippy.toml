@@ -1,0 +1,3 @@
+# 製品コードでは unwrap / expect を禁止し、テストでだけ認める
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true

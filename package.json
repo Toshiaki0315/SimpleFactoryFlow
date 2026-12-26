@@ -9,14 +9,30 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "test": "vitest run",
+    "test:rust": "cargo test --workspace",
+    "coverage": "npm run coverage:ts && npm run coverage:rust",
+    "coverage:ts": "vitest run --coverage",
+    "coverage:rust": "cargo llvm-cov --workspace --fail-under-lines 80 --ignore-filename-regex 'src-tauri/src/(main|lib)\\.rs'",
+    "lint": "npm run lint:ts && npm run lint:rust",
+    "lint:ts": "tsc && eslint . && prettier --check .",
+    "lint:rust": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings",
+    "format": "prettier --write . && cargo fmt --all",
+    "check": "npm run lint && npm run coverage"
   },
   "dependencies": {
     "@tauri-apps/api": "^2"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@tauri-apps/cli": "^2",
+    "@vitest/coverage-v8": "^5.1.2",
+    "eslint": "^10.17.0",
+    "prettier": "^3.10.3",
     "typescript": "~6.0.3",
-    "vite": "^8.4.6"
+    "typescript-eslint": "^8.77.0",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
   }
 }

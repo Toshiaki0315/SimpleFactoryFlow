@@ -6,7 +6,7 @@
 - [x] **0-1 Tauri v2 のひな形**：既存の資料を残したまま、`docs/architecture.md` の構成で作る
   - 完了条件：`npm run tauri dev` で macOS に空のウィンドウが開く。`tauri` が v2 系である
   - `npm run check` は 0-2 で用意するため、0-1 ではビルド、型検査、起動の確認で代える
-- [ ] **0-2 テスト・静的検査**：`CLAUDE.md` のコマンドをすべて用意する
+- [x] **0-2 テスト・静的検査**：`CLAUDE.md` のコマンドをすべて用意する
   - 完了条件：Rust と TypeScript に最小のテストがあり、`npm run check` が通る。カバレッジを 80% 未満にすると失敗することを確認した
 - [ ] **0-3 CI**：GitHub Actions の macOS 環境で `npm run check` と、署名なしのビルドを行う
   - 完了条件：push と PR で動き、成功する

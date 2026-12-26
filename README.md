@@ -32,6 +32,11 @@ npm install
 npm run tauri dev
 ```
 
+変更したら、テスト・静的検査・カバレッジをまとめて確認します。
+```bash
+npm run check
+```
+
 ## 資料
 | ファイル | 内容 |
 |---|---|
