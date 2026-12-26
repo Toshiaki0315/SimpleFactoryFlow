@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simple Factory Flow — ミニマル物流パズル</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="hud">
+    <div class="hud-left">
+      <div class="brand">
+        <span class="brand-title">SIMPLE FACTORY FLOW</span>
+        <span class="brand-sub" id="clock-label">WEEK 1 · DAY 1</span>
+      </div>
+    </div>
+
+    <div class="hud-center">
+      <div class="metric">
+        <span class="metric-label">出荷数 / 目標</span>
+        <span class="metric-value" id="shipped-value">0 / 0</span>
+      </div>
+      <div class="metric">
+        <span class="metric-label">コンベア残量</span>
+        <span class="metric-value" id="stock-value">0</span>
+      </div>
+      <div class="metric">
+        <span class="metric-label">接続ライン</span>
+        <span class="metric-value" id="lines-value">0 / 0</span>
+      </div>
+    </div>
+
+    <div class="hud-right">
+      <div class="speed-controls" role="group" aria-label="再生速度">
+        <button class="ctrl-btn" data-speed="0" id="btn-pause" title="一時停止 (Space)">II</button>
+        <button class="ctrl-btn is-active" data-speed="1" id="btn-normal" title="通常速度">▶</button>
+        <button class="ctrl-btn" data-speed="2" id="btn-fast" title="2倍速">▶▶</button>
+      </div>
+      <select class="ctrl-btn" id="stage-select" aria-label="ステージ" style="width:auto;padding:0 8px"></select>
+      <button class="ctrl-btn reset-btn" id="btn-reset" title="最初からやり直す">リセット</button>
+    </div>
+  </header>
+
+  <main class="stage">
+    <canvas id="game-canvas" width="1200" height="680"></canvas>
+    <div class="toast" id="toast" aria-live="polite"></div>
+  </main>
+
+  <footer class="hint-bar">
+    <span>ドラッグで接続：<strong>⦿ 仕入れ → ◆ 生産 → ▲ 梱包 → ■ 出荷</strong></span>
+    <span class="sep">|</span>
+    <span>右クリック / Shift+クリック：ライン撤去</span>
+    <span class="sep">|</span>
+    <span>二手に分岐すると<strong>交互（パターンA）</strong>に自動分配</span>
+  </footer>
+
+  <!-- 週末アップグレードモーダル -->
+  <div class="modal-backdrop hidden" id="upgrade-modal" role="dialog" aria-modal="true" aria-labelledby="upgrade-title">
+    <div class="modal-card">
+      <p class="modal-kicker" id="upgrade-kicker">WEEK 1 完了</p>
+      <h2 id="upgrade-title">週末カイゼンを選択してください</h2>
+      <p class="modal-desc">次の週に向けて、工場を強化する項目を1つ選んでください。</p>
+      <div class="upgrade-options" id="upgrade-options"></div>
+    </div>
+  </div>
+
+  <!-- クリアモーダル -->
+  <div class="modal-backdrop hidden" id="clear-modal" role="dialog" aria-modal="true" aria-labelledby="clear-title">
+    <div class="modal-card gameover-card">
+      <p class="modal-kicker">STAGE CLEAR</p>
+      <h2 id="clear-title">目標出荷数を達成しました</h2>
+      <div class="gameover-stats">
+        <div>
+          <span class="stat-label">クリアタイム</span>
+          <strong id="clear-time">0分00秒</strong>
+        </div>
+        <div>
+          <span class="stat-label">総出荷数</span>
+          <strong id="clear-shipped">0</strong>
+        </div>
+      </div>
+      <button class="primary-btn" id="btn-next">次のステージへ</button>
+    </div>
+  </div>
+
+  <!-- ゲームオーバーモーダル -->
+  <div class="modal-backdrop hidden" id="gameover-modal" role="dialog" aria-modal="true" aria-labelledby="gameover-title">
+    <div class="modal-card gameover-card">
+      <p class="modal-kicker danger">LINE OVERLOAD</p>
+      <h2 id="gameover-title">ラインがパンクしました</h2>
+      <p class="modal-desc" id="gameover-reason">滞留が解消できませんでした。</p>
+      <div class="gameover-stats">
+        <div>
+          <span class="stat-label">到達</span>
+          <strong id="go-time">WEEK 1 · DAY 1</strong>
+        </div>
+        <div>
+          <span class="stat-label">総出荷数</span>
+          <strong id="go-shipped">0</strong>
+        </div>
+      </div>
+      <button class="primary-btn" id="btn-retry">リスタート</button>
+    </div>
+  </div>
+
+  <script src="src/core.js"></script>
+  <script src="src/game.js"></script>
+</body>
+</html>

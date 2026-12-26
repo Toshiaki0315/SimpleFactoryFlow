@@ -1,0 +1,14 @@
+{
+  "name": "simple-factory-flow-prototype",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Simple Factory Flow の挙動確認用リファレンス（JavaScript版プロトタイプ）",
+  "scripts": {
+    "test": "node --test tests/core.test.js",
+    "dev": "python3 -m http.server 8000",
+    "balance": "node tools/balance-sim.js 60"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

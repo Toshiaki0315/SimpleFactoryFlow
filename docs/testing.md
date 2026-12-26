@@ -1,0 +1,57 @@
+# テスト方針
+
+## 1. 基本
+TDD（Red → Green → Refactor）で進める。カバレッジは **Rust・TypeScript それぞれ 80% 以上**を必須とし、自動で判定する。
+
+| 対象 | 道具 | 判定 |
+|---|---|---|
+| Rust（workspace 全体） | `cargo-llvm-cov`（下のコマンド） | 行 80% |
+| TypeScript | Vitest の `coverage.thresholds` | 行・関数・文・分岐 各 80% |
+
+```bash
+cargo llvm-cov --workspace --fail-under-lines 80 --ignore-filename-regex 'src-tauri/src/(main|lib)\.rs'
+```
+
+80% は下限であり目標ではない。`crates/core` はルールの中心なので 90% 以上を目安にする。
+
+## 2. カバレッジの除外
+次だけを認める。増やすときは理由を `decisions.md` に書き、承認を得る。
+- `src-tauri/src/main.rs`、`src-tauri/src/lib.rs`（起動と組み立てだけに保つ）
+- `src/main.ts`（同上）
+- `src/generated/`、設定ファイル、テストコード
+- `prototype/`
+
+`coverage.include` に `src/**/*.ts` を指定し、テストのないファイルも集計に含める。
+
+## 3. 層ごとの方針
+| 層 | 主なテスト |
+|---|---|
+| `crates/core` | ルールの単体テスト、不変条件、長時間シミュレーション |
+| `src-tauri` | `session` と `storage` を Tauri なしで検証。保存は一時フォルダを使う |
+| `src/view`、`src/input` | 座標変換、当たり判定、補間、操作の変換を純粋関数として検証 |
+| 描画 | 描く内容を決める処理を分けて検証。Canvas は模擬の context で呼び出しを確認 |
+| `src/bridge` | `@tauri-apps/api/mocks` で invoke を模擬 |
+| 実機 | 見た目、操作感、トラックパッド、`.app` の起動は手動で確認 |
+
+macOS の Tauri では公式の WebDriver による自動操作が使えない前提で、E2E は必須にしない。
+
+## 4. 必ず守る不変条件
+乱数で作った操作列に対して検証する（`proptest` を推奨）。
+1. 仕入れた数 = 出荷数 + 保管中 + 搬送中
+2. 残量 + 敷設中（撤去中を含む）の消費量 = 初期値 + 週次の支給 + カイゼンの増分
+3. 残量は負にならず、接続数は上限を超えない
+4. 保管数は上限を超えない
+5. 許可された工程順の接続しか存在しない
+6. 同じシードと操作列なら同じ結果になる
+7. `PLAYING` 以外では `step()` もライン操作も状態を変えない
+
+## 5. プロトタイプから移すテスト
+`prototype/tests/core.test.js` の19件のうち、次を除いて Rust へ移す。
+- 交差の検出（MVP 対象外）
+- `data/*.json` との一致（Rust は直接読むため不要。代わりに読み込みと値の検証を書く）
+
+## 6. 難易度の回帰テスト
+機械的なプレイヤーを Rust に移し、シード60個で傾向を確認する。
+- 放置は全ステージで必ずゲームオーバー
+- ステージ1は、6秒に1手でクリア率 90% 以上
+- クリア率はステージ1 > 2 > 3

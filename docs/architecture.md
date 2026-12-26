@@ -1,0 +1,96 @@
+# 設計
+
+## 1. 全体像
+```text
+TypeScript（WebView）                     Rust
+入力 → invoke(コマンド) ───────────────→ src-tauri（コマンド・ループ・保存）
+描画 ← Channel（スナップショット） ←───────    ↓ 呼び出し
+                                        crates/core（ルール。Tauri に依存しない）
+```
+
+- 状態の正は Rust にある。TypeScript は受け取ったスナップショットを描くだけ
+- ルールを `crates/core` に分けることで、ウィンドウなしで高速にテストできる
+
+## 2. フォルダ構成（Phase 0 で作る形）
+```text
+SimpleFactoryFlow/
+├── Cargo.toml              # workspace（crates/core, src-tauri）
+├── package.json
+├── index.html
+├── src/                    # TypeScript
+│   ├── main.ts             # 起動と組み立てだけ
+│   ├── bridge/             # invoke / Channel の窓口
+│   ├── input/              # ポインタ・キー → 操作
+│   ├── view/               # 座標変換、当たり判定、補間、描画
+│   ├── ui/                 # HUD、モーダル、案内
+│   └── generated/          # Rust から生成した型（手で編集しない）
+├── crates/core/
+│   └── src/                # state, node, line, dispatch, step, spawn, upgrade, config, rng
+├── src-tauri/
+│   ├── capabilities/
+│   ├── tauri.conf.json
+│   └── src/                # main, lib, commands, session, storage
+├── data/                   # balance.json, stages.json（include_str! で埋め込む）
+├── docs/
+└── prototype/              # JavaScript 版の参考実装
+```
+
+## 3. crates/core
+- 主な入口：`Game::new(config, stage_id, seed)`、`step()`、`connect(from, to)`、`remove(line_id)`、`choose_upgrade(id)`、`snapshot()`
+- 操作の失敗は `Result<_, GameError>`。画面の日本語文言は TypeScript 側でエラー種別から決める
+- 乱数はシード付きの自前または `rand_chacha`。プロトタイプと同じ乱数列にする必要はない
+- ID は型で区別する（`NodeId`、`LineId`）
+
+### 1刻みの処理順
+1. 日付を進める。週末に達したら `UPGRADE` にして終了
+2. ノードの出現
+3. 搬送中の物資を進め、到着させる
+4. 流れ切った撤去中ラインを取り除き、残量を返す
+5. 各ノードの生成・加工・出荷。出荷で目標に達したら `CLEAR`
+6. 各ノードの送り出し
+7. `PLAYING` のままなら過密ゲージを更新し、満了なら `GAMEOVER`
+
+プロトタイプでは 5 と 6 をノードごとに続けて行う。結果の細部は一致しなくてよいが、仕様書の規則と難易度の傾向は一致させる。
+
+## 4. ゲームループ
+- 固定刻み 1/30 秒。2倍速は1回あたりの刻みを増やす（刻み幅は変えない）
+- Rust のループが実時間をためて必要回数だけ `step()` を呼ぶ。遅れが 0.25 秒を超えた分は捨てる
+- 各回の終わりにスナップショットを Tauri v2 の `Channel` で送る
+- TypeScript は `requestAnimationFrame` で、直近2つのスナップショットの間を補間して描く
+- 状態は `Mutex` で守り、ロックしたまま送信やファイル操作をしない
+
+## 5. コマンド
+| コマンド | 引数 | 戻り値 |
+|---|---|---|
+| `start_game` | `stageId`, `seed?`, `onSnapshot`（Channel） | なし。既存のゲームとループは終了させる |
+| `connect_nodes` | `fromId`, `toId` | 接続結果またはエラー |
+| `check_connection` | `fromId`, `toId` | 接続可否と必要な残量（ドラッグ中の表示用） |
+| `remove_line` | `lineId` | 即完了か撤去中か |
+| `choose_upgrade` | `upgradeId` | なし |
+| `set_speed` | `0` / `1` / `2` | なし |
+| `load_records` | なし | 記録 |
+| `mark_tutorial_seen` | なし | なし |
+
+- `check_connection` は、ドラッグ先のノードが変わったときだけ呼ぶ
+- 型は `ts-rs` で Rust から生成し、手書きの重複を避ける
+- クリア時の記録保存は Rust 側で行い、画面からは任意の記録を書き込めない
+
+## 6. 保存
+- 場所：Tauri の `app_data_dir()` の `records.json`
+- 一時ファイルに書いてから置き換える
+- 壊れていたら `records.json.bak` に移して初期値で始める
+
+```json
+{
+  "version": 1,
+  "tutorialSeen": true,
+  "stages": { "stage-1": { "clearCount": 2, "bestTimeSeconds": 176.4 } }
+}
+```
+
+## 7. アプリ設定
+- 表示名 `Simple Factory Flow`、識別子 `com.toshiaki0315.simplefactoryflow`
+- 識別子は保存場所に使われるため、配布後は変えない
+- 最低 macOS 13、Universal Binary（Apple Silicon / Intel）
+- CSP を設定し、capabilities は `core:default` を出発点に不要なものを外す
+- 署名と公証をしない場合、他の Mac では Gatekeeper の警告が出る。自分以外に配る前に対応を決める

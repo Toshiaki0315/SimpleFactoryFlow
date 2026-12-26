@@ -1,0 +1,31 @@
+{
+  "daySeconds": 15,
+  "daysPerWeek": 7,
+  "overflowDuration": 25,
+  "overflowCooldownRate": 0.35,
+  "dispatchInterval": 0.55,
+  "baseBeltSpeed": 155,
+  "stockUnitPixels": 35,
+  "initialConveyorStock": 90,
+  "initialMaxConnections": 12,
+  "weeklyConveyorStock": 15,
+  "upgradeConveyorStock": 25,
+  "upgradeMaxConnections": 4,
+  "defaultMaxCap": 6,
+  "shippingMaxCap": 10,
+  "nodeSpawnIntervalSeconds": 24,
+  "nodeSpawnIntervalMin": 14,
+  "nodeSpawnWeeklyReduction": 2,
+  "spawnMinCapacityRatio": 1.1,
+  "spawnWeights": {
+    "SUPPLY": 45,
+    "PROCESS": 25,
+    "PACKING": 20,
+    "SHIPPING": 10
+  },
+  "spawnSupplyInterval": 3.4,
+  "spawnProcessInterval": 2.6,
+  "spawnPackingInterval": 2.1,
+  "shippingInterval": 1.6,
+  "supplyIntervalMin": 1.4
+}
