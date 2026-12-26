@@ -1,0 +1,131 @@
+use serde::Deserialize;
+
+use super::error::{ConfigError, require, require_positive};
+use crate::node::PerKind;
+
+/// `balance.json` の内容。時間は秒、長さは盤面の px。
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Balance {
+    pub world_width: f64,
+    pub world_height: f64,
+    pub day_seconds: f64,
+    pub days_per_week: u32,
+    pub overflow_duration: f64,
+    pub overflow_cooldown_rate: f64,
+    pub dispatch_interval: f64,
+    pub base_belt_speed: f64,
+    pub stock_unit_pixels: f64,
+    pub initial_conveyor_stock: u32,
+    pub initial_max_connections: u32,
+    pub weekly_conveyor_stock: u32,
+    pub upgrade_conveyor_stock: u32,
+    pub upgrade_max_connections: u32,
+    pub upgrade_belt_speed_multiplier: f64,
+    pub upgrade_process_speed_multiplier: f64,
+    pub upgrade_shipping_speed_multiplier: f64,
+    pub upgrade_max_cap: u32,
+    pub default_max_cap: u32,
+    pub shipping_max_cap: u32,
+    pub node_spawn_interval_seconds: f64,
+    pub node_spawn_interval_min: f64,
+    pub node_spawn_weekly_reduction: f64,
+    pub spawn_min_capacity_ratio: f64,
+    pub spawn_weights: PerKind<u32>,
+    pub spawn_areas: PerKind<Area>,
+    pub spawn_min_distance: f64,
+    pub spawn_max_attempts: u32,
+    pub spawn_supply_interval: f64,
+    pub spawn_process_interval: f64,
+    pub spawn_packing_interval: f64,
+    pub shipping_interval: f64,
+    pub supply_interval_min: f64,
+}
+
+impl Balance {
+    pub(super) fn validate(&self) -> Result<(), ConfigError> {
+        for (field, value) in [
+            ("worldWidth", self.world_width),
+            ("worldHeight", self.world_height),
+            ("daySeconds", self.day_seconds),
+            ("daysPerWeek", self.days_per_week.into()),
+            ("overflowDuration", self.overflow_duration),
+            ("dispatchInterval", self.dispatch_interval),
+            ("baseBeltSpeed", self.base_belt_speed),
+            ("stockUnitPixels", self.stock_unit_pixels),
+            (
+                "upgradeBeltSpeedMultiplier",
+                self.upgrade_belt_speed_multiplier,
+            ),
+            (
+                "upgradeProcessSpeedMultiplier",
+                self.upgrade_process_speed_multiplier,
+            ),
+            (
+                "upgradeShippingSpeedMultiplier",
+                self.upgrade_shipping_speed_multiplier,
+            ),
+            ("defaultMaxCap", self.default_max_cap.into()),
+            ("shippingMaxCap", self.shipping_max_cap.into()),
+            ("nodeSpawnIntervalSeconds", self.node_spawn_interval_seconds),
+            ("nodeSpawnIntervalMin", self.node_spawn_interval_min),
+            ("spawnMaxAttempts", self.spawn_max_attempts.into()),
+            ("spawnSupplyInterval", self.spawn_supply_interval),
+            ("spawnProcessInterval", self.spawn_process_interval),
+            ("spawnPackingInterval", self.spawn_packing_interval),
+            ("shippingInterval", self.shipping_interval),
+            ("supplyIntervalMin", self.supply_interval_min),
+        ] {
+            require_positive(field, value)?;
+        }
+
+        for (field, value) in [
+            ("overflowCooldownRate", self.overflow_cooldown_rate),
+            ("nodeSpawnWeeklyReduction", self.node_spawn_weekly_reduction),
+            ("spawnMinCapacityRatio", self.spawn_min_capacity_ratio),
+            ("spawnMinDistance", self.spawn_min_distance),
+        ] {
+            require(value >= 0.0, field, "0 以上の値が必要です")?;
+        }
+
+        // 直前に仕入れが出ると仕入れを除いて抽選するため、後工程だけで抽選できる必要がある
+        let weights = &self.spawn_weights;
+        require(
+            weights.process > 0 || weights.packing > 0 || weights.shipping > 0,
+            "spawnWeights",
+            "後工程のどれかに 0 より大きい重みが必要です",
+        )?;
+
+        for (field, area) in [
+            ("spawnAreas.SUPPLY", self.spawn_areas.supply),
+            ("spawnAreas.PROCESS", self.spawn_areas.process),
+            ("spawnAreas.PACKING", self.spawn_areas.packing),
+            ("spawnAreas.SHIPPING", self.spawn_areas.shipping),
+        ] {
+            require(
+                area.min_x <= area.max_x
+                    && area.min_y <= area.max_y
+                    && self.contains(area.min_x, area.min_y)
+                    && self.contains(area.max_x, area.max_y),
+                field,
+                "盤面の中で、最小が最大以下になる範囲が必要です",
+            )?;
+        }
+        Ok(())
+    }
+
+    /// 盤面の中にある座標か。
+    pub(super) fn contains(&self, x: f64, y: f64) -> bool {
+        (0.0..=self.world_width).contains(&x) && (0.0..=self.world_height).contains(&y)
+    }
+}
+
+/// ノードが出現する範囲。
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Area {
+    pub min_x: f64,
+    pub max_x: f64,
+    pub min_y: f64,
+    pub max_y: f64,
+}

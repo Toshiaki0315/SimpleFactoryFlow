@@ -36,6 +36,7 @@ SimpleFactoryFlow/
 ```
 
 ## 3. crates/core
+- 設定は `GameConfig::embedded()` で読み込む。負の値、知らない項目、存在しないノード ID などは `ConfigError` で拒否する。初期ラインの工程順と残量は、ラインを引く規則（`connect`）で確かめる
 - 主な入口：`Game::new(config, stage_id, seed)`、`step()`、`connect(from, to)`、`remove(line_id)`、`choose_upgrade(id)`、`snapshot()`
 - 操作の失敗は `Result<_, GameError>`。画面の日本語文言は TypeScript 側でエラー種別から決める
 - 乱数はシード付きの自前または `rand_chacha`。プロトタイプと同じ乱数列にする必要はない
