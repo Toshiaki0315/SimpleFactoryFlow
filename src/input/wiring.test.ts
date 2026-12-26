@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
-import { lineOf, nodeOf, snapshotOf } from "../../tests/snapshot";
+import { itemOf, lineOf, nodeOf, snapshotOf } from "../../tests/snapshot";
 import type { Candidate } from "../generated/Candidate";
 import type { Phase } from "../generated/Phase";
 import type { Snapshot } from "../generated/Snapshot";
@@ -154,13 +154,17 @@ describe("つなげる相手の問い直し", () => {
   test.each<[string, Partial<Snapshot>]>([
     ["ノード数", { nodes: [...nodes, nodeOf({ id: "p2", x: 500, y: 300 })] }],
     ["残量", { conveyorStock: 80 }],
-    ["接続数", { lines: [lineOf()] }],
+    ["接続数", { lines: [lineOf(), lineOf({ id: 2 })] }],
+    ["接続数の上限", { maxConnections: 16 }],
+    ["ラインの撤去の状態", { lines: [lineOf({ draining: true })] }],
+    ["ラインの組み合わせ", { lines: [lineOf({ id: 2, to: "n3" })] }],
   ])("ドラッグ中に%sが変わったら、問い直す", async (_, changes) => {
-    const wiring = wiringOn();
+    const lines = [lineOf()];
+    const wiring = wiringOn({ lines });
     wiring.press(supply);
     await settled();
     commands.connectionCandidates.mockResolvedValue([]);
-    wiring.update(snapshotOf({ nodes, ...changes }));
+    wiring.update(snapshotOf({ nodes, lines, ...changes }));
     expect(commands.connectionCandidates).toHaveBeenCalledTimes(2);
     // 答えが届くまで、強調がちらつかないようにする
     expect(wiring.overlay.drag?.candidates).toHaveLength(1);
@@ -169,10 +173,12 @@ describe("つなげる相手の問い直し", () => {
   });
 
   test("変わらなければ、問い直さない", () => {
-    const wiring = wiringOn();
+    const wiring = wiringOn({ lines: [lineOf()] });
     wiring.press(supply);
-    wiring.update(snapshotOf({ nodes, elapsedSeconds: 1, shippedCount: 3 }));
-    wiring.update(snapshotOf({ nodes, elapsedSeconds: 2 }));
+    // 物資の移動と次の矢印は、つなげる相手に関わらない
+    const lines = [lineOf({ next: true, items: [itemOf({ progress: 0.5 })] })];
+    wiring.update(snapshotOf({ nodes, lines, elapsedSeconds: 1, shippedCount: 3 }));
+    wiring.update(snapshotOf({ nodes, lines, elapsedSeconds: 2 }));
     expect(commands.connectionCandidates).toHaveBeenCalledTimes(1);
   });
 

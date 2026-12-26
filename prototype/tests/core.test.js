@@ -76,6 +76,29 @@ test("パターンA ケース①: 片方が満杯の場合は詰まっていな�
   assert.notEqual(c1.id, c2.id);
 });
 
+test("次に流れるラインの表示は、満杯の送り先を飛ばし、実際に送るラインと一致する", () => {
+  const state = Core.createInitialState({ skipStarterLines: true });
+  const c1 = Core.addConnection(state, "n1", "n3").connection;
+  const c2 = Core.addConnection(state, "n1", "n4").connection;
+  const supply = Core.getNodeById(state, "n1");
+  const fill = (nodeId) => {
+    const node = Core.getNodeById(state, nodeId);
+    for (let i = 0; i < node.maxCap; i += 1) {
+      node.inputQueue.push({ id: nodeId + "fill" + i, kind: "raw" });
+    }
+  };
+  assert.equal(Core.getNextDispatchConnectionId(state, "n1"), c1.id);
+
+  fill("n3");
+  assert.equal(Core.getNextDispatchConnectionId(state, "n1"), c2.id);
+  supply.outputQueue.push({ id: "x", kind: "raw" });
+  assert.equal(Core.dispatchFromNode(state, supply), c2.id);
+
+  // すべて満杯なら、順番のラインを示す
+  fill("n4");
+  assert.equal(Core.getNextDispatchConnectionId(state, "n1"), c1.id);
+});
+
 test("パターンA ケース②: ライン追加・撤去時に分岐カウンターが0へリセットされる", () => {
   const state = Core.createInitialState({ skipStarterLines: true });
   const c1 = Core.addConnection(state, "n1", "n3").connection;

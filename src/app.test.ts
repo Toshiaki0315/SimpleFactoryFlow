@@ -52,9 +52,9 @@ function startedStages(): unknown[] {
     .map((call) => (call.args as { stageId: string }).stageId);
 }
 
-/** 最後に始めたゲームの状態として、Rust 側から送ったことにする。 */
-function send(snapshot: Snapshot): void {
-  const started = calls.filter((call) => call.command === "start_game").at(-1);
+/** 最後に始めたゲームの状態として、Rust 側から送ったことにする。`game` は、始めた順の番号。 */
+function send(snapshot: Snapshot, game = -1): void {
+  const started = calls.filter((call) => call.command === "start_game").at(game);
   const { onSnapshot } = started?.args as { onSnapshot: { id: number } };
   const internals = Reflect.get(window, "__TAURI_INTERNALS__") as {
     runCallback: (id: number, data: unknown) => void;
@@ -324,6 +324,35 @@ describe("ステージの選択", () => {
     expect(dialog.textContent).toContain("町工場");
   });
 
+  test("別のステージを始められなければ、止めていた前のゲームに戻り、続けられる", async () => {
+    const { menu, dialog, hud, notice, canvas, pointer } = await started();
+    fire(keys, "keydown", { code: "Digit2" });
+    menu.click();
+    failure = { kind: "unknown_stage" };
+    failing = "start_game";
+    dialog.press("2 量産ライン");
+    await settled();
+    expect(notice.textContent).toBe("ステージが見つかりません");
+    const pressed = () => hud.speeds.map((button) => button.attributes.get("aria-pressed"));
+    expect(pressed()).toEqual(["true", "false", "false"]);
+    expect(drawn(canvas)).toContain("fillText");
+
+    dialog.press("ゲームに戻る");
+    expect(dialog.open).toBe(false);
+    expect(pressed()).toEqual(["false", "false", "true"]);
+    expect(commands().map((call) => call.args)).toEqual([{ speed: 2 }, { speed: 0 }, { speed: 2 }]);
+    // 止まっていたゲームからは、続けるまで何も届かない。届く前から操作できる
+    pointer("contextmenu", 300, 100, { button: 2 });
+    expect(commands().at(-1)?.command).toBe("remove_line");
+    menu.click();
+    expect(dialog.open).toBe(true);
+    dialog.press("ゲームに戻る");
+
+    send({ ...board, shippedCount: 9 }, 0);
+    expect(hud.shipped.textContent).toBe("9 / 100");
+    expect(dialog.open).toBe(false);
+  });
+
   test("止める直前に週末に入っていたら、カイゼンの選択に替え、速度を戻す", async () => {
     const { menu, dialog } = await started();
     menu.click();
@@ -447,12 +476,27 @@ describe("クリアとゲームオーバー", () => {
     expect(dialog.textContent).toContain("自己ベスト2分30秒");
   });
 
-  test("記録を残せなくても、理由を知らせ、クリアの画面は出す", async () => {
+  test("クリアの画面から始められなければ、同じ内容で開き直す", async () => {
+    records = recordsOf(150, 90);
+    const { dialog } = await started();
+    send({ ...board, phase: "CLEAR", elapsedSeconds: 176 });
+    await settled();
+    failure = { kind: "unknown_stage" };
+    failing = "start_game";
+    dialog.press("次のステージへ");
+    expect(dialog.open).toBe(false);
+    await settled();
+    expect(dialog.open).toBe(true);
+    expect(dialog.textContent).toContain("自己ベスト2分30秒");
+  });
+
+  test("記録を残せなくても、理由をクリアの画面の中で知らせる", async () => {
     const { dialog, notice } = await started();
     failure = { kind: "save_failed" };
     send({ ...board, phase: "CLEAR", elapsedSeconds: 176 });
     await settled();
     expect(notice.textContent).toBe("記録を保存できませんでした");
+    expect(notice.parent).toBe(dialog);
     expect(dialog.textContent).toContain("2分56秒");
     expect(dialog.textContent).not.toContain("自己ベスト");
   });
@@ -589,8 +633,9 @@ describe("初回の案内", () => {
   });
 
   test("記録を読めず、見たか分からなければ、出さない", async () => {
-    failure = { kind: "save_failed" };
-    const { app, dialog } = await opened();
+    failure = { kind: "read_failed" };
+    const { app, dialog, notice } = await opened();
+    expect(notice.textContent).toContain("記録を読めませんでした");
     failure = undefined;
     await app.start("stage-1");
     send(board);

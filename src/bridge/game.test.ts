@@ -115,4 +115,17 @@ describe("ゲームの開始", () => {
     expect(previous).not.toHaveBeenCalled();
     expect(current.mock.calls).toEqual([[snapshotAt(0)]]);
   });
+
+  test("始められなければ、終わっていない前のゲームのスナップショットを伝え続ける", async () => {
+    const reason = { kind: "unknown_stage" };
+    const responses = [null, Promise.reject(reason as unknown as Error)];
+    const calls = mockRust(() => responses.shift());
+    const [previous, current] = [vi.fn(), vi.fn()];
+    await game.startGame("stage-1", previous);
+    await expect(game.startGame("stage-9", current)).rejects.toEqual(reason);
+
+    send(calls[0], 0, snapshotAt(9));
+    expect(previous.mock.calls).toEqual([[snapshotAt(9)]]);
+    expect(current).not.toHaveBeenCalled();
+  });
 });

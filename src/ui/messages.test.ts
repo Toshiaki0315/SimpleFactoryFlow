@@ -12,6 +12,7 @@ describe("断られた理由の文", () => {
     [{ kind: "already_connected" }, "すでにつながっています"],
     [{ kind: "already_removing" }, "すでに撤去中です"],
     [{ kind: "save_failed" }, "記録を保存できませんでした"],
+    [{ kind: "read_failed" }, "記録を読めませんでした。遊べますが、今回の記録は残りません"],
   ])("%o は「%s」", (error, message) => {
     expect(messageOf(error)).toBe(message);
   });
@@ -31,6 +32,7 @@ describe("断られた理由の文", () => {
       "too_many_lines",
       "not_enough_stock",
       "save_failed",
+      "read_failed",
     ];
     const messages = kinds.map((kind) => messageOf({ kind, required: 1 }));
     expect(new Set(messages).size).toBe(kinds.length);

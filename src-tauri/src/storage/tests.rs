@@ -1,4 +1,5 @@
-use std::fs;
+use std::fs::{self, Permissions};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -56,6 +57,14 @@ fn stage(number: u32) -> StageId {
     StageId(format!("stage-{number}"))
 }
 
+/// 記録のファイルが壊れていたときの始め方。案内は、ファイルがあった以上もう見たとみなす。
+fn after_loss() -> Records {
+    Records {
+        tutorial_seen: true,
+        ..Records::default()
+    }
+}
+
 /// ステージ1のクリア回数と最短時間。
 fn first_stage(records: &Records) -> Option<(u32, f64)> {
     let record = records.stages.get(&stage(1))?;
@@ -109,7 +118,7 @@ fn 保存先のフォルダがなければ_作って書く() {
 }
 
 #[test]
-fn 読めないファイルは控えに移し_初期値で始める() {
+fn 壊れたファイルは控えに移し_案内は見たものとして_初期値で始める() {
     let entry = |count: Value, time: Value| {
         json!({
             "version": 1,
@@ -139,8 +148,10 @@ fn 読めないファイルは控えに移し_初期値で始める() {
         let folder = TempFolder::new();
         fs::write(folder.file(), &content).unwrap();
         let storage = folder.open();
-        assert_eq!(storage.records(), Ok(Records::default()), "{name}");
+        assert_eq!(storage.records(), Ok(after_loss()), "{name}");
         assert_eq!(fs::read(folder.backup()).unwrap(), content, "{name}");
+        // 次に起動したときも、案内を出さない
+        assert_eq!(folder.open().records(), Ok(after_loss()), "{name}");
 
         // そのあとの記録は、また残せる
         storage.add_clear(&stage(1), 100.0).unwrap();
@@ -157,12 +168,36 @@ fn 控えを残せなければ_元のファイルを上書きしない() {
     // 控えと同じ名前のフォルダがあると、移せない
     fs::create_dir(folder.backup()).unwrap();
     let storage = folder.open();
-    assert_eq!(storage.records(), Ok(Records::default()));
+    assert_eq!(storage.records(), Ok(after_loss()));
     assert_eq!(
         storage.add_clear(&stage(1), 100.0),
         Err(StorageError::SaveFailed)
     );
     assert_eq!(fs::read_to_string(folder.file()).unwrap(), "壊れた記録");
+}
+
+#[test]
+fn 開けないファイルは_動かさず_上書きもせず_読めなかったと知らせる() {
+    let folder = TempFolder::new();
+    folder.open().add_clear(&stage(1), 176.4).unwrap();
+    let content = fs::read(folder.file()).unwrap();
+    fs::set_permissions(folder.file(), Permissions::from_mode(0o000)).unwrap();
+
+    let storage = folder.open();
+    assert_eq!(storage.records(), Err(StorageError::ReadFailed));
+    assert_eq!(
+        storage.add_clear(&stage(1), 100.0),
+        Err(StorageError::SaveFailed)
+    );
+    assert_eq!(storage.mark_tutorial_seen(), Err(StorageError::SaveFailed));
+    assert_eq!(storage.records(), Err(StorageError::ReadFailed));
+    assert_eq!(folder.names(), ["records.json"], "控えに移さない");
+
+    // 開けるようになれば、前の記録がそのまま残っている
+    fs::set_permissions(folder.file(), Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(fs::read(folder.file()).unwrap(), content);
+    let records = folder.open().records().unwrap();
+    assert_eq!(first_stage(&records), Some((1, 176.4)));
 }
 
 #[test]
@@ -201,8 +236,13 @@ fn 案内を見たことは_一度だけ書く() {
 
 #[test]
 fn 失敗の種類を_決めた形で伝える() {
-    assert_eq!(
-        serde_json::to_value(StorageError::SaveFailed).unwrap(),
-        json!({ "kind": "save_failed" })
-    );
+    for (error, kind) in [
+        (StorageError::ReadFailed, "read_failed"),
+        (StorageError::SaveFailed, "save_failed"),
+    ] {
+        assert_eq!(
+            serde_json::to_value(error).unwrap(),
+            json!({ "kind": kind })
+        );
+    }
 }

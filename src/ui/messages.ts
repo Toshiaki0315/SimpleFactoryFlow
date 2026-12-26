@@ -17,6 +17,7 @@ const MESSAGES: Record<Refusal["kind"], string> = {
   too_many_lines: "接続数が上限に達しています",
   not_enough_stock: "コンベアの残量が足りません",
   save_failed: "記録を保存できませんでした",
+  read_failed: "記録を読めませんでした。遊べますが、今回の記録は残りません",
 };
 
 /** 操作が断られた理由を、画面に出す文にする。 */
