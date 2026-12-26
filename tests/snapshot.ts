@@ -35,12 +35,23 @@ export function nodeOf(changes: Partial<NodeView> = {}): NodeView {
     overflow: 0,
     warned: false,
     stranded: false,
+    shipped: 0,
+    relieved: 0,
     ...changes,
   };
 }
 
 export function lineOf(changes: Partial<LineView> = {}): LineView {
-  return { id: 1, from: "n1", to: "n2", draining: false, next: false, items: [], ...changes };
+  return {
+    id: 1,
+    from: "n1",
+    to: "n2",
+    draining: false,
+    next: false,
+    refund: 5,
+    items: [],
+    ...changes,
+  };
 }
 
 export function itemOf(changes: Partial<ItemView> = {}): ItemView {

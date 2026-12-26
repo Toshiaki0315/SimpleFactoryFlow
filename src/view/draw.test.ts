@@ -4,6 +4,7 @@ import { type Call, fakeContext, tracedPoints } from "../../tests/canvas";
 import { nodeOf, snapshotOf } from "../../tests/snapshot";
 import type { ItemKind } from "../generated/ItemKind";
 import type { NodeKind } from "../generated/NodeKind";
+import { NODE_RADIUS } from "./board";
 import { drawScene, type Motion } from "./draw";
 import {
   type ArrowShape,
@@ -24,6 +25,8 @@ const empty: Scene = {
   nodes: [],
   targets: [],
   preview: undefined,
+  floats: [],
+  pulses: [],
 };
 
 /** 描き始めの時刻の、動きの進み具合。 */
@@ -615,6 +618,67 @@ describe("ゲームオーバーの原因", () => {
   });
 });
 
+describe("手応え", () => {
+  /** 「視差効果を減らす」の間の盤面を描く。 */
+  function drawStill(parts: Partial<Scene>): Call[] {
+    const [target, base] = [fakeContext(), fakeContext()];
+    drawScene(target.context, pixels, fit, { ...empty, ...parts }, undefined);
+    drawScene(base.context, pixels, fit, empty, undefined);
+    return target.calls.slice(base.calls.length);
+  }
+  const float = (progress: number) => ({ floats: [{ x: 200, y: 300, text: "+1", progress }] });
+  const pulse = (progress: number) => ({ pulses: [{ x: 200, y: 300, progress }] });
+  const textOf = (calls: Call[]) => named(calls, "fillText")[0];
+  const ringOf = (calls: Call[]) => boxOf(named(calls, "arc"));
+
+  test("文は、決めた位置から浮かび上がりながら薄くなる", () => {
+    const [start, middle, end] = [0, 0.5, 0.95].map((at) => textOf(draw(float(at))));
+    expect(start?.args).toEqual(["+1", 200, 300]);
+    expect(start?.style.globalAlpha).toBe(1);
+    expect(middle?.args[2]).toBeLessThan(300);
+    expect(end?.args[2]).toBeLessThan(middle?.args[2] as number);
+    expect(end?.style.globalAlpha).toBeLessThan(0.2);
+    expect(end?.style.globalAlpha).toBeGreaterThan(0);
+  });
+
+  test("文は、ラインの上でも読めるように、背景の色で縁取る", () => {
+    const calls = draw(float(0));
+    const outline = named(calls, "strokeText")[0];
+    expect(outline?.args).toEqual(textOf(calls)?.args);
+    expect(outline?.style.strokeStyle).toBe(paper());
+    expect(contrast(textOf(calls)?.style.fillStyle, paper())).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test("輪は、ノードの外側から広がりながら薄くなる", () => {
+    const [start, end] = [0, 0.95].map((at) => draw(pulse(at))) as [Call[], Call[]];
+    expect(ringOf(start).left).toBeLessThan(200 - NODE_RADIUS);
+    expect(ringOf(end).left).toBeLessThan(ringOf(start).left);
+    const [bright, faint] = [start, end].map((calls) => named(calls, "stroke")[0]?.style);
+    expect(bright?.globalAlpha).toBe(1);
+    expect(faint?.globalAlpha).toBeLessThan(0.2);
+    expect(faint?.globalAlpha).toBeGreaterThan(0);
+  });
+
+  test("危険と見間違えないように、赤を使わない", () => {
+    const calls = draw({ ...float(0), ...pulse(0) });
+    const styles = named(calls, "fillText", "stroke").map(({ name, style }) =>
+      name === "stroke" ? style.strokeStyle : style.fillStyle,
+    );
+    expect(styles).toHaveLength(2);
+    expect(styles.filter(isRed)).toEqual([]);
+  });
+
+  test("「視差効果を減らす」の間は、動かさず、薄くもしない", () => {
+    for (const parts of [float, pulse]) {
+      const [start, end] = [drawStill(parts(0)), drawStill(parts(0.95))];
+      expect(start.length).toBeGreaterThan(0);
+      expect(end).toEqual(start);
+      expect(named(start, "fillText", "stroke")[0]?.style.globalAlpha).toBe(1);
+    }
+    expect(textOf(drawStill(float(0.95)))?.args).toEqual(["+1", 200, 300]);
+  });
+});
+
 describe("重ね方", () => {
   const scene: Scene = {
     lines: [
@@ -638,15 +702,19 @@ describe("重ね方", () => {
     ],
     targets: [{ x: 7, y: 7, hovered: true }],
     preview: undefined,
+    floats: [{ x: 8, y: 8, text: "+1", progress: 0.5 }],
+    pulses: [{ x: 6, y: 6, progress: 0.5 }],
   };
 
-  test("強調、ライン、矢印、物資、ノードの順に重ねる", () => {
+  test("強調、ライン、矢印、物資、輪、ノード、浮かぶ文の順に重ねる", () => {
     const order = [
       draw({ targets: scene.targets }),
       draw({ lines: scene.lines }),
       draw({ arrows: scene.arrows }),
       draw({ items: scene.items }),
+      draw({ pulses: scene.pulses }),
       draw({ nodes: scene.nodes }),
+      draw({ floats: scene.floats }),
     ];
     for (const layer of order) expect(layer.length).toBeGreaterThan(0);
     expect(shapeOf(draw(scene))).toBe(shapeOf(order.flat()));

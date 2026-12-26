@@ -104,6 +104,7 @@ impl Game {
         let cost = self.check_connection(from, to)?;
         let length = self.node(from)?.distance_to(self.node(to)?);
         self.reset_dispatch_order(from);
+        self.watch_relief(from);
         let removing = self
             .lines
             .iter_mut()

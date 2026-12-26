@@ -207,6 +207,21 @@ fn 警告中と出口なしを写す() {
 }
 
 #[test]
+fn 手応えを示すための数を写す() {
+    let mut game = game_with(&[("s1", Supply, 0.0), ("p1", Process, 200.0)]);
+    let stock = game.conveyor_stock();
+    game.connect(&id("s1"), &id("p1")).unwrap();
+    let paid = stock - game.conveyor_stock();
+    node_mut(&mut game, "s1").relieved = 2;
+    node_mut(&mut game, "p1").shipped = 3;
+    let snapshot = game.snapshot();
+    let nodes = snapshot.nodes.iter();
+    let counts: Vec<_> = nodes.map(|n| (n.shipped, n.relieved)).collect();
+    assert_eq!(counts, [(0, 2), (3, 0)]);
+    assert_eq!(line(&snapshot, "p1").refund, paid, "消費した分を全額返す");
+}
+
+#[test]
 fn 次に流れるラインは_接続した順に交互に移る() {
     let mut game = branching(&[("s1", "p1"), ("s1", "p2"), ("s1", "p3")]);
     let shown: Vec<_> = (0..4)
@@ -270,11 +285,11 @@ fn 画面に渡す名前は仕様書と同じ() {
             "maxConnections": game.max_connections(),
             "beltSpeed": SPEED,
             "nodes": [
-                { "id": "s1", "kind": "SUPPLY", "x": 0.0, "y": 0.0, "items": [], "maxCap": CAP, "overflow": 0.0, "warned": false, "stranded": false },
-                { "id": "p1", "kind": "PROCESS", "x": 200.0, "y": 0.0, "items": ["raw"], "maxCap": CAP, "overflow": 0.0, "warned": false, "stranded": false },
+                { "id": "s1", "kind": "SUPPLY", "x": 0.0, "y": 0.0, "items": [], "maxCap": CAP, "overflow": 0.0, "warned": false, "stranded": false, "shipped": 0, "relieved": 0 },
+                { "id": "p1", "kind": "PROCESS", "x": 200.0, "y": 0.0, "items": ["raw"], "maxCap": CAP, "overflow": 0.0, "warned": false, "stranded": false, "shipped": 0, "relieved": 0 },
             ],
             "lines": [{
-                "id": 1, "from": "s1", "to": "p1", "draining": false, "next": true,
+                "id": 1, "from": "s1", "to": "p1", "draining": false, "next": true, "refund": 6,
                 "items": [{ "id": 3, "kind": "raw", "progress": 0.5 }],
             }],
             "offers": [],

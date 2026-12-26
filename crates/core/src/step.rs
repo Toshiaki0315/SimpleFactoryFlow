@@ -35,6 +35,7 @@ impl Game {
             return;
         }
         self.dispatch_items();
+        self.update_relief();
         self.update_overflow();
     }
 
@@ -95,7 +96,10 @@ impl Node {
                 self.output.extend(done.map(|item| Item { kind, ..item }));
                 false
             }
-            None => true,
+            None => {
+                self.shipped += 1;
+                true
+            }
         }
     }
 

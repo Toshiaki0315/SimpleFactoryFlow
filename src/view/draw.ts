@@ -5,10 +5,12 @@ import { drawItemIcon, drawNodeIcon } from "./icons";
 import { circle, polygon } from "./path";
 import type {
   ArrowShape,
+  FloatShape,
   ItemShape,
   LineShape,
   NodeShape,
   PreviewShape,
+  PulseShape,
   Scene,
   TargetShape,
 } from "./scene";
@@ -58,6 +60,13 @@ const TARGET_RADIUS = GAUGE_RADIUS + 6;
 /** ゲームオーバーの原因のまわりを塗る半径。保管中の物資まで含める。 */
 const CAUSE_RADIUS = NODE_RADIUS + 32;
 
+/** 線の効果の輪の、広がり始めの半径と、広がる長さ。 */
+const PULSE_RADIUS = GAUGE_RADIUS;
+const PULSE_SPREAD = 24;
+
+/** 手応えの文が、浮かび上がる高さ。 */
+const FLOAT_RISE = 18;
+
 /** 強調した矢印が点滅する速さ（ラジアン／秒）。 */
 const BLINK_SPEED = 8;
 
@@ -93,9 +102,12 @@ export function drawScene(
   const arrows = [...scene.arrows].sort((a, b) => Number(a.emphasized) - Number(b.emphasized));
   for (const arrow of arrows) drawArrow(context, arrow, motion?.seconds);
   for (const item of scene.items) drawItem(context, item, MOVING_SIZE);
+  const moving = motion !== undefined;
+  for (const pulse of scene.pulses) drawPulse(context, pulse, moving);
   for (const node of scene.nodes) drawNode(context, node);
   // 近くのノードに隠れないようにする
   for (const { noExit } of scene.nodes) if (noExit) drawNoExit(context, noExit);
+  for (const float of scene.floats) drawFloat(context, float, moving);
   if (scene.preview?.note !== undefined) {
     const { to, note } = scene.preview;
     drawTag(context, { x: to.x, y: to.y - TARGET_RADIUS - 24 }, note, previewColor(scene.preview));
@@ -158,6 +170,36 @@ function drawTarget(context: Context, target: TargetShape): void {
   context.globalAlpha = 1;
   context.lineWidth = target.hovered ? 4 : 2;
   context.stroke();
+  context.restore();
+}
+
+/** 線が効いたノードから、輪を1回広げる。動かさないときは、広がる途中の大きさで示す。 */
+function drawPulse(context: Context, { x, y, progress }: PulseShape, moving: boolean): void {
+  context.save();
+  circle(context, x, y, PULSE_RADIUS + PULSE_SPREAD * (moving ? progress : 0.5));
+  context.globalAlpha = moving ? 1 - progress : 1;
+  context.strokeStyle = GO;
+  context.lineWidth = 5;
+  context.stroke();
+  context.restore();
+}
+
+/** 手応えの文を、浮かび上がらせながら消す。 */
+function drawFloat(context: Context, float: FloatShape, moving: boolean): void {
+  const { x, y, text, progress } = float;
+  const top = moving ? y - FLOAT_RISE * progress : y;
+  context.save();
+  // 前半は、はっきり読ませる
+  context.globalAlpha = moving ? Math.min(1, 2 * (1 - progress)) : 1;
+  context.font = `700 16px ${FONT}`;
+  context.textAlign = "center";
+  context.lineJoin = "round";
+  // ほかのラインと重なっても読めるように、文字の間まで埋める
+  context.lineWidth = 10;
+  context.strokeStyle = PAPER;
+  context.strokeText(text, x, top);
+  context.fillStyle = GO;
+  context.fillText(text, x, top);
   context.restore();
 }
 
