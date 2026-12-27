@@ -316,6 +316,8 @@ fn 画面に渡す名前は仕様書と同じ() {
             "elapsedSeconds": 0.0,
             "week": 1,
             "day": 1,
+            "daysPerWeek": game.balance.days_per_week,
+            "dayProgress": 0.0,
             "shippedCount": 0,
             "conveyorStock": game.conveyor_stock(),
             "maxConnections": game.max_connections(),

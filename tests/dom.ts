@@ -15,6 +15,13 @@ export class FakeElement extends EventTarget {
   shown = 0;
   readonly dataset: Record<string, string | undefined> = {};
   readonly attributes = new Map<string, string>();
+  /** `style` で決めた、CSS の変数などの値。 */
+  readonly styles = new Map<string, string>();
+  readonly style = {
+    setProperty: (name: string, value: string): void => {
+      this.styles.set(name, value);
+    },
+  };
   #text = "";
 
   constructor(readonly tagName = "div") {

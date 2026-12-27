@@ -27,6 +27,10 @@ pub struct Snapshot {
     pub week: u32,
     /// 週の何日目か。1 から始まる。
     pub day: u32,
+    /// 1週の日数。
+    pub days_per_week: u32,
+    /// 今の日が、どこまで進んだか。0 から 1。
+    pub day_progress: f64,
     /// 出荷数。
     pub shipped_count: u32,
     /// コンベアの残量。
@@ -248,6 +252,8 @@ impl Game {
             elapsed_seconds: self.ticks as f64 * TICK_SECONDS,
             week: self.week,
             day: self.day,
+            days_per_week: self.balance.days_per_week,
+            day_progress: self.day_progress(),
             shipped_count: self.shipped_count,
             conveyor_stock: self.conveyor_stock,
             max_connections: self.max_connections,

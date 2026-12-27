@@ -34,6 +34,8 @@ export function snapshotOf(changes: Partial<Snapshot> = {}): Snapshot {
     elapsedSeconds: 0,
     week: 1,
     day: 1,
+    daysPerWeek: 7,
+    dayProgress: 0,
     shippedCount: 0,
     conveyorStock: 65,
     normalSpeed: 1,

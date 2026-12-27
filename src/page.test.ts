@@ -14,6 +14,10 @@ describe("読み上げ", () => {
     expect(tagOf("board")).toMatch(/aria-label="[^"]+"/);
   });
 
+  test("カレンダーと時計は、まとめて1つの絵として読み上げる", () => {
+    expect(tagOf("date")).toContain('role="img"');
+  });
+
   test("すべてのボタンに文字があり、ステージのボタンは画面を開くと伝える", () => {
     const buttons = [...page.matchAll(/<button[^>]*>([^<]*)<\/button>/g)];
     expect(buttons).toHaveLength(page.split("<button").length - 1);

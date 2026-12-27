@@ -16,7 +16,10 @@ const app = new App({
   dialog: part("panel", HTMLDialogElement),
   hud: {
     stage: part("stage", HTMLElement),
-    calendar: part("calendar", HTMLElement),
+    date: part("date", HTMLElement),
+    week: part("week", HTMLElement),
+    days: part("days", HTMLElement),
+    clock: part("clock", HTMLElement),
     shipped: part("shipped", HTMLElement),
     stock: part("stock", HTMLElement),
     lines: part("lines", HTMLElement),

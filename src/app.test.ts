@@ -75,7 +75,10 @@ async function opened() {
   const { canvas, element } = fakeCanvas(1200, 680);
   const texts = {
     stage: new FakeElement(),
-    calendar: new FakeElement(),
+    date: new FakeElement(),
+    week: new FakeElement(),
+    days: new FakeElement(),
+    clock: new FakeElement(),
     shipped: new FakeElement(),
     stock: new FakeElement(),
     lines: new FakeElement(),

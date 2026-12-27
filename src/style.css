@@ -55,6 +55,7 @@ dd {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
+  column-gap: 16px;
   height: 56px;
   padding: 0 20px;
   border-bottom: 1px solid var(--rule);
@@ -64,18 +65,94 @@ dd {
 
 #hud .where {
   display: flex;
-  align-items: baseline;
-  gap: 12px;
+  align-items: center;
+  gap: 14px;
 }
 
 #hud #stage {
   font-size: 16px;
 }
 
-#hud #calendar,
 #hud dt {
   color: var(--label);
   font-size: 13px;
+}
+
+#date {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 始めるまでは、日付がない */
+#date:has(#week:empty) {
+  visibility: hidden;
+}
+
+#date .calendar {
+  overflow: hidden;
+  border: 1px solid var(--label);
+  border-radius: 5px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+#week {
+  background: var(--label);
+  color: var(--surface);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 15px;
+}
+
+#days {
+  display: grid;
+  grid-auto-columns: 14px;
+  grid-auto-flow: column;
+  color: var(--label);
+  font-size: 10px;
+  line-height: 16px;
+}
+
+#days [data-state="past"] {
+  background: var(--rule);
+}
+
+#days [data-state="today"] {
+  background: var(--ink);
+  color: var(--surface);
+  font-weight: 700;
+}
+
+/* 1周が1日。針の通ったところを塗り、12時、3時、6時、9時に目盛りを付ける */
+#clock {
+  --progress: 0;
+  --tick: linear-gradient(var(--label), var(--label)) no-repeat;
+
+  position: relative;
+  width: 32px;
+  height: 32px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background:
+    var(--tick) top / 2px 4px,
+    var(--tick) right / 4px 2px,
+    var(--tick) bottom / 2px 4px,
+    var(--tick) left / 4px 2px,
+    conic-gradient(var(--rule) calc(var(--progress) * 1turn), transparent 0);
+}
+
+#clock::after {
+  position: absolute;
+  bottom: 50%;
+  left: calc(50% - 1px);
+  width: 2px;
+  height: 11px;
+  border-radius: 1px;
+  background: var(--ink);
+  transform: rotate(calc(var(--progress) * 1turn));
+  transform-origin: bottom;
+  content: "";
 }
 
 #hud dl {
@@ -98,6 +175,25 @@ dd {
 /* 始めるまでは、値がない */
 #hud dl div:has(dd:empty) {
   visibility: hidden;
+}
+
+/* 幅が足りないときは、見出しを値の上に置く */
+@media (max-width: 1100px) {
+  #hud dl div {
+    flex-direction: column;
+    align-items: center;
+    gap: 0;
+  }
+
+  #hud dt {
+    font-size: 11px;
+    line-height: 14px;
+  }
+
+  #hud dd {
+    font-size: 16px;
+    line-height: 19px;
+  }
 }
 
 #hud .controls {

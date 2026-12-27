@@ -5,7 +5,12 @@ import { stageTitle } from "./difficulty";
 /** 画面の上に並べる項目。 */
 export interface HudParts {
   readonly stage: HTMLElement;
-  readonly calendar: HTMLElement;
+  /** カレンダーと時計のまとまり。 */
+  readonly date: HTMLElement;
+  readonly week: HTMLElement;
+  /** 1週の日を並べるところ。 */
+  readonly days: HTMLElement;
+  readonly clock: HTMLElement;
   readonly shipped: HTMLElement;
   readonly stock: HTMLElement;
   readonly lines: HTMLElement;
@@ -21,6 +26,8 @@ export class Hud {
   readonly #parts: HudParts;
   /** 今出している文字。 */
   readonly #shown = new Map<HTMLElement, string>();
+  /** 今カレンダーに出している日。 */
+  #date: string | undefined;
 
   /** 速度のボタンを押したら、`choose` で伝える。 */
   constructor(parts: HudParts, choose: (speed: Speed) => void) {
@@ -34,13 +41,32 @@ export class Hud {
   }
 
   show(snapshot: Snapshot): void {
-    const { stage, week, day, shippedCount, conveyorStock, lines, maxConnections } = snapshot;
+    const { stage, shippedCount, conveyorStock, lines, maxConnections } = snapshot;
     const parts = this.#parts;
     this.#write(parts.stage, stageTitle(stage));
-    this.#write(parts.calendar, `${week.toString()}週目 ${day.toString()}日目`);
+    this.#showDate(snapshot);
     this.#write(parts.shipped, `${shippedCount.toString()} / ${stage.targetShipped.toString()}`);
     this.#write(parts.stock, conveyorStock.toString());
     this.#write(parts.lines, `${lines.length.toString()} / ${maxConnections.toString()}`);
+  }
+
+  /** カレンダーに今日を、時計に1日の進み具合を示す。 */
+  #showDate({ week, day, daysPerWeek, dayProgress }: Snapshot): void {
+    const { date, days, clock } = this.#parts;
+    clock.style.setProperty("--progress", dayProgress.toString());
+    const text = `${week.toString()}週目 ${day.toString()}日目`;
+    if (this.#date === text) return;
+    this.#date = text;
+    date.setAttribute("aria-label", text);
+    this.#write(this.#parts.week, `${week.toString()}週目`);
+    days.replaceChildren(
+      ...Array.from({ length: daysPerWeek }, (_, index) => {
+        const cell = document.createElement("span");
+        cell.textContent = (index + 1).toString();
+        cell.dataset.state = index + 1 < day ? "past" : index + 1 === day ? "today" : "rest";
+        return cell;
+      }),
+    );
   }
 
   /** 選んでいる速度を示す。 */
