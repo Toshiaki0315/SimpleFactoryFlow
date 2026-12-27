@@ -23,25 +23,29 @@ SimpleFactoryFlow/
 │   ├── app.ts              # 表示と操作を Rust 側のゲームにつなぐ
 │   ├── bridge/             # invoke / Channel の窓口
 │   ├── input/              # listen（ポインタ・キーの受け取り）、wiring（接続と撤去）、speed（再生速度）
-│   ├── view/               # board（座標変換）、playback（補間）、scene（描く内容）、draw（Canvas）、icons（物資と工程の絵）、path（形をたどる部品）、screen（描画の繰り返し）、hit（当たり判定）
-│   ├── ui/                 # hud（上の帯）、contents（各画面に出す内容）、panel（ダイアログ）、notice（お知らせ）、messages（エラーの文言）
+│   ├── view/               # board（座標変換）、camera（盤面の拡大と移動）、playback（補間）、scene（描く内容）、draw（Canvas）、icons（物資と工程の絵）、path（形をたどる部品）、screen（描画の繰り返し）、effects（手応えの表示）、hit（当たり判定）
+│   ├── ui/                 # hud（上の帯）、difficulty（難易度の名前）、contents（各画面に出す内容）、panel（ダイアログ）、zoom（拡大縮小のボタン）、notice（お知らせ）、messages（エラーの文言）
 │   └── generated/          # Rust から生成した型（手で編集しない）
 ├── tests/                  # TypeScript のテストで使う部品
 ├── crates/core/            # パッケージ名は factory-core（Rust 標準の core と区別する）
-│   └── src/                # state, node, item, line, removal, dispatch, ending, calendar, step, spawn, upgrade, snapshot, records, config, rng
+│   └── src/                # state, difficulty, node, item, line, removal, relief, dispatch, ending, calendar, step, spawn, upgrade, snapshot, records, config, rng
 ├── src-tauri/
 │   ├── capabilities/
 │   ├── tauri.conf.json
 │   └── src/                # main, lib, commands, session, clock, storage, lock
-├── data/                   # balance.json, stages.json（include_str! で埋め込む）
+├── data/                   # balance.json, stages.json, hard-balance.json, hard-stages.json（include_str! で埋め込む）
 ├── docs/
 └── prototype/              # JavaScript 版の参考実装
 ```
 
 ## 3. crates/core
-- 設定は `GameConfig::embedded()` で読み込む。負の値、1 未満の強化の倍率、最初の間隔より長い下限、知らない項目、存在しないノード ID などは `ConfigError` で拒否する。扱うのはアプリに埋め込んだ設定だけなので、極端に大きい値までは調べない。初期ラインの工程順と残量は、ラインを引く規則（`connect`）で確かめる
+- 物資の通る工程の順番は `Difficulty::flow()` だけで決める。接続の可否、出現の抽選、画面に出す順番は、すべてこれに従う
+- 設定は、難易度ごとに `GameConfig` を1つ持ち、`GameConfig::embedded(difficulty)` で読み込む。難は、`balance.json` に、違う項目だけを書いた `hard-balance.json` を重ねる。項目の中身は混ぜず、まるごと置き換える
+- 工程ごとの重みと範囲（`spawnWeights`、`spawnAreas`）は、通る工程の分がちょうどそろっていなければ拒否する。ほかに、負の値、1 未満の強化の倍率、最初の間隔より長い下限、知らない項目、存在しないノード ID などは `ConfigError` で拒否する。扱うのはアプリに埋め込んだ設定だけなので、極端に大きい値までは調べない。初期ラインの工程順と残量は、ラインを引く規則（`connect`）で確かめる
 - 主な入口：`Game::new(config, stage_id, seed)`、`step()`、`connect(from, to)`、`remove(line_id)`、`choose_upgrade(id)`、`snapshot()`
 - 接続の可否は `check_connection(from, to)` だけで判定し、`connect` と初期ラインも同じ判定を通す。撤去中の区間は必要な残量を 0 とし、`connect` で撤去を取り消す
+- 過密を警告しているか（`warned`）と、出口のラインがないか（`stranded`）も Rust で判定し、スナップショットの `NodeView` に入れる。画面は、ゲージの値から判定し直さない
+- 手応え（仕様 5.5）は、起きた回数を Rust で数える（`NodeView` の `shipped` と `relieved`）。画面は、前に描いた状態から増えた分だけを短く見せる。回数は減らないため、途中の状態が届かなくても見落とさない。返る残量は、消える前のラインの `refund` で分かる
 - 操作の失敗は `Result<_, GameError>`。画面の日本語文言は TypeScript 側でエラー種別から決める
 - 乱数はシード付きの自前（`rng.rs` の SplitMix64）。プロトタイプと同じ乱数列にする必要はない
 - ID は型で区別する（`NodeId`、`LineId`）
@@ -57,17 +61,21 @@ SimpleFactoryFlow/
 
 経過時間は 1/30 秒を足し合わせるため、小数の誤差がたまる。日付、過密、作業、送り出し、出現の時刻は `has_passed` で判定し、わずかな誤差を許して、1刻み遅れないようにする。
 
-プロトタイプでは 5 と 6 をノードごとに続けて行い、カイゼンの倍率と仕入れの間隔を小数2〜3桁に、出現の位置を整数に丸める（製品版は丸めない）。結果の細部は一致しなくてよいが、仕様書の規則と難易度の傾向は一致させる。
+プロトタイプでは 5 と 6 をノードごとに続けて行い、カイゼンの倍率と仕入れの間隔を小数2〜3桁に、出現の位置を整数に丸める（製品版は丸めない）。結果の細部は一致しなくてよいが、仕様書の規則と難易度の傾向は一致させる。ノードを出すときに、ほかのノードの見た目やラインとの重なりを避ける規則（仕様 6.1）と、難易度の「難」は、製品版だけにある。
 
 ## 4. ゲームループ
-- 固定刻み 1/30 秒。2倍速は1回あたりの刻みを増やす（刻み幅は変えない）
+- 固定刻み 1/30 秒。速く進めるときは、1回あたりの刻みを増やす（刻み幅は変えない）
+- 1倍速の速さは `balance.json` の `normalSpeed` で決め、`Clock` が実時間に掛ける。`crates/core` の規則は、実時間を知らない。画面の `Playback` も同じ倍率で進むように、スナップショットで渡す
 - Rust のループが実時間をためて必要回数だけ `step()` を呼ぶ。遅れが 0.25 秒を超えた分は捨てる
 - 各回の終わりに、前回から変化があればスナップショットを Tauri v2 の `Channel` で送る。停止中も、配線を変えれば届く
 - スナップショットが届く間隔は一定ではない（実測で毎秒25回ほど）。補間は届いた回数ではなく `elapsedSeconds` を基準にする
-- TypeScript は `requestAnimationFrame` で、表示用の時計（`Playback`）を実時間と再生速度に合わせて進め、その時刻の前後のスナップショットの間を補間して描く
+- TypeScript は `requestAnimationFrame` で、表示用の時計（`Playback`）を実時間、`normalSpeed`、再生速度に合わせて進め、その時刻の前後のスナップショットの間を補間して描く
   - 補間するのは搬送中の物資の位置だけ。ラインやノードはいつも最新の状態で描き、操作をすぐ反映する
+  - 上の帯の時計は、補間しない。スナップショットの `dayProgress` をそのまま針の角度にする。1日の長さを、画面は知らない
   - ベルトの桟は、`Playback` が進めた時間に搬送の速さ（`beltSpeed`）を掛けた距離だけ動かす。物資と同じ時計を使うため、ずれない
   - 物資の表示は最新より最大 0.15 秒（実時間）遅らせる。それより遅れたら、少し速く進めて取り戻す
+- 盤面のどこをどの大きさで写すかは、`Camera` だけが持つ。描画と、ポインタの位置を盤面の座標に直す計算の両方で使うため、拡大しても操作の位置がずれない。拡大は見え方だけの話なので、Rust には伝えない
+- ピンチは、WebKit では `gesturechange`、ほかのブラウザでは Control 付きの `wheel` として届く。両方を受け取る
 - Canvas の画素数は「表示の大きさ × 画素の密度」にし、描画のたびに確かめる。密度の違う画面へ移してもにじまない
 - やり直すときは、前のループが終わるのを待ってから次を始める。始めた直後は1倍速にする
 - 前のゲームの送信済みの分があとから届くことがあるため、`src/bridge` で捨てる
@@ -77,7 +85,8 @@ SimpleFactoryFlow/
 
 ### 画面の切り替え
 - 週末カイゼン、クリア、ゲームオーバーの画面は、届いたスナップショットの `phase` が変わったときだけ開閉する。何を出すかは `contents.ts` が決め、`panel.ts` は `<dialog>` に組み立てるだけにする
-- カイゼンの効果の数値は、`offers` に含めて Rust から渡す。画面には書かない
+- カイゼンの効果の数値と、工程スピードUPで速くなる工程は、`offers` に含めて Rust から渡す。画面には書かない
+- 難易度は、ステージの一覧とスナップショットの `StageSummary`（`difficulty` と `flow`）で渡す。画面は、ステージの選択で難易度ごとに分けて並べる
 - ステージの選択をプレイ中に開くと、速度を 0 にして止め、閉じるときに元の速度へ戻す。入れ違いで週末などに進んでいたら、その画面に替えて速度を戻す
 - 初回の案内も、同じ方法で止めて開く。閉じたときに `mark_tutorial_seen` を呼ぶ。保存できなくても、起動している間は出し直さない
 - 画面が見えなくなったことは、`document` の `visibilitychange` で知る。プレイ中で、何も開いていなければ速度を 0 にする。見えない間に次の週が始まったときも止める
@@ -96,7 +105,7 @@ SimpleFactoryFlow/
 | `start_game` | `stageId`, `seed?`, `onSnapshot`（Channel） | なし。既存のゲームとループは終了させる |
 | `connect_nodes` | `fromId`, `toId` | ラインの ID |
 | `connection_candidates` | `fromId` | 接続できる相手と必要な残量の一覧（ドラッグ中の表示用） |
-| `list_stages` | なし | ステージの一覧（ID、名前、目標出荷数） |
+| `list_stages` | なし | すべての難易度のステージの一覧（ID、名前、目標出荷数、難易度、通る工程）。難易度は ID で決まるため、`start_game` には渡さない |
 | `remove_line` | `lineId` | 即完了か撤去中か |
 | `choose_upgrade` | `upgradeId` | なし |
 | `set_speed` | `speed`（`0` / `1` / `2`） | なし |
@@ -114,7 +123,7 @@ SimpleFactoryFlow/
 - 場所：Tauri の `app_data_dir()` の `records.json`
 - 記録の更新（回数と最短時間）は `crates/core` の `records`、ファイルの読み書きは `src-tauri` の `storage` が受け持つ
 - ゲームのループは、クリアの状態を画面に送る前に記録を残す。画面は、クリアが届いてから記録を読めば、今回の分も入っている。自己ベストを更新したかは、起動時や前のクリアで読んだ記録と比べて決める。最短が今回のタイムでなければ、同時に動く別のアプリが縮めたものなので、更新とは示さない。タイムは、読み直しても末尾の桁まで変わらないようにする（`serde_json` の `float_roundtrip`）
-- 一時ファイル（`records.json.tmp`）に書いてから置き換える。途中で終了しても、前の記録が残る
+- 一時ファイル（`records.json.tmp`）に書いてから置き換える。途中で終了しても、前の記録が残る。一時ファイルは毎回新しく作る。同じ名前のファイルやリンクが先にあれば、開かずに取り除くため、リンク先のファイルを書き換えない
 - 記録は、使うたびにファイルを読み直す。書くときは、保存先のフォルダをロックして（`flock`）、読み直した内容に自分の変更だけを足す。同時に動くアプリが、互いの記録を消さない。1秒待ってもロックを取れなければ、保存できなかったものとして扱う
 - ファイルがあるのに開けないときは、中身が無事かもしれないため、移さず、保存もしない。開けるようになれば、前の記録に、書けなかった分を足して残す
 - 壊れている、版が違う、ありえない値があるときは `records.json.bak` に移して初期値で始める。ファイルは案内を閉じたときに初めてできるため、案内は見たものとして書き直す。前の控えがあれば置き換える。控えに移せなければ、元のファイルを守るため、そのときは保存しない
@@ -128,6 +137,7 @@ SimpleFactoryFlow/
   "stages": { "stage-1": { "clearCount": 2, "bestTimeSeconds": 176.4 } }
 }
 ```
+難のステージは、`stage-1-hard` のように別の ID を持つ。形式は変わらないため、`version` は 1 のまま
 
 ## 7. アプリ設定
 - 表示名 `Simple Factory Flow`、識別子 `com.toshiaki0315.simplefactoryflow`

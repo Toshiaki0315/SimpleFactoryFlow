@@ -1,6 +1,10 @@
 use serde_json::{Value, json};
 
-use super::{BALANCE_JSON, ConfigError, GameConfig, STAGES_JSON};
+use super::{
+    BALANCE_JSON, ConfigError, GameConfig, HARD_BALANCE_JSON, HARD_STAGES_JSON, STAGES_JSON,
+    overlay,
+};
+use crate::difficulty::Difficulty;
 use crate::node::{NodeId, NodeKind};
 
 fn parsed(text: &str) -> Value {
@@ -9,7 +13,7 @@ fn parsed(text: &str) -> Value {
 
 #[test]
 fn 埋め込んだ数値を読み込める() {
-    let balance = GameConfig::embedded().unwrap().balance;
+    let balance = GameConfig::embedded(Difficulty::Easy).unwrap().balance;
     let expected = parsed(BALANCE_JSON);
 
     assert_eq!(balance.world_width, expected["worldWidth"]);
@@ -19,18 +23,18 @@ fn 埋め込んだ数値を読み込める() {
         expected["upgradeBeltSpeedMultiplier"]
     );
     assert_eq!(
-        balance.spawn_weights.packing,
+        balance.spawn_weights[&NodeKind::Packing],
         expected["spawnWeights"]["PACKING"]
     );
     assert_eq!(
-        balance.spawn_areas.shipping.max_x,
+        balance.spawn_areas[&NodeKind::Shipping].max_x,
         expected["spawnAreas"]["SHIPPING"]["maxX"]
     );
 }
 
 #[test]
 fn 埋め込んだステージと初期配置を読み込める() {
-    let config = GameConfig::embedded().unwrap();
+    let config = GameConfig::embedded(Difficulty::Easy).unwrap();
     let expected = parsed(STAGES_JSON);
 
     assert_eq!(
@@ -62,12 +66,20 @@ fn 埋め込んだステージと初期配置を読み込める() {
 
 /// `pointer` の値だけを差し替えた `balance.json` を読み込む。
 fn load_with_balance(pointer: &str, value: Value) -> Result<GameConfig, ConfigError> {
-    GameConfig::from_json(&replaced(BALANCE_JSON, pointer, value), STAGES_JSON)
+    GameConfig::from_json(
+        Difficulty::Easy,
+        &replaced(BALANCE_JSON, pointer, value),
+        STAGES_JSON,
+    )
 }
 
 /// `pointer` の値だけを差し替えた `stages.json` を読み込む。
 fn load_with_stages(pointer: &str, value: Value) -> Result<GameConfig, ConfigError> {
-    GameConfig::from_json(BALANCE_JSON, &replaced(STAGES_JSON, pointer, value))
+    GameConfig::from_json(
+        Difficulty::Easy,
+        BALANCE_JSON,
+        &replaced(STAGES_JSON, pointer, value),
+    )
 }
 
 fn replaced(text: &str, pointer: &str, value: Value) -> String {
@@ -113,7 +125,11 @@ fn invalid_field(result: Result<GameConfig, ConfigError>) -> String {
 
 #[test]
 fn balanceのどの数値も負なら拒否する() {
-    let pointers = number_pointers(&parsed(BALANCE_JSON), "");
+    // ノードの見た目の範囲は、中心から見た位置なので負にもなる
+    let pointers: Vec<_> = number_pointers(&parsed(BALANCE_JSON), "")
+        .into_iter()
+        .filter(|pointer| !pointer.starts_with("/nodeFootprint/"))
+        .collect();
     assert!(!pointers.is_empty());
     assert_eq!(
         accepted(pointers, |p| load_with_balance(p, json!(-1))),
@@ -225,11 +241,11 @@ fn 壊れたjsonはファイル名を添えて拒否する() {
         other => panic!("読み取りエラーになるはず: {other:?}"),
     };
     assert_eq!(
-        file(GameConfig::from_json("{", STAGES_JSON)),
+        file(GameConfig::from_json(Difficulty::Easy, "{", STAGES_JSON)),
         "balance.json"
     );
     assert_eq!(
-        file(GameConfig::from_json(BALANCE_JSON, "{")),
+        file(GameConfig::from_json(Difficulty::Easy, BALANCE_JSON, "{")),
         "stages.json"
     );
 }
@@ -238,16 +254,21 @@ fn 壊れたjsonはファイル名を添えて拒否する() {
 fn 項目の不足を拒否する() {
     let mut balance = parsed(BALANCE_JSON);
     balance.as_object_mut().unwrap().remove("daySeconds");
-    assert!(GameConfig::from_json(&balance.to_string(), STAGES_JSON).is_err());
+    assert!(GameConfig::from_json(Difficulty::Easy, &balance.to_string(), STAGES_JSON).is_err());
 }
 
 #[test]
 fn 知らない項目を拒否する() {
-    for pointer in ["", "/spawnWeights", "/spawnAreas/SUPPLY"] {
+    for pointer in [
+        "",
+        "/spawnWeights",
+        "/spawnAreas/SUPPLY",
+        "/nodeFootprint/0",
+    ] {
         let mut balance = parsed(BALANCE_JSON);
         balance.pointer_mut(pointer).unwrap()["typo"] = json!(1);
         assert!(
-            GameConfig::from_json(&balance.to_string(), STAGES_JSON).is_err(),
+            GameConfig::from_json(Difficulty::Easy, &balance.to_string(), STAGES_JSON).is_err(),
             "balance.json の {pointer}"
         );
     }
@@ -255,7 +276,7 @@ fn 知らない項目を拒否する() {
         let mut stages = parsed(STAGES_JSON);
         stages.pointer_mut(pointer).unwrap()["typo"] = json!(1);
         assert!(
-            GameConfig::from_json(BALANCE_JSON, &stages.to_string()).is_err(),
+            GameConfig::from_json(Difficulty::Easy, BALANCE_JSON, &stages.to_string()).is_err(),
             "stages.json の {pointer}"
         );
     }
@@ -282,6 +303,17 @@ fn 出現範囲の逆転と盤面からのはみ出しを拒否する() {
 }
 
 #[test]
+fn ノードの見た目の範囲の逆転を拒否する() {
+    for pointer in ["/nodeFootprint/0/minX", "/nodeFootprint/2/minY"] {
+        assert_eq!(
+            invalid_field(load_with_balance(pointer, json!(1000))),
+            "nodeFootprint",
+            "{pointer}"
+        );
+    }
+}
+
+#[test]
 fn 強化のはずが遅くなる倍率を拒否する() {
     for field in [
         "upgradeBeltSpeedMultiplier",
@@ -304,6 +336,35 @@ fn 通常より長い_間隔の下限を拒否する() {
         let load = |value| load_with_balance(&format!("/{min}"), json!(value));
         assert_eq!(invalid_field(load(normal + 0.1)), min);
         assert!(load(normal).is_ok());
+    }
+}
+
+#[test]
+fn 時間が進まない1倍速を拒否する() {
+    let load = |value| load_with_balance("/normalSpeed", json!(value));
+    assert_eq!(invalid_field(load(0.0)), "normalSpeed");
+    assert!(load(0.5).is_ok());
+}
+
+#[test]
+fn 警告を出す割合が1以上なら拒否する() {
+    let load = |value| load_with_balance("/overflowWarningRatio", json!(value));
+    assert_eq!(invalid_field(load(1.0)), "overflowWarningRatio");
+    assert!(load(0.99).is_ok());
+    assert!(load(0.0).is_ok(), "0 なら、すぐに警告する");
+}
+
+#[test]
+fn ラインの効果を見分けられない数値を拒否する() {
+    for (field, bad, good) in [
+        ("reliefMinStored", json!(0), json!(1)),
+        ("reliefRatio", json!(1.0), json!(0.99)),
+        ("reliefRatio", json!(-0.1), json!(0.0)),
+        ("reliefSeconds", json!(0), json!(0.1)),
+    ] {
+        let load = |value| load_with_balance(&format!("/{field}"), value);
+        assert_eq!(invalid_field(load(bad)), field);
+        assert!(load(good).is_ok(), "{field}");
     }
 }
 
@@ -360,5 +421,98 @@ fn エラーの文から直す場所が分かる() {
         message(load_with_stages("/initialConnections/0/to", json!("n99"))),
         "初期接続が、存在しないノード n99 を指しています"
     );
-    assert!(message(GameConfig::from_json("{", STAGES_JSON)).starts_with("balance.json を"));
+    assert!(
+        message(GameConfig::from_json(Difficulty::Easy, "{", STAGES_JSON))
+            .starts_with("balance.json を")
+    );
+}
+
+/// `pointer` の値だけを差し替えた、難の数値を読み込む。
+fn load_hard(pointer: &str, value: Value) -> Result<GameConfig, ConfigError> {
+    let balance = overlay(BALANCE_JSON, HARD_BALANCE_JSON).unwrap();
+    GameConfig::from_json(
+        Difficulty::Hard,
+        &replaced(&balance, pointer, value),
+        HARD_STAGES_JSON,
+    )
+}
+
+#[test]
+fn 難は_違うところだけを_易の数値に重ねる() {
+    let easy = GameConfig::embedded(Difficulty::Easy).unwrap().balance;
+    let hard = GameConfig::embedded(Difficulty::Hard).unwrap().balance;
+    let changes = parsed(HARD_BALANCE_JSON);
+    assert_eq!(hard.day_seconds, easy.day_seconds);
+    assert_eq!(
+        hard.initial_max_connections,
+        changes["initialMaxConnections"]
+    );
+    assert_eq!(
+        hard.spawn_weights[&NodeKind::Assembly],
+        changes["spawnWeights"]["ASSEMBLY"]
+    );
+    assert_eq!(
+        hard.spawn_assembly_interval,
+        changes["spawnAssemblyInterval"].as_f64()
+    );
+    assert_eq!(easy.spawn_assembly_interval, None);
+}
+
+#[test]
+fn 難のどの数値も負なら拒否する() {
+    let pointers = number_pointers(&parsed(HARD_BALANCE_JSON), "");
+    assert!(!pointers.is_empty());
+    assert_eq!(accepted(pointers, |p| load_hard(p, json!(-1))), NONE);
+    assert_eq!(
+        invalid_field(load_hard("/spawnAssemblyInterval", json!(0))),
+        "spawnAssemblyInterval"
+    );
+}
+
+#[test]
+fn 通る工程と_数値のある工程が食い違えば拒否する() {
+    let area = json!({ "minX": 1, "maxX": 2, "minY": 1, "maxY": 2 });
+    for (field, value) in [("spawnWeights", json!(1)), ("spawnAreas", area)] {
+        // 易に、通らない組立がある
+        let mut table = parsed(BALANCE_JSON)[field].clone();
+        table["ASSEMBLY"] = value;
+        let result = load_with_balance(&format!("/{field}"), table);
+        assert_eq!(invalid_field(result), field);
+        // 難に、通る組立がない
+        let table = parsed(BALANCE_JSON)[field].clone();
+        assert_eq!(invalid_field(load_hard(&format!("/{field}"), table)), field);
+    }
+    let mut balance = parsed(BALANCE_JSON);
+    balance["spawnAssemblyInterval"] = json!(1.0);
+    let result = GameConfig::from_json(Difficulty::Easy, &balance.to_string(), STAGES_JSON);
+    assert_eq!(invalid_field(result), "spawnAssemblyInterval");
+    assert_eq!(
+        invalid_field(load_hard("/spawnAssemblyInterval", Value::Null)),
+        "spawnAssemblyInterval"
+    );
+}
+
+#[test]
+fn 通らない工程の初期ノードを拒否する() {
+    assert_eq!(
+        invalid_field(load_with_stages("/initialNodes/1/type", json!("ASSEMBLY"))),
+        "initialNodes[1]"
+    );
+}
+
+#[test]
+fn 重ねる数値が壊れていたら_ファイル名を添えて拒否する() {
+    for broken in ["{", "[]"] {
+        let error = overlay(BALANCE_JSON, broken).unwrap_err();
+        assert!(
+            error.to_string().starts_with("hard-balance.json を"),
+            "{error}"
+        );
+    }
+    let balance = overlay(BALANCE_JSON, HARD_BALANCE_JSON).unwrap();
+    let error = GameConfig::from_json(Difficulty::Hard, &balance, "{").unwrap_err();
+    assert!(
+        error.to_string().starts_with("hard-stages.json を"),
+        "{error}"
+    );
 }

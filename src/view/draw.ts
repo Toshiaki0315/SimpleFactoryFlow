@@ -2,14 +2,18 @@
 import type { NodeKind } from "../generated/NodeKind";
 import { type BoardFit, NODE_RADIUS, type Point, type Size } from "./board";
 import { drawItemIcon, drawNodeIcon } from "./icons";
-import { circle, polygon } from "./path";
+import { circle, type Dot, polygon } from "./path";
 import type {
   ArrowShape,
+  FloatShape,
   ItemShape,
   LineShape,
+  MovingShape,
   NodeShape,
   PreviewShape,
+  PulseShape,
   Scene,
+  Segment,
   TargetShape,
 } from "./scene";
 
@@ -32,27 +36,45 @@ const FONT = "system-ui, sans-serif";
 const GRID_STEP = 60;
 
 /** ベルトの幅。両脇の枠を含む。指しているラインは `BELT_HOVER` だけ太くする。 */
-const BELT_WIDTH = 20;
-const BELT_HOVER = 8;
+const BELT_WIDTH = 15;
+const BELT_HOVER = 6;
 /** ベルトの片側の、枠の太さ。 */
-const BELT_FRAME = 3;
+const BELT_FRAME = 2.25;
+
+/** 途切れるラインを切り抜く、中心から片側の幅。指しているベルトと、物資の縁取りまで含める。 */
+const VISIBLE_REACH = 20;
 
 /** ベルトを横切る桟の、太さと間。撤去中は、ベルトを `DRAINING_DASH` で途切れさせる。 */
-const SLAT_DASH = [2, 12] as const;
-const DRAINING_DASH = [10, 8] as const;
+const SLAT_DASH = [1.5, 9] as const;
+const DRAINING_DASH = [7.5, 6] as const;
+/** 撤去中のラインの濃さ。 */
+const DRAINING_ALPHA = 0.35;
+/** ノードの下を通る区間の、両ふちの点線。 */
+const UNDER_DASH = [2, 3] as const;
 
 /** 物資の大きさ。中心から縁までの長さ。 */
-const MOVING_SIZE = 15;
-const STOCK_SIZE = 6;
+const MOVING_SIZE = 11.25;
+const STOCK_SIZE = 4.5;
 
 /** 過密ゲージの半径。ノードの形の外側に置く。 */
-const GAUGE_RADIUS = NODE_RADIUS + 9;
+const GAUGE_RADIUS = NODE_RADIUS + 7;
+
+const LABEL_FONT = `700 11px ${FONT}`;
+/** 名札の右端と、文字の下端。真上は警告、右は送り出しの矢印が使うため、左上に置く。 */
+const LABEL_AT: Point = { x: -19, y: -28 };
 
 /** つなげる相手を囲む輪の半径。過密ゲージの外側に置く。 */
 const TARGET_RADIUS = GAUGE_RADIUS + 6;
 
 /** ゲームオーバーの原因のまわりを塗る半径。保管中の物資まで含める。 */
-const CAUSE_RADIUS = NODE_RADIUS + 32;
+const CAUSE_RADIUS = NODE_RADIUS + 27;
+
+/** 線の効果の輪の、広がり始めの半径と、広がる長さ。 */
+const PULSE_RADIUS = GAUGE_RADIUS;
+const PULSE_SPREAD = 18;
+
+/** 手応えの文が、浮かび上がる高さ。 */
+const FLOAT_RISE = 18;
 
 /** 強調した矢印が点滅する速さ（ラジアン／秒）。 */
 const BLINK_SPEED = 8;
@@ -88,8 +110,13 @@ export function drawScene(
   // 強調した矢印が、ほかの矢印に隠れないようにする
   const arrows = [...scene.arrows].sort((a, b) => Number(a.emphasized) - Number(b.emphasized));
   for (const arrow of arrows) drawArrow(context, arrow, motion?.seconds);
-  for (const item of scene.items) drawItem(context, item, MOVING_SIZE);
+  for (const item of scene.items) drawMoving(context, item);
+  const moving = motion !== undefined;
+  for (const pulse of scene.pulses) drawPulse(context, pulse, moving);
   for (const node of scene.nodes) drawNode(context, node);
+  // 近くのノードに隠れないようにする
+  for (const { noExit } of scene.nodes) if (noExit) drawNoExit(context, noExit);
+  for (const float of scene.floats) drawFloat(context, float, moving);
   if (scene.preview?.note !== undefined) {
     const { to, note } = scene.preview;
     drawTag(context, { x: to.x, y: to.y - TARGET_RADIUS - 24 }, note, previewColor(scene.preview));
@@ -119,11 +146,15 @@ function drawBackground(context: Context, pixels: Size, fit: BoardFit): void {
 function drawLine(context: Context, line: LineShape, travel: number): void {
   const width = BELT_WIDTH + (line.hovered ? BELT_HOVER : 0);
   context.save();
+  if (line.passing) {
+    for (const part of line.passing.hidden) drawUnder(context, part, line);
+    clipTo(context, line.passing.visible);
+  }
   context.beginPath();
   context.moveTo(line.from.x, line.from.y);
   context.lineTo(line.to.x, line.to.y);
   if (line.draining) {
-    context.globalAlpha = 0.35;
+    context.globalAlpha = DRAINING_ALPHA;
     context.setLineDash([...DRAINING_DASH]);
   }
   context.strokeStyle = line.color;
@@ -141,6 +172,52 @@ function drawLine(context: Context, line: LineShape, travel: number): void {
   context.restore();
 }
 
+/** 下を通っている区間を、ベルトの薄い影と、両ふちの細い点線で示す。 */
+function drawUnder(context: Context, { from, to }: Segment, line: LineShape): void {
+  context.save();
+  context.beginPath();
+  context.moveTo(from.x, from.y);
+  context.lineTo(to.x, to.y);
+  context.strokeStyle = BELT;
+  context.lineWidth = BELT_WIDTH;
+  context.globalAlpha = 0.12;
+  context.stroke();
+
+  // 点線は、ベルトの枠の中央に重ねる
+  const { x, y } = across(from, to, (BELT_WIDTH - BELT_FRAME) / 2);
+  context.beginPath();
+  for (const side of [1, -1]) {
+    context.moveTo(from.x + x * side, from.y + y * side);
+    context.lineTo(to.x + x * side, to.y + y * side);
+  }
+  context.setLineDash([...UNDER_DASH]);
+  context.strokeStyle = line.color;
+  context.lineWidth = 1.5;
+  context.globalAlpha = line.draining ? DRAINING_ALPHA : 1;
+  context.stroke();
+  context.restore();
+}
+
+/** 区間を横切る向きの、長さ `reach` のずれ。 */
+function across(from: Point, to: Point, reach: number): Point {
+  const ratio = reach / Math.hypot(to.x - from.x, to.y - from.y);
+  return { x: (from.y - to.y) * ratio, y: (to.x - from.x) * ratio };
+}
+
+/** このあとに描くものを、ラインの見せる区間だけに切り抜く。 */
+function clipTo(context: Context, parts: readonly Segment[]): void {
+  context.beginPath();
+  for (const { from, to } of parts) {
+    const { x, y } = across(from, to, VISIBLE_REACH);
+    context.moveTo(from.x + x, from.y + y);
+    context.lineTo(to.x + x, to.y + y);
+    context.lineTo(to.x - x, to.y - y);
+    context.lineTo(from.x - x, from.y - y);
+    context.closePath();
+  }
+  context.clip();
+}
+
 /** つなげる相手を、ノードの外側の輪で示す。 */
 function drawTarget(context: Context, target: TargetShape): void {
   context.save();
@@ -152,6 +229,36 @@ function drawTarget(context: Context, target: TargetShape): void {
   context.globalAlpha = 1;
   context.lineWidth = target.hovered ? 4 : 2;
   context.stroke();
+  context.restore();
+}
+
+/** 線が効いたノードから、輪を1回広げる。動かさないときは、広がる途中の大きさで示す。 */
+function drawPulse(context: Context, { x, y, progress }: PulseShape, moving: boolean): void {
+  context.save();
+  circle(context, x, y, PULSE_RADIUS + PULSE_SPREAD * (moving ? progress : 0.5));
+  context.globalAlpha = moving ? 1 - progress : 1;
+  context.strokeStyle = GO;
+  context.lineWidth = 5;
+  context.stroke();
+  context.restore();
+}
+
+/** 手応えの文を、浮かび上がらせながら消す。 */
+function drawFloat(context: Context, float: FloatShape, moving: boolean): void {
+  const { x, y, text, progress } = float;
+  const top = moving ? y - FLOAT_RISE * progress : y;
+  context.save();
+  // 前半は、はっきり読ませる
+  context.globalAlpha = moving ? Math.min(1, 2 * (1 - progress)) : 1;
+  context.font = `700 16px ${FONT}`;
+  context.textAlign = "center";
+  context.lineJoin = "round";
+  // ほかのラインと重なっても読めるように、文字の間まで埋める
+  context.lineWidth = 10;
+  context.strokeStyle = PAPER;
+  context.strokeText(text, x, top);
+  context.fillStyle = GO;
+  context.fillText(text, x, top);
   context.restore();
 }
 
@@ -208,16 +315,24 @@ function drawArrow(context: Context, arrow: ArrowShape, seconds: number | undefi
     context.globalAlpha = 0.8 + 0.2 * wave;
   }
   polygon(context, [
-    [9, 0],
-    [-7, -8],
-    [-7, 8],
+    [6.75, 0],
+    [-5.25, -6],
+    [-5.25, 6],
   ]);
   // 強調しない矢印も、同じ色のラインに埋もれないように縁取る
   context.fillStyle = arrow.emphasized ? WHITE : arrow.color;
   context.strokeStyle = arrow.emphasized ? arrow.color : PAPER;
-  context.lineWidth = 2;
+  context.lineWidth = 1.5;
   context.fill();
   context.stroke();
+  context.restore();
+}
+
+/** 搬送中の物資を、ベルトと同じ区間だけに描く。 */
+function drawMoving(context: Context, item: MovingShape): void {
+  context.save();
+  if (item.visible) clipTo(context, item.visible);
+  drawItem(context, item, MOVING_SIZE);
   context.restore();
 }
 
@@ -232,44 +347,61 @@ function drawNode(context: Context, node: NodeShape): void {
   context.save();
   context.translate(node.x, node.y);
   // 赤は黒より明るいため、色が分からないと薄く見える。その分を太さで補う
-  context.strokeStyle = node.overflow > 0 ? ALERT : INK;
-  context.lineWidth = node.overflow > 0 ? 6 : 4;
+  context.strokeStyle = node.warned ? ALERT : INK;
+  context.lineWidth = node.warned ? 4.5 : 3;
   context.lineJoin = "round";
   context.fillStyle = WHITE;
   outline(context, node.kind);
   context.fill();
   context.stroke();
-  drawNodeIcon(context, node.kind);
+  drawNodeIcon(context, node.kind, NODE_RADIUS);
 
   drawLabel(context, node);
-  if (node.overflow > 0) drawGauge(context, node.overflow);
+  if (node.overflow > 0) drawGauge(context, node);
+  if (node.warned) drawWarning(context);
   context.restore();
 
   for (const item of node.stock) drawItem(context, item, STOCK_SIZE);
 }
 
 /** 名札を書く。満杯なら塗った札にして、色が分からなくても見分けられるようにする。 */
-function drawLabel(context: Context, { label, full }: NodeShape): void {
-  // 真上は警告、右は送り出しの矢印が使うため、左上に置く
-  const [right, baseline] = [-20, -36];
-  context.font = `700 11px ${FONT}`;
+function drawLabel(context: Context, { label, full, warned }: NodeShape): void {
+  context.font = LABEL_FONT;
   context.textAlign = "right";
   context.strokeStyle = PAPER;
   if (full) {
-    const width = context.measureText(label).width + 10;
-    context.beginPath();
-    context.roundRect(right + 5 - width, baseline - 12, width, 16, 4);
-    context.fillStyle = ALERT;
-    context.stroke();
-    context.fill();
-    context.fillStyle = WHITE;
-  } else {
-    // 暗いベルトと重なっても読めるように、文字の間まで埋める
-    context.lineWidth = 7;
-    context.strokeText(label, right, baseline);
-    context.fillStyle = LABEL;
+    drawBadge(context, LABEL_AT, label, warned ? ALERT : LABEL);
+    return;
   }
-  context.fillText(label, right, baseline);
+  // 暗いベルトと重なっても読めるように、文字の間まで埋める
+  context.lineWidth = 7;
+  context.strokeText(label, LABEL_AT.x, LABEL_AT.y);
+  context.fillStyle = LABEL;
+  context.fillText(label, LABEL_AT.x, LABEL_AT.y);
+}
+
+/** 出口のラインがないことを知らせる札を、`at` を中心に描く。 */
+function drawNoExit(context: Context, at: Point): void {
+  const text = "出口なし";
+  context.save();
+  context.font = LABEL_FONT;
+  context.textAlign = "right";
+  context.strokeStyle = PAPER;
+  drawBadge(context, { x: at.x + context.measureText(text).width / 2, y: at.y + 4 }, text, INK);
+  context.restore();
+}
+
+/** 塗った札に白い文字を書く。`x` は文字の右端、`y` は下端。文字の設定は、名札のものを使う。 */
+function drawBadge(context: Context, { x, y }: Point, text: string, color: string): void {
+  const width = context.measureText(text).width + 10;
+  context.beginPath();
+  context.roundRect(x + 5 - width, y - 12, width, 16, 4);
+  context.lineWidth = 4;
+  context.stroke();
+  context.fillStyle = color;
+  context.fill();
+  context.fillStyle = WHITE;
+  context.fillText(text, x, y);
 }
 
 /** 工程ごとの、ノードの外形をたどる。 */
@@ -281,41 +413,55 @@ function outline(context: Context, kind: NodeKind): void {
       break;
     case "PROCESS":
       polygon(context, [
-        [0, -r - 2],
-        [r + 2, 0],
-        [0, r + 2],
-        [-r - 2, 0],
+        [0, -r - 1.5],
+        [r + 1.5, 0],
+        [0, r + 1.5],
+        [-r - 1.5, 0],
       ]);
+      break;
+    case "ASSEMBLY":
+      // 真上を頂点にした五角形
+      polygon(
+        context,
+        Array.from({ length: 5 }, (_, i): Dot => {
+          const angle = (i / 5) * Math.PI * 2 - Math.PI / 2;
+          return [Math.cos(angle) * (r + 2), Math.sin(angle) * (r + 2)];
+        }),
+      );
       break;
     case "PACKING":
       polygon(context, [
-        [0, -r - 2],
-        [r + 2, r - 6],
-        [-r - 2, r - 6],
+        [0, -r - 1.5],
+        [r + 1.5, r - 4.5],
+        [-r - 1.5, r - 4.5],
       ]);
       break;
     case "SHIPPING":
       context.beginPath();
-      context.rect(-r + 3, -r + 3, (r - 3) * 2, (r - 3) * 2);
+      context.rect(-r + 2.25, -r + 2.25, (r - 2.25) * 2, (r - 2.25) * 2);
       break;
   }
 }
 
-/** 過密ゲージを、真上から右回りの円弧と警告アイコンで描く。 */
-function drawGauge(context: Context, overflow: number): void {
+/** 過密ゲージを、真上から右回りの円弧で描く。警告するまでは、目立たせない。 */
+function drawGauge(context: Context, { overflow, warned }: NodeShape): void {
   const top = -Math.PI / 2;
-  context.strokeStyle = ALERT;
-  context.lineWidth = 5;
+  context.strokeStyle = warned ? ALERT : LABEL;
+  context.lineWidth = warned ? 5 : 3;
   context.beginPath();
   context.arc(0, 0, GAUGE_RADIUS, top, top + Math.PI * 2 * overflow);
   context.stroke();
+}
 
-  context.translate(0, -GAUGE_RADIUS - 5);
+/** 警告アイコンを、過密ゲージの上に描く。 */
+function drawWarning(context: Context): void {
+  context.translate(0, -GAUGE_RADIUS - 6);
   polygon(context, [
     [0, -9],
     [9, 7],
     [-9, 7],
   ]);
+  context.strokeStyle = ALERT;
   context.lineWidth = 3;
   context.fillStyle = ALERT;
   context.fill();

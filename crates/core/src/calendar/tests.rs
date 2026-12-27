@@ -1,4 +1,5 @@
 use crate::config::GameConfig;
+use crate::difficulty::Difficulty;
 use crate::item::ItemKind;
 use crate::node::NodeKind;
 use crate::state::{Game, Phase};
@@ -50,6 +51,44 @@ fn 一日の長さが刻みで割り切れなくても_日付がずれない() {
     game.balance.days_per_week = 1000;
     run(&mut game, 0.11 * 100.5);
     assert_eq!(date(&game), (1, 101));
+}
+
+#[test]
+fn 一日の進み具合は_0から1へ進み_次の日にまた0へ戻る() {
+    let mut game = weekly_game(&[]);
+    assert_eq!(game.day_progress(), 0.0);
+    for day in 1..=2 {
+        for (part, seconds) in [(0.25, DAY / 4.0), (0.75, DAY / 2.0)] {
+            run(&mut game, seconds);
+            assert_eq!(game.day(), day);
+            assert!((game.day_progress() - part).abs() < 0.02, "{part}");
+        }
+        run(&mut game, DAY / 4.0);
+        assert!(game.day_progress() < 0.02);
+    }
+}
+
+#[test]
+fn 週末は_最終日が終わったところを示す() {
+    let mut game = weekly_game(&[]);
+    run(&mut game, WEEK + MARGIN);
+    assert_eq!(game.phase(), Phase::Upgrade);
+    assert_eq!(game.day_progress(), 1.0);
+    game.choose_upgrade(Upgrade::ConveyorStock).unwrap();
+    assert!(game.day_progress() < 0.02);
+}
+
+#[test]
+fn 一日の進み具合は_刻みで割り切れなくても_0から1に収まる() {
+    for seconds in [0.1, 0.11] {
+        let mut game = weekly_game(&[]);
+        game.balance.day_seconds = seconds;
+        game.balance.days_per_week = 1000;
+        for _ in 0..1000 {
+            game.step();
+            assert!((0.0..=1.0).contains(&game.day_progress()));
+        }
+    }
 }
 
 #[test]
@@ -157,7 +196,7 @@ fn 選んだ種類によらず週が変わる() {
 
 #[test]
 fn 本番の数値で_日付と週末がちょうどの刻みで切り替わる() {
-    let mut config = GameConfig::embedded().unwrap();
+    let mut config = GameConfig::embedded(Difficulty::Easy).unwrap();
     config.balance.overflow_duration = f64::INFINITY;
     config.stages[0].target_shipped = u32::MAX;
     let day = ticks(config.balance.day_seconds);

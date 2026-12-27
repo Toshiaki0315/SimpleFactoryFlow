@@ -16,24 +16,28 @@ use crate::storage::Storage;
 
 /// アプリに1つだけ置く。同時に動くゲームは1つまで。
 pub struct Session {
-    config: GameConfig,
+    /// 難易度ごとの設定。
+    configs: Vec<GameConfig>,
     storage: Arc<Storage>,
     current: Mutex<Option<GameLoop>>,
 }
 
 impl Session {
     /// クリアしたら `storage` に記録を残す。
-    pub fn new(config: GameConfig, storage: Arc<Storage>) -> Self {
+    pub fn new(configs: Vec<GameConfig>, storage: Arc<Storage>) -> Self {
         Self {
-            config,
+            configs,
             storage,
             current: Mutex::new(None),
         }
     }
 
-    /// 選べるステージの一覧。
+    /// 選べるステージの一覧。難易度ごとにまとめて並べる。
     pub fn stages(&self) -> Vec<StageSummary> {
-        self.config.stages.iter().map(StageSummary::from).collect()
+        self.configs
+            .iter()
+            .flat_map(GameConfig::summaries)
+            .collect()
     }
 
     /// ゲームを1倍速で始める。前のゲームがあれば、ループごと終わらせる。
@@ -45,14 +49,19 @@ impl Session {
         seed: u64,
         send: impl FnMut(Snapshot) -> bool + Send + 'static,
     ) -> Result<(), GameError> {
-        let game = Game::new(&self.config, stage, seed)?;
+        let config = self
+            .configs
+            .iter()
+            .find(|config| config.stages.iter().any(|each| each.id == *stage))
+            .ok_or(GameError::UnknownStage)?;
+        let game = Game::new(config, stage, seed)?;
         // 同時に呼ばれても2つ動かないように、入れ替えが終わるまでロックを持つ
         let mut current = lock(&self.current);
         if let Some(previous) = current.take() {
             previous.stop();
         }
         *current = Some(GameLoop::spawn(
-            Play::new(game),
+            Play::new(game, config.balance.normal_speed),
             Arc::clone(&self.storage),
             send,
         ));
@@ -93,10 +102,10 @@ struct Play {
 }
 
 impl Play {
-    fn new(game: Game) -> Self {
+    fn new(game: Game, normal_speed: f64) -> Self {
         Self {
             game,
-            clock: Clock::default(),
+            clock: Clock::new(normal_speed),
             speed: Speed::Normal,
         }
     }

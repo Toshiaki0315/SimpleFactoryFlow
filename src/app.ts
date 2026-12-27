@@ -1,4 +1,5 @@
 import * as game from "./bridge/game";
+import type { Difficulty } from "./generated/Difficulty";
 import type { Records } from "./generated/Records";
 import type { Snapshot } from "./generated/Snapshot";
 import type { Speed } from "./generated/Speed";
@@ -20,13 +21,18 @@ import { Hud, type HudParts } from "./ui/hud";
 import { messageOf } from "./ui/messages";
 import { Notice } from "./ui/notice";
 import { Panel } from "./ui/panel";
+import { ZoomControl, type ZoomParts } from "./ui/zoom";
 import { BoardScreen } from "./view/screen";
+
+/** 起動したときに選んでおく難易度。 */
+const FIRST_DIFFICULTY: Difficulty = "EASY";
 
 /** 画面の部品。 */
 export interface AppParts {
   readonly canvas: HTMLCanvasElement;
   readonly notice: HTMLElement;
   readonly hud: HudParts;
+  readonly zoom: ZoomParts;
   /** ステージの選択を開くボタン。 */
   readonly menu: HTMLButtonElement;
   readonly dialog: HTMLDialogElement;
@@ -46,7 +52,7 @@ export class App {
   /** 進行中のゲームの、最後に届いた状態。 */
   #latest: Snapshot | undefined;
 
-  constructor({ canvas, notice, hud, menu, dialog }: AppParts) {
+  constructor({ canvas, notice, hud, zoom, menu, dialog }: AppParts) {
     this.#notice = new Notice(notice);
     this.#screen = new BoardScreen(canvas);
     this.#wiring = new Wiring(game, (message) => {
@@ -70,11 +76,17 @@ export class App {
       this.#act(action);
     });
     this.#screen.overlay = () => this.#wiring.overlay;
-    listenPointer(canvas, (offset) => this.#screen.locate(offset), this.#wiring);
-    listenKeys(window, () => this.#operable, this.#speed, this.#wiring);
+    const repoint = listenPointer(canvas, this.#screen, this.#wiring);
+    listenKeys(window, () => this.#operable, this.#speed, this.#wiring, this.#screen);
+    const zoomControl = new ZoomControl(zoom, this.#screen);
+    this.#screen.moved = (scale) => {
+      zoomControl.show(scale);
+      repoint();
+    };
     menu.addEventListener("click", () => {
       if (this.#latest && this.#operable) {
-        this.#interrupt(stagePanel(this.#stages, this.#latest.stage.id));
+        const { id, difficulty } = this.#latest.stage;
+        this.#interrupt(stagePanel(this.#stages, difficulty, id));
       }
     });
     document.addEventListener("visibilitychange", this.#pauseIfHidden);
@@ -89,7 +101,7 @@ export class App {
       return;
     }
     await this.#loadRecords();
-    this.#panel.show(stagePanel(this.#stages));
+    this.#panel.show(stagePanel(this.#stages, FIRST_DIFFICULTY));
   }
 
   /** ステージを始める。進行中のゲームがあれば終わらせる。始められなければ、そのゲームの表示に戻す。 */
@@ -136,10 +148,12 @@ export class App {
     if (snapshot.phase === before) return;
     // メニューを開くのと入れ違いに週末などへ進んだら、止めた速度を戻しておく
     this.#speed.restore();
+    // 原因のノードが、画面の外に隠れないようにする
+    if (snapshot.phase === "GAMEOVER") this.#screen.showAll();
     if (snapshot.phase === "CLEAR") void this.#showClear(snapshot);
     else this.#showPhase(snapshot);
     if (snapshot.phase !== "PLAYING") return;
-    if (this.#records?.tutorialSeen === false) this.#interrupt(guidePanel());
+    if (this.#records?.tutorialSeen === false) this.#interrupt(guidePanel(snapshot.stage));
     this.#pauseIfHidden();
   };
 
@@ -210,12 +224,21 @@ export class App {
         void this.open();
         break;
       case "stages":
-        this.#panel.show(stagePanel(this.#stages));
+        this.#showStages(this.#latest?.stage.difficulty ?? FIRST_DIFFICULTY);
+        break;
+      case "difficulty":
+        this.#showStages(action.difficulty);
         break;
       case "resume":
         this.#resume();
         break;
     }
+  }
+
+  /** その難易度のステージを並べる。プレイ中なら、ゲームに戻れるようにする。 */
+  #showStages(difficulty: Difficulty): void {
+    const playing = this.#latest?.phase === "PLAYING" ? this.#latest.stage.id : undefined;
+    this.#panel.show(stagePanel(this.#stages, difficulty, playing));
   }
 
   /** 続けて押せないように画面を閉じて待ち、断られたら `reopen` で開き直す。 */

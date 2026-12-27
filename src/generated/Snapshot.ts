@@ -24,6 +24,14 @@ week: number,
  */
 day: number, 
 /**
+ * 1週の日数。
+ */
+daysPerWeek: number, 
+/**
+ * 今の日が、どこまで進んだか。0 から 1。
+ */
+dayProgress: number, 
+/**
  * 出荷数。
  */
 shippedCount: number, 
@@ -32,9 +40,21 @@ shippedCount: number,
  */
 conveyorStock: number, 
 /**
+ * 持っているコンベアの全量。残量と、ラインに使っている分を合わせた数。
+ */
+conveyorTotal: number, 
+/**
+ * 線1本の平均の残量。つなげる組がなければ `None`。
+ */
+averageLineCost: number | null, 
+/**
  * 接続数の上限。撤去中のラインも接続数に数える。
  */
 maxConnections: number, 
+/**
+ * 1倍速のとき、実時間に対してゲーム内の時間が進む倍率。
+ */
+normalSpeed: number, 
 /**
  * 搬送の速さ（px／ゲーム内の秒）。どのラインも同じ。
  */

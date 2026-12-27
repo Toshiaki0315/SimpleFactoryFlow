@@ -45,12 +45,20 @@
 
   // 数値の正は data/balance.json と data/stages.json。テストで一致を検証している。
   const CONFIG = {
+    // 製品版の時計だけで使う。この版は、1倍なら実時間と同じ速さで進む
+    NORMAL_SPEED: 1.5,
     WORLD_WIDTH: 1200,
     WORLD_HEIGHT: 680,
     DAY_SECONDS: 15,
     DAYS_PER_WEEK: 7,
     OVERFLOW_DURATION: 25,
     OVERFLOW_COOLDOWN_RATE: 0.35,
+    // 製品版の表示だけで使う。この版の画面は、ゲージが出たらすぐ赤くする
+    OVERFLOW_WARNING_RATIO: 0.1,
+    // 製品版の「線の効果」の表示だけで使う
+    RELIEF_MIN_STORED: 3,
+    RELIEF_RATIO: 0.5,
+    RELIEF_SECONDS: 10,
     DISPATCH_INTERVAL: 0.55,
     BASE_BELT_SPEED: 155,
     STOCK_UNIT_PIXELS: 35,
@@ -77,6 +85,13 @@
       SHIPPING: { minX: 960, maxX: 1090, minY: 120, maxY: 560 },
     },
     SPAWN_MIN_DISTANCE: 90,
+    // 製品版が出す場所を選ぶときだけ使う。この版は、ラインや名札との重なりを避けない
+    SPAWN_LINE_CLEARANCE: 45,
+    NODE_FOOTPRINT: [
+      { minX: -31, maxX: 31, minY: -31, maxY: 31 },
+      { minX: -90, maxX: 11, minY: -45, maxY: -23 },
+      { minX: -30, maxX: 30, minY: 31, maxY: 41 },
+    ],
     SPAWN_MAX_ATTEMPTS: 40,
     SPAWN_SUPPLY_INTERVAL: 3.4,
     SPAWN_PROCESS_INTERVAL: 2.6,

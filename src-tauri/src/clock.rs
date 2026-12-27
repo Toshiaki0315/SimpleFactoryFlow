@@ -31,7 +31,7 @@ impl<'de> Deserialize<'de> for Speed {
 }
 
 impl Speed {
-    /// 実時間に対する、ゲーム内の時間の倍率。
+    /// 1倍速に対する倍率。
     fn factor(self) -> f64 {
         match self {
             Self::Paused => 0.0,
@@ -42,16 +42,25 @@ impl Speed {
 }
 
 /// 経過した実時間をためて、刻みの数に直す。
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Clock {
+    /// 1倍速のときの、実時間に対する倍率。
+    normal_speed: f64,
     /// まだ刻みにしていない、ゲーム内の時間（秒）。
     pending: f64,
 }
 
 impl Clock {
+    pub fn new(normal_speed: f64) -> Self {
+        Self {
+            normal_speed,
+            pending: 0.0,
+        }
+    }
+
     /// 実時間が `elapsed` だけ過ぎたときに、進める刻みの数を返す。端数は次に持ち越す。
     pub fn ticks(&mut self, elapsed: Duration, speed: Speed) -> u32 {
-        self.pending += elapsed.as_secs_f64().min(MAX_DELAY) * speed.factor();
+        self.pending += elapsed.as_secs_f64().min(MAX_DELAY) * self.normal_speed * speed.factor();
         let ticks = (self.pending / TICK_SECONDS).floor();
         self.pending -= ticks * TICK_SECONDS;
         ticks as u32

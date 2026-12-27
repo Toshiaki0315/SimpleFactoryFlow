@@ -8,10 +8,32 @@ function tagOf(id: string): string {
   return new RegExp(`<[^>]*\\bid="${id}"[^>]*>`).exec(page)?.[0] ?? "";
 }
 
+test("時計の上に「今日」と見出しを付ける", () => {
+  expect(page).toMatch(/<span>今日<\/span>\s*<div id="clock">/);
+});
+
 describe("読み上げ", () => {
   test("盤面に、読み上げる名前がある", () => {
     expect(tagOf("board")).toContain('role="img"');
     expect(tagOf("board")).toMatch(/aria-label="[^"]+"/);
+  });
+
+  test("カレンダーと時計は、まとめて1つの絵として読み上げる", () => {
+    expect(tagOf("date")).toContain('role="img"');
+  });
+
+  test("コンベア残量のゲージは、名前の付いた量として読み上げる", () => {
+    const belt = tagOf("belt");
+    expect(belt).toContain('role="meter"');
+    expect(belt).toContain('aria-label="コンベア残量"');
+    expect(belt).toContain('aria-valuemin="0"');
+  });
+
+  test("盤面の拡大縮小のボタンは、記号ではなく働きを読み上げる", () => {
+    expect(tagOf("zoom")).toContain('aria-label="盤面の大きさ"');
+    expect(tagOf("zoom-out")).toContain('aria-label="縮小"');
+    expect(tagOf("zoom-in")).toContain('aria-label="拡大"');
+    expect(tagOf("zoom-all")).toContain('title="100% に戻す（0）"');
   });
 
   test("すべてのボタンに文字があり、ステージのボタンは画面を開くと伝える", () => {

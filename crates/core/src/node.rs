@@ -7,37 +7,37 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::InitialNode;
 use crate::item::{Item, ItemKind};
+use crate::relief::ReliefWatch;
 
 /// ノードの種類。工程の順に並べる。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum NodeKind {
     Supply,
     Process,
+    /// 難だけにある、生産の2段階目。
+    Assembly,
     Packing,
     Shipping,
 }
 
 impl NodeKind {
     /// 工程の順に並べた全種類。
-    pub const ALL: [Self; 4] = [Self::Supply, Self::Process, Self::Packing, Self::Shipping];
-
-    /// 次の工程を返す。最後の工程なら `None`。
-    pub fn next(self) -> Option<Self> {
-        match self {
-            Self::Supply => Some(Self::Process),
-            Self::Process => Some(Self::Packing),
-            Self::Packing => Some(Self::Shipping),
-            Self::Shipping => None,
-        }
-    }
+    pub const ALL: [Self; 5] = [
+        Self::Supply,
+        Self::Process,
+        Self::Assembly,
+        Self::Packing,
+        Self::Shipping,
+    ];
 
     /// この工程が作る物資。出荷は何も作らない。
     pub fn product(self) -> Option<ItemKind> {
         match self {
             Self::Supply => Some(ItemKind::Raw),
             Self::Process => Some(ItemKind::Processed),
+            Self::Assembly => Some(ItemKind::Assembled),
             Self::Packing => Some(ItemKind::Packed),
             Self::Shipping => None,
         }
@@ -72,6 +72,13 @@ pub struct Node {
     pub output: VecDeque<Item>,
     /// 過密ゲージ。1 で満了する。
     pub overflow: f64,
+    /// 過密を警告しているか。
+    pub warned: bool,
+    /// 出荷した数。
+    pub shipped: u32,
+    /// 引いたラインが効いて、滞留が減った回数。
+    pub relieved: u32,
+    pub(crate) relief: Option<ReliefWatch>,
     pub(crate) work_timer: f64,
     pub(crate) dispatch_timer: f64,
     /// 次に送る順番。このノードから出るラインを、接続した順に数えた位置。
@@ -112,6 +119,10 @@ impl From<&InitialNode> for Node {
             input: VecDeque::new(),
             output: VecDeque::new(),
             overflow: 0.0,
+            warned: false,
+            shipped: 0,
+            relieved: 0,
+            relief: None,
             work_timer: 0.0,
             dispatch_timer: 0.0,
             next_line: 0,
@@ -120,11 +131,11 @@ impl From<&InitialNode> for Node {
 }
 
 /// ノードの種類ごとに1つずつ持つ値。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE", deny_unknown_fields)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PerKind<T> {
     pub supply: T,
     pub process: T,
+    pub assembly: T,
     pub packing: T,
     pub shipping: T,
 }
@@ -134,8 +145,19 @@ impl<T> PerKind<T> {
         match kind {
             NodeKind::Supply => &self.supply,
             NodeKind::Process => &self.process,
+            NodeKind::Assembly => &self.assembly,
             NodeKind::Packing => &self.packing,
             NodeKind::Shipping => &self.shipping,
+        }
+    }
+
+    pub(crate) fn get_mut(&mut self, kind: NodeKind) -> &mut T {
+        match kind {
+            NodeKind::Supply => &mut self.supply,
+            NodeKind::Process => &mut self.process,
+            NodeKind::Assembly => &mut self.assembly,
+            NodeKind::Packing => &mut self.packing,
+            NodeKind::Shipping => &mut self.shipping,
         }
     }
 }

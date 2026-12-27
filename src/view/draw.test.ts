@@ -2,8 +2,10 @@ import { describe, expect, test } from "vitest";
 
 import { type Call, fakeContext, tracedPoints } from "../../tests/canvas";
 import { nodeOf, snapshotOf } from "../../tests/snapshot";
+import balance from "../../data/balance.json";
 import type { ItemKind } from "../generated/ItemKind";
 import type { NodeKind } from "../generated/NodeKind";
+import { NODE_RADIUS } from "./board";
 import { drawScene, type Motion } from "./draw";
 import {
   type ArrowShape,
@@ -24,6 +26,8 @@ const empty: Scene = {
   nodes: [],
   targets: [],
   preview: undefined,
+  floats: [],
+  pulses: [],
 };
 
 /** 描き始めの時刻の、動きの進み具合。 */
@@ -57,6 +61,8 @@ function nodeShape(changes: Partial<NodeShape> = {}): NodeShape {
     label: "仕入れ 0/6",
     full: false,
     overflow: 0,
+    warned: false,
+    noExit: undefined,
     stock: [],
     cause: false,
     ...changes,
@@ -70,6 +76,14 @@ function luminance(color = ""): number {
     return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
   });
   return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+/** 赤が、緑と青よりはっきり強い色か。 */
+function isRed(color = ""): boolean {
+  const [red = NaN, green = NaN, blue = NaN] = [1, 3, 5].map((start) =>
+    parseInt(color.slice(start, start + 2), 16),
+  );
+  return red > 1.5 * Math.max(green, blue);
 }
 
 /** 2つの色の明るさの差。1（同じ）から 21（黒と白）まで。 */
@@ -131,6 +145,12 @@ function stockOf(item: ItemShape): Call[] {
   return draw({ nodes: [nodeShape({ stock: [item] })] }).slice(plain.length);
 }
 
+/** ノードの中心が (200, 300) のときの、保管中の物資の高さ。 */
+function stockHeight(): number {
+  const board = snapshotOf({ nodes: [nodeOf({ x: 200, y: 300, items: ["raw"] })] });
+  return sceneOf(board).nodes[0]?.stock[0]?.y ?? NaN;
+}
+
 /** 点から、右回りの凸多角形の一番近い辺までの長さ。外側なら負になる。 */
 function depthIn(outline: { x: number; y: number }[], point: { x: number; y: number }): number {
   const depths = outline.flatMap((from, i) => {
@@ -142,8 +162,8 @@ function depthIn(outline: { x: number; y: number }[], point: { x: number; y: num
   return Math.min(...depths);
 }
 
-const NODE_KINDS: NodeKind[] = ["SUPPLY", "PROCESS", "PACKING", "SHIPPING"];
-const ITEM_KINDS: ItemKind[] = ["raw", "processed", "packed"];
+const NODE_KINDS: NodeKind[] = ["SUPPLY", "PROCESS", "ASSEMBLY", "PACKING", "SHIPPING"];
+const ITEM_KINDS: ItemKind[] = ["raw", "processed", "assembled", "packed"];
 
 describe("背景", () => {
   test("Canvas 全体を塗り直してから、盤面を画素に直す変換をかける", () => {
@@ -241,6 +261,116 @@ describe("ライン", () => {
   });
 });
 
+describe("途切れるライン", () => {
+  const visible = [
+    { from: { x: 0, y: 0 }, to: { x: 100, y: 0 } },
+    { from: { x: 200, y: 0 }, to: { x: 300, y: 0 } },
+  ];
+  const passing = { visible, hidden: [{ from: { x: 100, y: 0 }, to: { x: 200, y: 0 } }] };
+  const line = {
+    from: { x: 0, y: 0 },
+    to: { x: 300, y: 0 },
+    color: "#2f80ed",
+    draining: false,
+    hovered: true,
+  };
+  /** 切り抜く前に、下を通る区間へ引いた線。 */
+  const underOf = (draining: boolean) => {
+    const calls = draw({ lines: [{ ...line, draining, passing }] });
+    return calls.slice(
+      0,
+      calls.findIndex((call) => call.name === "clip"),
+    );
+  };
+  /** 切り抜くまでの命令。 */
+  const cutOf = (calls: Call[]) =>
+    calls.slice(0, calls.findIndex((call) => call.name === "clip") + 1);
+
+  test("見せる区間がなければ、切り抜かない", () => {
+    const calls = draw({ lines: [line], items: [{ x: 50, y: 0, kind: "raw" }] });
+    expect(named(calls, "clip")).toEqual([]);
+  });
+
+  test("隠れる区間には、下を通っていると分かるように、ベルトの薄い影を残す", () => {
+    const calls = underOf(false);
+    const [shadow] = named(calls, "stroke");
+    expect(shadow?.style.globalAlpha).toBeLessThan(0.3);
+    expect(shadow?.style.lineDash).toEqual([]);
+    const points = tracedPoints(
+      calls.slice(
+        0,
+        calls.findIndex((call) => call === shadow),
+      ),
+    );
+    expect(points).toEqual([
+      { x: 100, y: 0 },
+      { x: 200, y: 0 },
+    ]);
+  });
+
+  test("隠れる区間の両ふちに、ラインの色の細い点線を引く", () => {
+    const calls = underOf(false);
+    const [shadow, edges, ...rest] = named(calls, "stroke");
+    expect(rest).toEqual([]);
+    expect(edges?.style.strokeStyle).toBe(line.color);
+    expect(edges?.style.globalAlpha).toBe(1);
+    expect(edges?.style.lineWidth).toBeLessThanOrEqual(1.5);
+    // 撤去中の破線と見間違えないように、細かい点にする
+    const [draining] = named(draw({ lines: [{ ...line, draining: true }] }), "stroke");
+    const dots = edges?.style.lineDash ?? [];
+    expect(dots).toHaveLength(2);
+    expect(Math.max(...dots)).toBeLessThan(Math.min(...(draining?.style.lineDash ?? [])));
+    // 影の幅の内側の、両側のふちに沿わせる
+    const drawn = calls.slice(
+      calls.findIndex((call) => call === shadow) + 1,
+      calls.findIndex((call) => call === edges),
+    );
+    const half = (shadow?.style.lineWidth ?? NaN) / 2;
+    for (const [side, points] of [
+      [1, tracedPoints(drawn).filter(({ y }) => y > 0)],
+      [-1, tracedPoints(drawn).filter(({ y }) => y < 0)],
+    ] as const) {
+      expect(points.map(({ x }) => x)).toEqual([100, 200]);
+      for (const { y } of points) {
+        expect(y * side).toBeGreaterThan(half - 2.5);
+        expect(y * side).toBeLessThan(half);
+      }
+    }
+  });
+
+  test("撤去中なら、隠れる区間の点線も薄くする", () => {
+    const [normal, draining] = [false, true].map((value) => named(underOf(value), "stroke")[1]);
+    expect(draining?.style.globalAlpha).toBeLessThan((normal?.style.globalAlpha ?? 0) / 2);
+  });
+
+  test("ベルトも物資も、見せる区間だけに切り抜いてから描く", () => {
+    for (const [parts, size] of [
+      [{ lines: [{ ...line, passing }] }, 21],
+      [{ items: [{ x: 150, y: 0, kind: "packed" as const, visible }] }, 27],
+    ] as const) {
+      const calls = draw(parts);
+      expect(named(calls, "clip")).toHaveLength(1);
+      // 影のあとに、切り抜く形をたどり直す
+      const start = cutOf(calls)
+        .map((call) => call.name)
+        .lastIndexOf("beginPath");
+      const corners = tracedPoints(cutOf(calls).slice(start));
+      // 切り抜く前に描くのは、下を通る区間の薄い影と細い点線だけ
+      for (const { style } of named(cutOf(calls), "stroke", "fill")) {
+        expect(style.globalAlpha < 0.3 || style.lineWidth <= 1.5).toBe(true);
+      }
+      expect(named(calls.slice(cutOf(calls).length), "stroke").length).toBeGreaterThan(0);
+      expect(new Set(corners.map(({ x }) => Math.round(x)))).toEqual(new Set([0, 100, 200, 300]));
+      // 幅は削らない
+      expect(Math.min(...corners.map(({ y }) => y))).toBeLessThan(-size / 2);
+      expect(Math.max(...corners.map(({ y }) => y))).toBeGreaterThan(size / 2);
+      // ほかの形まで切り抜かないように、元に戻す
+      const after = calls.slice(cutOf(calls).length).map((call) => call.name);
+      expect(after.at(-1)).toBe("restore");
+    }
+  });
+});
+
 describe("矢印", () => {
   const arrow: ArrowShape = { x: 50, y: 60, angle: 1, color: "#2f80ed", emphasized: false };
   const emphasized = { ...arrow, emphasized: true };
@@ -303,15 +433,15 @@ describe("ノードと物資", () => {
     const shapes = NODE_KINDS.map((kind) =>
       shapeOf(silhouette(draw({ nodes: [nodeShape({ kind })] }))),
     );
-    expect(new Set(shapes).size).toBe(4);
+    expect(new Set(shapes).size).toBe(5);
   });
 
   test("工程の絵は、工程ごとに違い、小さくても見分けられる大きさにする", () => {
-    expect(new Set(NODE_KINDS.map((kind) => shapeOf(iconOf(kind)))).size).toBe(4);
+    expect(new Set(NODE_KINDS.map((kind) => shapeOf(iconOf(kind)))).size).toBe(5);
     for (const kind of NODE_KINDS) {
       const { left, right, top, bottom } = boxOf(iconOf(kind));
-      expect(right - left, kind).toBeGreaterThanOrEqual(24);
-      expect(bottom - top, kind).toBeGreaterThanOrEqual(20);
+      expect(right - left, kind).toBeGreaterThanOrEqual(18);
+      expect(bottom - top, kind).toBeGreaterThanOrEqual(15);
     }
   });
 
@@ -319,7 +449,58 @@ describe("ノードと物資", () => {
     for (const kind of NODE_KINDS) {
       const outline = tracedPoints(silhouette(draw({ nodes: [nodeShape({ x: 0, y: 0, kind })] })));
       const depths = tracedPoints(iconOf(kind)).map((point) => depthIn(outline, point));
-      expect(Math.min(...depths), kind).toBeGreaterThanOrEqual(4);
+      expect(Math.min(...depths), kind).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  test("盤面が混み合わないように、工程の図形は 42px、ベルトは 15px、流れる物資は 23px までにする", () => {
+    const node = boxOf(silhouette(draw({ nodes: [nodeShape({ kind: "SUPPLY" })] })));
+    expect(node.right - node.left).toBeCloseTo(42);
+    const line = { from: { x: 0, y: 0 }, to: { x: 9, y: 9 }, color: "#2f80ed" };
+    const [belt] = named(draw({ lines: [{ ...line, draining: false, hovered: false }] }), "stroke");
+    expect(belt?.style.lineWidth).toBe(15);
+    for (const kind of ITEM_KINDS) {
+      const { left, right, top, bottom } = boxOf(draw({ items: [{ x: 100, y: 200, kind }] }));
+      expect(Math.max(right - left, bottom - top), kind).toBeLessThanOrEqual(23);
+    }
+  });
+
+  test("一番近い 90px に並んでも、上のノードの物資は、下のノードの名札に重ならない", () => {
+    const calls = draw({ nodes: [nodeShape({ y: 390, full: true })] });
+    // 塗った名札は、四隅が最後にたどった点になる
+    const badge = calls.findIndex((call) => call.name === "roundRect");
+    const corners = tracedPoints(calls.slice(0, badge + 1)).slice(-4);
+    const top = Math.min(...corners.map(({ y }) => y));
+    for (const kind of ITEM_KINDS) {
+      const stock = boxOf(stockOf({ x: 200, y: stockHeight(), kind }));
+      expect(top, kind).toBeGreaterThan(stock.bottom + 2);
+    }
+  });
+
+  test("ノードの見た目は、出す場所を決めるときの範囲に収まる", () => {
+    const [shape] = sceneOf(
+      snapshotOf({
+        nodes: [
+          nodeOf({
+            x: 0,
+            y: 0,
+            items: Array.from({ length: 6 }, (): ItemKind => "packed"),
+            overflow: 1,
+            warned: true,
+          }),
+        ],
+      }),
+    ).nodes;
+    for (const kind of NODE_KINDS) {
+      const points = shape ? tracedPoints(draw({ nodes: [{ ...shape, kind }] })) : [];
+      expect(points.length).toBeGreaterThan(0);
+      const outside = points.filter(
+        ({ x, y }) =>
+          !balance.nodeFootprint.some(
+            (part) => x >= part.minX && x <= part.maxX && y >= part.minY && y <= part.maxY,
+          ),
+      );
+      expect(outside, kind).toEqual([]);
     }
   });
 
@@ -327,7 +508,7 @@ describe("ノードと物資", () => {
     const shapes = ITEM_KINDS.map((kind) =>
       shapeOf(silhouette(draw({ items: [{ x: 10, y: 20, kind }] }))),
     );
-    expect(new Set(shapes).size).toBe(3);
+    expect(new Set(shapes).size).toBe(4);
   });
 
   test("搬送中の物資は、ベルトの幅より大きく、中心を位置に合わせる", () => {
@@ -357,7 +538,7 @@ describe("ノードと物資", () => {
     ).nodes;
     const [first, second] = node?.stock ?? [];
     const gap = (second?.x ?? NaN) - (first?.x ?? NaN);
-    const gauge = named(draw({ nodes: [nodeShape({ overflow: 1 })] }), "arc").find(
+    const gauge = named(draw({ nodes: [nodeShape({ overflow: 1, warned: true })] }), "arc").find(
       (call) => call.args[3] === -Math.PI / 2,
     );
     const reach = (gauge?.args[2] as number) + (gauge?.style.lineWidth ?? NaN) / 2;
@@ -401,12 +582,69 @@ describe("ノードと物資", () => {
     expect(luminance(color)).toBeGreaterThan(luminance(under));
   });
 
+  test("満杯の名札は、警告中だけ赤く塗る", () => {
+    const [calm, warned] = [false, true].map(
+      (value) =>
+        textOn(draw({ nodes: [nodeShape({ full: true, warned: value })] }), "仕入れ 0/6").under,
+    );
+    expect(isRed(warned)).toBe(true);
+    expect(isRed(calm)).toBe(false);
+  });
+
+  test("「出口なし」の札は、決めた位置に、ノードともゲージとも物資とも重ねずに描く", () => {
+    const texts = (calls: Call[]) => named(calls, "fillText").map((call) => call.args[0]);
+    expect(texts(draw({ nodes: [nodeShape()] }))).not.toContain("出口なし");
+    const node = nodeOf({ x: 200, y: 300, overflow: 1, warned: true, stranded: true });
+    const crowd = (...others: [number, number][]) => [
+      node,
+      ...others.map(([x, y], i) => nodeOf({ id: `o${i.toString()}`, x, y })),
+    ];
+    for (const nodes of [crowd(), crowd([290, 300]), crowd([290, 300], [200, 390])]) {
+      const [shape] = sceneOf(snapshotOf({ nodes })).nodes;
+      const calls = shape ? draw({ nodes: [shape] }) : [];
+      expect(texts(calls)).toContain("出口なし");
+      const [x = NaN, y = NaN, width = NaN, height = NaN] = named(calls, "roundRect")[0]
+        ?.args as number[];
+      expect({ x: x + width / 2, y: y + height / 2 }).toEqual(shape?.noExit);
+      const gauge = named(calls, "arc").find((call) => call.args[3] === -Math.PI / 2);
+      const reach = (gauge?.args[2] as number) + (gauge?.style.lineWidth ?? NaN) / 2;
+      const away = [x - 200, 300 - (y + height), y - 300];
+      expect(Math.max(...away)).toBeGreaterThan(reach);
+      // 下に置いても、保管中の物資を隠さない
+      const stock = boxOf(stockOf({ x: 200, y: stockHeight(), kind: "packed" }));
+      if (y > 300) expect(y).toBeGreaterThan(stock.bottom);
+    }
+  });
+
+  test("「出口なし」の札は、ほかのノードに隠れないように、ノードのあとに描く", () => {
+    const calls = draw({
+      nodes: [nodeShape({ noExit: { x: 280, y: 300 } }), nodeShape({ x: 290, label: "隣" })],
+    });
+    expect(named(calls, "fillText").map((call) => call.args[0])).toEqual([
+      "仕入れ 0/6",
+      "隣",
+      "出口なし",
+    ]);
+  });
+
   test("色を塗った札やアイコンの文字は、背景と 4.5:1 以上の差をつける", () => {
-    const warned = draw({ nodes: [nodeShape({ full: true, overflow: 0.5, cause: true })] });
+    const warned = draw({
+      nodes: [
+        nodeShape({
+          full: true,
+          overflow: 0.5,
+          warned: true,
+          noExit: { x: 280, y: 300 },
+          cause: true,
+        }),
+      ],
+    });
     const note = (allowed: boolean) =>
       textOn(draw({ preview: { ...preview, allowed, note: "札" } }), "札");
     for (const { color, under } of [
       textOn(warned, "仕入れ 0/6"),
+      textOn(draw({ nodes: [nodeShape({ full: true })] }), "仕入れ 0/6"),
+      textOn(warned, "出口なし"),
       textOn(warned, "!"),
       textOn(warned, "パンク"),
       note(true),
@@ -428,17 +666,30 @@ describe("過密ゲージ", () => {
     expect(gaugeEnd(draw({ nodes: [nodeShape({ overflow: 1 })] }))).toBeCloseTo(Math.PI * 1.5);
   });
 
-  test("色だけに頼らず、警告アイコンを添える", () => {
-    const texts = (overflow: number) =>
-      named(draw({ nodes: [nodeShape({ overflow })] }), "fillText").map((call) => call.args[0]);
-    expect(texts(0.01)).toContain("!");
-    expect(texts(0)).not.toContain("!");
+  /** ゲージが進んでいるノードを描く。 */
+  const rising = (warned: boolean) => draw({ nodes: [nodeShape({ overflow: 0.09, warned })] });
+
+  test("警告中は、色だけに頼らず、警告アイコンを添える", () => {
+    const texts = (warned: boolean) =>
+      named(rising(warned), "fillText").map((call) => call.args[0]);
+    expect(texts(true)).toContain("!");
+    expect(texts(false)).not.toContain("!");
+  });
+
+  test("警告の前は、赤を使わず、警告中より細いゲージだけを描く", () => {
+    const colors = (warned: boolean) =>
+      rising(warned).flatMap(({ style }) => [style.strokeStyle, style.fillStyle]);
+    expect(colors(true).some(isRed)).toBe(true);
+    expect(colors(false).some(isRed)).toBe(false);
+    const [calm, warned] = [false, true].map(
+      (value) => named(rising(value), "arc").find((call) => call.args[3] === -Math.PI / 2)?.style,
+    );
+    expect(calm?.lineWidth).toBeLessThan(warned?.lineWidth ?? NaN);
+    expect(contrast(calm?.strokeStyle, paper())).toBeGreaterThan(3);
   });
 
   test("警告中のノードは、色がなくても普段より沈まないように、外形を太くする", () => {
-    const [normal, warned] = [0, 0.01].map(
-      (overflow) => named(draw({ nodes: [nodeShape({ overflow })] }), "stroke")[0]?.style,
-    );
+    const [normal, warned] = [false, true].map((value) => named(rising(value), "stroke")[0]?.style);
     expect(warned?.strokeStyle).not.toBe(normal?.strokeStyle);
     expect(warned?.lineWidth).toBeGreaterThan(normal?.lineWidth ?? Infinity);
   });
@@ -466,7 +717,7 @@ describe("ドラッグ中の表示", () => {
       draw({ targets: [{ x: 300, y: 400, hovered: value }] }),
     );
     expect(named(plain ?? [], "arc")[0]?.args.slice(0, 2)).toEqual([300, 400]);
-    expect(named(plain ?? [], "arc")[0]?.args[2]).toBeGreaterThan(28);
+    expect(named(plain ?? [], "arc")[0]?.args[2]).toBeGreaterThan(NODE_RADIUS);
     expect(named(hovered ?? [], "stroke")[0]?.style.lineWidth).toBeGreaterThan(
       named(plain ?? [], "stroke")[0]?.style.lineWidth ?? Infinity,
     );
@@ -492,7 +743,7 @@ describe("ドラッグ中の表示", () => {
     const note = named(calls, "fillText").at(-1);
     expect(note?.args[0]).toBe("必要な残量 5");
     expect(note?.args[1]).toBe(300);
-    expect(note?.args[2]).toBeLessThan(400 - 28);
+    expect(note?.args[2]).toBeLessThan(400 - NODE_RADIUS);
     expect(named(draw({ nodes: [node], preview }), "fillText")).toHaveLength(1);
   });
 
@@ -507,7 +758,7 @@ describe("ドラッグ中の表示", () => {
 
 describe("ゲームオーバーの原因", () => {
   test("ノードのまわりを広く塗り、文字でも示す", () => {
-    const node = nodeShape({ overflow: 1 });
+    const node = nodeShape({ overflow: 1, warned: true });
     const [plain, cause] = [false, true].map((value) =>
       draw({ nodes: [{ ...node, cause: value }] }),
     );
@@ -520,18 +771,80 @@ describe("ゲームオーバーの原因", () => {
   });
 
   test("名札を読めるように、まわりは線で囲まず、文字は保管中の物資の下に置く", () => {
-    const node = nodeShape({ stock: [{ x: 200, y: 346, kind: "raw" }] });
+    const stock: ItemShape = { x: 200, y: stockHeight(), kind: "packed" };
+    const node = nodeShape({ stock: [stock] });
     const [plain, cause] = [false, true].map((value) =>
       draw({ nodes: [{ ...node, cause: value }] }),
     ) as [Call[], Call[]];
     expect(named(cause, "stroke")).toHaveLength(named(plain, "stroke").length);
     const top = named(cause, "roundRect")[0]?.args[1] as number;
-    expect(top).toBeGreaterThan(boxOf(stockOf({ x: 200, y: 346, kind: "packed" })).bottom);
+    expect(top).toBeGreaterThan(boxOf(stockOf(stock)).bottom);
   });
 
   test("文字は、ほかのノードに隠れないように、最後に描く", () => {
     const calls = draw({ nodes: [nodeShape({ cause: true }), nodeShape({ x: 260 })] });
     expect(named(calls, "fillText").at(-1)?.args[0]).toBe("パンク");
+  });
+});
+
+describe("手応え", () => {
+  /** 「視差効果を減らす」の間の盤面を描く。 */
+  function drawStill(parts: Partial<Scene>): Call[] {
+    const [target, base] = [fakeContext(), fakeContext()];
+    drawScene(target.context, pixels, fit, { ...empty, ...parts }, undefined);
+    drawScene(base.context, pixels, fit, empty, undefined);
+    return target.calls.slice(base.calls.length);
+  }
+  const float = (progress: number) => ({ floats: [{ x: 200, y: 300, text: "+1", progress }] });
+  const pulse = (progress: number) => ({ pulses: [{ x: 200, y: 300, progress }] });
+  const textOf = (calls: Call[]) => named(calls, "fillText")[0];
+  const ringOf = (calls: Call[]) => boxOf(named(calls, "arc"));
+
+  test("文は、決めた位置から浮かび上がりながら薄くなる", () => {
+    const [start, middle, end] = [0, 0.5, 0.95].map((at) => textOf(draw(float(at))));
+    expect(start?.args).toEqual(["+1", 200, 300]);
+    expect(start?.style.globalAlpha).toBe(1);
+    expect(middle?.args[2]).toBeLessThan(300);
+    expect(end?.args[2]).toBeLessThan(middle?.args[2] as number);
+    expect(end?.style.globalAlpha).toBeLessThan(0.2);
+    expect(end?.style.globalAlpha).toBeGreaterThan(0);
+  });
+
+  test("文は、ラインの上でも読めるように、背景の色で縁取る", () => {
+    const calls = draw(float(0));
+    const outline = named(calls, "strokeText")[0];
+    expect(outline?.args).toEqual(textOf(calls)?.args);
+    expect(outline?.style.strokeStyle).toBe(paper());
+    expect(contrast(textOf(calls)?.style.fillStyle, paper())).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test("輪は、ノードの外側から広がりながら薄くなる", () => {
+    const [start, end] = [0, 0.95].map((at) => draw(pulse(at))) as [Call[], Call[]];
+    expect(ringOf(start).left).toBeLessThan(200 - NODE_RADIUS);
+    expect(ringOf(end).left).toBeLessThan(ringOf(start).left);
+    const [bright, faint] = [start, end].map((calls) => named(calls, "stroke")[0]?.style);
+    expect(bright?.globalAlpha).toBe(1);
+    expect(faint?.globalAlpha).toBeLessThan(0.2);
+    expect(faint?.globalAlpha).toBeGreaterThan(0);
+  });
+
+  test("危険と見間違えないように、赤を使わない", () => {
+    const calls = draw({ ...float(0), ...pulse(0) });
+    const styles = named(calls, "fillText", "stroke").map(({ name, style }) =>
+      name === "stroke" ? style.strokeStyle : style.fillStyle,
+    );
+    expect(styles).toHaveLength(2);
+    expect(styles.filter(isRed)).toEqual([]);
+  });
+
+  test("「視差効果を減らす」の間は、動かさず、薄くもしない", () => {
+    for (const parts of [float, pulse]) {
+      const [start, end] = [drawStill(parts(0)), drawStill(parts(0.95))];
+      expect(start.length).toBeGreaterThan(0);
+      expect(end).toEqual(start);
+      expect(named(start, "fillText", "stroke")[0]?.style.globalAlpha).toBe(1);
+    }
+    expect(textOf(drawStill(float(0.95)))?.args).toEqual(["+1", 200, 300]);
   });
 });
 
@@ -548,18 +861,29 @@ describe("重ね方", () => {
     ],
     arrows: [{ x: 1, y: 1, angle: 0, color: "#2f80ed", emphasized: true }],
     items: [{ x: 5, y: 5, kind: "processed" }],
-    nodes: [nodeShape({ overflow: 0.5, stock: [{ x: 1, y: 2, kind: "packed" }] })],
+    nodes: [
+      nodeShape({
+        overflow: 0.5,
+        warned: true,
+        noExit: { x: 3, y: 4 },
+        stock: [{ x: 1, y: 2, kind: "packed" }],
+      }),
+    ],
     targets: [{ x: 7, y: 7, hovered: true }],
     preview: undefined,
+    floats: [{ x: 8, y: 8, text: "+1", progress: 0.5 }],
+    pulses: [{ x: 6, y: 6, progress: 0.5 }],
   };
 
-  test("強調、ライン、矢印、物資、ノードの順に重ねる", () => {
+  test("強調、ライン、矢印、物資、輪、ノード、浮かぶ文の順に重ねる", () => {
     const order = [
       draw({ targets: scene.targets }),
       draw({ lines: scene.lines }),
       draw({ arrows: scene.arrows }),
       draw({ items: scene.items }),
+      draw({ pulses: scene.pulses }),
       draw({ nodes: scene.nodes }),
+      draw({ floats: scene.floats }),
     ];
     for (const layer of order) expect(layer.length).toBeGreaterThan(0);
     expect(shapeOf(draw(scene))).toBe(shapeOf(order.flat()));

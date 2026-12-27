@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { FakeCanvas } from "../../tests/canvas";
 import { fire } from "../../tests/events";
 import type { Point } from "../view/board";
+import type { BoardScreen } from "../view/screen";
 import { listenKeys, listenPointer } from "./listen";
 import type { SpeedControl } from "./speed";
 import type { Wiring } from "./wiring";
@@ -18,14 +19,21 @@ const wiring = {
 };
 const asWiring = wiring as unknown as Wiring;
 
-/** 盤面の座標は、画面の位置の2倍とする。 */
-const double = ({ x, y }: Point): Point => ({ x: x * 2, y: y * 2 });
+/** 盤面の表示。盤面の座標は、画面の位置の2倍とする。 */
+const view = {
+  locate: vi.fn<(offset: Point) => Point | undefined>(),
+  zoomBy: vi.fn<BoardScreen["zoomBy"]>(),
+  pan: vi.fn<BoardScreen["pan"]>(),
+  step: vi.fn<BoardScreen["step"]>(),
+  showAll: vi.fn<BoardScreen["showAll"]>(),
+};
 
 const at = { offsetX: 10, offsetY: 20, button: 0, pointerId: 5 };
 const point = { x: 20, y: 40 };
 
 beforeEach(() => {
   vi.resetAllMocks();
+  view.locate.mockImplementation(({ x, y }) => ({ x: x * 2, y: y * 2 }));
   wiring.dragging = false;
   wiring.press.mockImplementation(() => {
     wiring.dragging = true;
@@ -35,10 +43,11 @@ beforeEach(() => {
 
 describe("ポインタの操作", () => {
   let canvas = new FakeCanvas(600, 340);
+  let refresh: () => void;
 
   beforeEach(() => {
     canvas = new FakeCanvas(600, 340);
-    listenPointer(canvas as unknown as HTMLCanvasElement, double, asWiring);
+    refresh = listenPointer(canvas as unknown as HTMLCanvasElement, view, asWiring);
   });
 
   test("左ボタンで押し、動かし、離すと、盤面の座標で伝える", () => {
@@ -53,9 +62,9 @@ describe("ポインタの操作", () => {
   test("ドラッグが始まったら、画面の外で離しても受け取れるように捕捉する", () => {
     fire(canvas, "pointerdown", at);
     expect(canvas.captured).toEqual([5]);
+    // 撤去はクリックだけで終わる
     wiring.dragging = false;
-    wiring.press.mockReturnValue(false);
-    fire(canvas, "pointerdown", { ...at, pointerId: 6 });
+    fire(canvas, "pointerdown", { ...at, pointerId: 6, shiftKey: true });
     expect(canvas.captured).toEqual([5]);
   });
 
@@ -128,13 +137,113 @@ describe("ポインタの操作", () => {
 
   test("盤面が届く前は、何も伝えない", () => {
     const early = new FakeCanvas(600, 340);
-    listenPointer(early as unknown as HTMLCanvasElement, () => undefined, asWiring);
+    view.locate.mockReturnValue(undefined);
+    listenPointer(early as unknown as HTMLCanvasElement, view, asWiring);
     for (const type of ["pointerdown", "pointermove", "pointerup"]) fire(early, type, at);
     const menu = fire(early, "contextmenu", at);
     expect(menu.defaultPrevented).toBe(true);
     for (const call of [wiring.press, wiring.move, wiring.release, wiring.remove]) {
       expect(call).not.toHaveBeenCalled();
     }
+  });
+
+  describe("盤面の拡大と移動", () => {
+    test("2本指のスクロールで、盤面を動かす", () => {
+      const event = fire(canvas, "wheel", { ...at, deltaX: 30, deltaY: -12 });
+      expect(view.pan.mock.calls).toEqual([[{ x: -30, y: 12 }]]);
+      expect(view.zoomBy).not.toHaveBeenCalled();
+      expect(event.defaultPrevented).toBe(true);
+    });
+
+    test.each(["ctrlKey", "metaKey"])(
+      "%s を押しながらのスクロールで、指した位置を拡大縮小する",
+      (key) => {
+        fire(canvas, "wheel", { ...at, deltaX: 0, deltaY: -10, [key]: true });
+        fire(canvas, "wheel", { ...at, deltaX: 0, deltaY: 10, [key]: true });
+        const [[closer, first], [away, second]] = view.zoomBy.mock.calls as [
+          [number, Point],
+          [number, Point],
+        ];
+        expect(closer).toBeGreaterThan(1);
+        expect(closer * away).toBeCloseTo(1);
+        expect([first, second]).toEqual([
+          { x: 10, y: 20 },
+          { x: 10, y: 20 },
+        ]);
+        expect(view.pan).not.toHaveBeenCalled();
+      },
+    );
+
+    test("マウスのホイールの大きな1目盛りでも、急に変えない", () => {
+      fire(canvas, "wheel", { ...at, deltaX: 0, deltaY: -400, ctrlKey: true });
+      expect(view.zoomBy.mock.calls[0]?.[0]).toBeLessThan(1.5);
+    });
+
+    test("ピンチでは、前に届いたときから開いた分だけ、指した位置を拡大する", () => {
+      const pinch = (type: string, scale: number) =>
+        fire(canvas, type, { scale, clientX: 100, clientY: 176 });
+      for (let i = 0; i < 2; i += 1) {
+        view.zoomBy.mockClear();
+        expect(pinch("gesturestart", 1).defaultPrevented).toBe(true);
+        expect(pinch("gesturechange", 1.5).defaultPrevented).toBe(true);
+        pinch("gesturechange", 1.2);
+        expect(pinch("gestureend", 1.2).defaultPrevented).toBe(true);
+        expect(view.zoomBy.mock.calls).toEqual([
+          [1.5, { x: 100, y: 100 }],
+          [1.2 / 1.5, { x: 100, y: 100 }],
+        ]);
+      }
+    });
+
+    test("何もないところをドラッグすると、盤面を動かし、離すと終わる", () => {
+      wiring.press.mockReturnValue(false);
+      fire(canvas, "pointerdown", at);
+      expect(canvas.captured).toEqual([5]);
+      fire(canvas, "pointermove", { ...at, offsetX: 25 });
+      fire(canvas, "pointermove", { ...at, offsetX: 25, offsetY: 60 });
+      expect(view.pan.mock.calls).toEqual([[{ x: 15, y: 0 }], [{ x: 0, y: 40 }]]);
+      fire(canvas, "pointermove", { ...at, offsetX: 90, pointerId: 6 });
+      fire(canvas, "pointerup", at);
+      fire(canvas, "pointermove", { ...at, offsetX: 90 });
+      expect(view.pan).toHaveBeenCalledTimes(2);
+    });
+
+    test.each([
+      ["中断された", "pointercancel", {}],
+      ["別のボタンを最後に離した", "pointerup", { button: 2 }],
+    ])("盤面を動かすドラッグは、%sら終わる", (_, type, more) => {
+      wiring.press.mockReturnValue(false);
+      fire(canvas, "pointerdown", at);
+      fire(canvas, type, { ...at, ...more });
+      fire(canvas, "pointermove", { ...at, offsetX: 90 });
+      expect(view.pan).not.toHaveBeenCalled();
+    });
+
+    test("ノードからのドラッグと撤去では、盤面を動かさない", () => {
+      fire(canvas, "pointerdown", at);
+      fire(canvas, "pointermove", { ...at, offsetX: 90 });
+      fire(canvas, "pointerup", at);
+      wiring.dragging = false;
+      fire(canvas, "pointerdown", { ...at, shiftKey: true });
+      fire(canvas, "pointermove", { ...at, offsetX: 90 });
+      expect(view.pan).not.toHaveBeenCalled();
+    });
+
+    test("写す範囲が変わったら、止まっているポインタの、盤面での位置を伝え直す", () => {
+      refresh();
+      expect(wiring.move).not.toHaveBeenCalled();
+      fire(canvas, "pointermove", at);
+      view.locate.mockReturnValue({ x: 7, y: 8 });
+      refresh();
+      expect(wiring.move).toHaveBeenLastCalledWith({ x: 7, y: 8 });
+      view.locate.mockReturnValue(undefined);
+      refresh();
+      expect(wiring.move).toHaveBeenCalledTimes(2);
+      view.locate.mockReturnValue({ x: 7, y: 8 });
+      fire(canvas, "pointerleave", at);
+      refresh();
+      expect(wiring.move).toHaveBeenCalledTimes(2);
+    });
   });
 });
 
@@ -146,7 +255,7 @@ describe("キー操作", () => {
   beforeEach(() => {
     target = new EventTarget();
     playing = true;
-    listenKeys(target, () => playing, speed as unknown as SpeedControl, asWiring);
+    listenKeys(target, () => playing, speed as unknown as SpeedControl, asWiring, view);
   });
 
   test("Space で一時停止と再開を切り替え、画面を送らない", () => {
@@ -159,7 +268,7 @@ describe("キー操作", () => {
     const button = Object.assign(new EventTarget(), {
       matches: (selector: string) => selector === "button",
     });
-    listenKeys(button, () => playing, speed as unknown as SpeedControl, asWiring);
+    listenKeys(button, () => playing, speed as unknown as SpeedControl, asWiring, view);
     fire(button, "keydown", { code: "Tab" });
     expect(fire(button, "keydown", { code: "Space" }).defaultPrevented).toBe(false);
     expect(speed.toggle).not.toHaveBeenCalled();
@@ -187,6 +296,37 @@ describe("キー操作", () => {
     const event = fire(target, "keydown", { code });
     expect(speed.set.mock.calls).toEqual([[expected]]);
     expect(event.defaultPrevented).toBe(true);
+  });
+
+  test.each([
+    ["Equal", "=", 1],
+    ["NumpadAdd", "+", 1],
+    // JIS 配列では、「+」が「;」のキーにある
+    ["Semicolon", "+", 1],
+    ["Minus", "-", -1],
+    ["NumpadSubtract", "-", -1],
+  ])("%s（%s）で、盤面を1段ずつ拡大縮小する", (code, key, direction) => {
+    expect(fire(target, "keydown", { code, key }).defaultPrevented).toBe(true);
+    expect(view.step.mock.calls).toEqual([[direction]]);
+  });
+
+  test.each(["Digit0", "Numpad0"])("%s で、盤面の全体を写す", (code) => {
+    fire(target, "keydown", { code, key: "0" });
+    expect(view.showAll).toHaveBeenCalledTimes(1);
+  });
+
+  test("拡大縮小のキーは、Mac の習慣に合わせて、Command と一緒でも受け取る", () => {
+    for (const code of ["Equal", "Minus", "Digit0"]) {
+      expect(fire(target, "keydown", { code, metaKey: true }).defaultPrevented).toBe(true);
+      expect(fire(target, "keydown", { code, ctrlKey: true }).defaultPrevented).toBe(false);
+    }
+    expect(view.step.mock.calls).toEqual([[1], [-1]]);
+    expect(view.showAll).toHaveBeenCalledTimes(1);
+  });
+
+  test("「;」だけでは、拡大しない", () => {
+    expect(fire(target, "keydown", { code: "Semicolon", key: ";" }).defaultPrevented).toBe(false);
+    expect(view.step).not.toHaveBeenCalled();
   });
 
   test("Esc でドラッグを取り消す", () => {

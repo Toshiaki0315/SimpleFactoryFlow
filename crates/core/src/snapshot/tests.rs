@@ -2,6 +2,7 @@ use serde_json::json;
 
 use super::{LineView, Snapshot};
 use crate::config::GameConfig;
+use crate::difficulty::Difficulty;
 use crate::item::{InTransit, ItemKind};
 use crate::line::LineId;
 use crate::node::NodeKind::{Process, Supply};
@@ -9,7 +10,8 @@ use crate::removal::Removal;
 use crate::state::{Game, GameError, Phase};
 use crate::step::TICK_SECONDS;
 use crate::tests::{
-    CAP, FULL, SEED, SPEED, branching, game_with, id, item, node, node_mut, run, send_from, store,
+    CAP, FULL, SEED, SPEED, branching, game_of, game_with, id, item, node, node_mut, run,
+    send_from, store,
 };
 use crate::upgrade::Upgrade;
 
@@ -25,7 +27,7 @@ fn next_lines(game: &Game) -> Vec<String> {
 
 #[test]
 fn 開始時の盤面とステージを写す() {
-    let config = GameConfig::embedded().unwrap();
+    let config = GameConfig::embedded(Difficulty::Easy).unwrap();
     let stage = &config.stages[1];
     let game = Game::new(&config, &stage.id, SEED).unwrap();
     let snapshot = game.snapshot();
@@ -38,6 +40,11 @@ fn 開始時の盤面とステージを写す() {
     assert_eq!(snapshot.phase, Phase::Playing);
     assert_eq!((snapshot.week, snapshot.day), (1, 1));
     assert_eq!(snapshot.conveyor_stock, game.conveyor_stock());
+    assert_eq!(
+        snapshot.conveyor_total,
+        config.balance.initial_conveyor_stock
+    );
+    assert_eq!(snapshot.average_line_cost, game.average_line_cost());
     assert_eq!(snapshot.max_connections, game.max_connections());
 
     let nodes: Vec<_> = snapshot
@@ -58,6 +65,34 @@ fn 開始時の盤面とステージを写す() {
         .map(|c| (&c.from, &c.to))
         .collect();
     assert_eq!(lines, expected);
+}
+
+#[test]
+fn 難易度と_通る工程の順番を写す() {
+    for (difficulty, name, flow) in [
+        (
+            Difficulty::Easy,
+            "EASY",
+            json!(["SUPPLY", "PROCESS", "PACKING", "SHIPPING"]),
+        ),
+        (
+            Difficulty::Hard,
+            "HARD",
+            json!(["SUPPLY", "PROCESS", "ASSEMBLY", "PACKING", "SHIPPING"]),
+        ),
+    ] {
+        let mut game = game_of(difficulty, &[]);
+        game.offers = vec![Upgrade::ProcessBoost];
+        let snapshot = serde_json::to_value(game.snapshot()).unwrap();
+        assert_eq!(snapshot["stage"]["difficulty"], name);
+        assert_eq!(snapshot["stage"]["flow"], flow);
+        // 速くなるのは、仕入れと出荷のほか
+        let kinds = snapshot["offers"][0]["kinds"].as_array().unwrap();
+        assert_eq!(
+            kinds,
+            &flow.as_array().unwrap()[1..flow.as_array().unwrap().len() - 1]
+        );
+    }
 }
 
 #[test]
@@ -124,7 +159,11 @@ fn カイゼンの効果の大きさを_設定から写す() {
         json!([
             { "id": "extra_truck", "factor": balance.upgrade_shipping_speed_multiplier },
             { "id": "buffer_expand", "cap": balance.upgrade_max_cap },
-            { "id": "process_boost", "factor": balance.upgrade_process_speed_multiplier },
+            {
+                "id": "process_boost",
+                "factor": balance.upgrade_process_speed_multiplier,
+                "kinds": ["PROCESS", "PACKING"],
+            },
             { "id": "express_belt", "factor": balance.upgrade_belt_speed_multiplier },
             {
                 "id": "conveyor_stock",
@@ -194,6 +233,34 @@ fn 過密ゲージとゲームオーバーの原因を写す() {
 }
 
 #[test]
+fn 警告中と出口なしを写す() {
+    let mut game = game_with(&[("s1", Supply, 0.0), ("s2", Supply, 100.0)]);
+    let shown = |game: &Game| {
+        let nodes = game.snapshot().nodes.into_iter();
+        nodes.map(|n| (n.warned, n.stranded)).collect::<Vec<_>>()
+    };
+    assert_eq!(shown(&game), [(false, false), (false, false)]);
+    node_mut(&mut game, "s1").warned = true;
+    store(&mut game, "s2", 1);
+    assert_eq!(shown(&game), [(true, false), (false, true)]);
+}
+
+#[test]
+fn 手応えを示すための数を写す() {
+    let mut game = game_with(&[("s1", Supply, 0.0), ("p1", Process, 200.0)]);
+    let stock = game.conveyor_stock();
+    game.connect(&id("s1"), &id("p1")).unwrap();
+    let paid = stock - game.conveyor_stock();
+    node_mut(&mut game, "s1").relieved = 2;
+    node_mut(&mut game, "p1").shipped = 3;
+    let snapshot = game.snapshot();
+    let nodes = snapshot.nodes.iter();
+    let counts: Vec<_> = nodes.map(|n| (n.shipped, n.relieved)).collect();
+    assert_eq!(counts, [(0, 2), (3, 0)]);
+    assert_eq!(line(&snapshot, "p1").refund, paid, "消費した分を全額返す");
+}
+
+#[test]
 fn 次に流れるラインは_接続した順に交互に移る() {
     let mut game = branching(&[("s1", "p1"), ("s1", "p2"), ("s1", "p3")]);
     let shown: Vec<_> = (0..4)
@@ -246,22 +313,29 @@ fn 画面に渡す名前は仕様書と同じ() {
                 "id": stage.id.0,
                 "name": stage.name,
                 "targetShipped": stage.target_shipped,
+                "difficulty": "EASY",
+                "flow": ["SUPPLY", "PROCESS", "PACKING", "SHIPPING"],
             },
             "board": { "width": game.balance.world_width, "height": game.balance.world_height },
             "phase": "PLAYING",
             "elapsedSeconds": 0.0,
             "week": 1,
             "day": 1,
+            "daysPerWeek": game.balance.days_per_week,
+            "dayProgress": 0.0,
             "shippedCount": 0,
             "conveyorStock": game.conveyor_stock(),
+            "conveyorTotal": game.balance.initial_conveyor_stock,
+            "averageLineCost": 6.0,
             "maxConnections": game.max_connections(),
+            "normalSpeed": game.balance.normal_speed,
             "beltSpeed": SPEED,
             "nodes": [
-                { "id": "s1", "kind": "SUPPLY", "x": 0.0, "y": 0.0, "items": [], "maxCap": CAP, "overflow": 0.0 },
-                { "id": "p1", "kind": "PROCESS", "x": 200.0, "y": 0.0, "items": ["raw"], "maxCap": CAP, "overflow": 0.0 },
+                { "id": "s1", "kind": "SUPPLY", "x": 0.0, "y": 0.0, "items": [], "maxCap": CAP, "overflow": 0.0, "warned": false, "stranded": false, "shipped": 0, "relieved": 0 },
+                { "id": "p1", "kind": "PROCESS", "x": 200.0, "y": 0.0, "items": ["raw"], "maxCap": CAP, "overflow": 0.0, "warned": false, "stranded": false, "shipped": 0, "relieved": 0 },
             ],
             "lines": [{
-                "id": 1, "from": "s1", "to": "p1", "draining": false, "next": true,
+                "id": 1, "from": "s1", "to": "p1", "draining": false, "next": true, "refund": 6,
                 "items": [{ "id": 3, "kind": "raw", "progress": 0.5 }],
             }],
             "offers": [],

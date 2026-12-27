@@ -43,6 +43,7 @@ impl Game {
                     .max(balance.supply_interval_min)
             }
             NodeKind::Process => balance.spawn_process_interval,
+            NodeKind::Assembly => balance.spawn_assembly_interval?,
             NodeKind::Packing => balance.spawn_packing_interval,
             NodeKind::Shipping => balance.shipping_interval,
         };
@@ -66,25 +67,34 @@ impl Game {
             return Some(kind);
         }
         let after_supply = self.nodes.last().map(|node| node.kind) == Some(NodeKind::Supply);
-        let candidates: Vec<_> = NodeKind::ALL
-            .into_iter()
-            .filter(|&kind| !(after_supply && kind == NodeKind::Supply))
+        let candidates: Vec<_> = self
+            .balance
+            .spawn_weights
+            .iter()
+            .filter(|&(&kind, _)| !(after_supply && kind == NodeKind::Supply))
+            .map(|(&kind, &weight)| (kind, weight as usize))
             .collect();
-        let weight = |&kind: &NodeKind| *self.balance.spawn_weights.get(kind) as usize;
-        let mut roll = self.rng.below(candidates.iter().map(weight).sum());
-        candidates.into_iter().find(|kind| {
-            let chosen = roll < weight(kind);
-            roll = roll.saturating_sub(weight(kind));
-            chosen
-        })
+        let mut roll = self
+            .rng
+            .below(candidates.iter().map(|(_, weight)| weight).sum());
+        candidates
+            .into_iter()
+            .find(|&(_, weight)| {
+                let chosen = roll < weight;
+                roll = roll.saturating_sub(weight);
+                chosen
+            })
+            .map(|(kind, _)| kind)
     }
 
     /// 能力が仕入れの量に対して足りない後工程のうち、最も足りないもの。
     fn lacking_kind(&self) -> Option<NodeKind> {
         let needed = self.capacity(NodeKind::Supply) * self.balance.spawn_min_capacity_ratio;
-        [NodeKind::Process, NodeKind::Packing, NodeKind::Shipping]
-            .into_iter()
-            .map(|kind| (kind, self.capacity(kind)))
+        self.difficulty
+            .flow()
+            .iter()
+            .filter(|&&kind| kind != NodeKind::Supply)
+            .map(|&kind| (kind, self.capacity(kind)))
             .filter(|&(_, capacity)| capacity < needed)
             .min_by(|(_, a), (_, b)| a.total_cmp(b))
             .map(|(kind, _)| kind)
@@ -99,19 +109,43 @@ impl Game {
             .sum()
     }
 
-    /// 既存のノードから離れた場所を探す。見つからなければ `None`。
+    /// 既存のノードから離れた場所を探す。重ならない場所を優先し、離れた場所もなければ `None`。
     fn draw_position(&mut self, kind: NodeKind) -> Option<(f64, f64)> {
-        let area = *self.balance.spawn_areas.get(kind);
+        let area = *self.balance.spawn_areas.get(&kind)?;
         let gap = self.balance.spawn_min_distance;
-        (0..self.balance.spawn_max_attempts).find_map(|_| {
+        let mut fallback = None;
+        for _ in 0..self.balance.spawn_max_attempts {
             let x = area.min_x + self.rng.unit() * (area.max_x - area.min_x);
             let y = area.min_y + self.rng.unit() * (area.max_y - area.min_y);
-            let clear = self
-                .nodes
+            if self.nodes.iter().any(|node| node.distance_from(x, y) < gap) {
+                continue;
+            }
+            if self.is_open(x, y) {
+                return Some((x, y));
+            }
+            fallback = fallback.or(Some((x, y)));
+        }
+        fallback
+    }
+
+    /// 既存のノードの見た目とも、ラインとも重ならない場所か。
+    fn is_open(&self, x: f64, y: f64) -> bool {
+        let parts = &self.balance.node_footprint;
+        let covered = self.nodes.iter().any(|node| {
+            let (dx, dy) = (x - node.x, y - node.y);
+            parts
                 .iter()
-                .all(|node| node.distance_from(x, y) >= gap);
-            clear.then_some((x, y))
-        })
+                .any(|old| parts.iter().any(|new| old.overlaps(new, dx, dy)))
+        });
+        let clearance = self.balance.spawn_line_clearance;
+        !covered
+            && self
+                .lines
+                .iter()
+                .all(|line| match (self.node(&line.from), self.node(&line.to)) {
+                    (Ok(from), Ok(to)) => distance_to_segment(x, y, from, to) >= clearance,
+                    _ => true,
+                })
     }
 
     /// まだ使っていない ID。
@@ -120,6 +154,14 @@ impl Game {
             .map(|number| NodeId(format!("n{number}")))
             .find(|id| self.node(id).is_err())
     }
+}
+
+/// 座標から、2つのノードの中心を結ぶ線分までの距離（px）。
+fn distance_to_segment(x: f64, y: f64, from: &Node, to: &Node) -> f64 {
+    let (dx, dy) = (to.x - from.x, to.y - from.y);
+    let along = ((x - from.x) * dx + (y - from.y) * dy) / (dx * dx + dy * dy);
+    let ratio = along.clamp(0.0, 1.0);
+    (from.x + dx * ratio - x).hypot(from.y + dy * ratio - y)
 }
 
 #[cfg(test)]

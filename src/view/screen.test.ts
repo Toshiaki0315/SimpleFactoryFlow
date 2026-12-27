@@ -100,6 +100,53 @@ describe("操作との橋渡し", () => {
     expect(screen.locate({ x: 100, y: 73 })).toEqual({ x: 200, y: 100 });
   });
 
+  test("拡大したら、描く位置と、指した位置の計算を、一緒に変える", () => {
+    const { element, calls } = fakeCanvas(1200, 680);
+    const screen = new BoardScreen(element);
+    screen.show(snapshotOf());
+    screen.zoomBy(2, { x: 300, y: 170 });
+    expect(screen.locate({ x: 300, y: 170 })).toEqual({ x: 300, y: 170 });
+    expect(screen.locate({ x: 500, y: 170 })).toEqual({ x: 400, y: 170 });
+    screen.pan({ x: -100, y: 0 });
+    expect(screen.locate({ x: 200, y: 170 })).toEqual({ x: 300, y: 170 });
+    nextFrame(0);
+    // 画素の密度は 2
+    expect(calls.filter((call) => call.name === "setTransform").at(-1)?.args).toEqual([
+      4, 0, 0, 4, -800, -340,
+    ]);
+  });
+
+  test("1段ずつの拡大は、画面の中央を動かさない", () => {
+    const { element } = fakeCanvas(1200, 680);
+    const screen = new BoardScreen(element);
+    screen.show(snapshotOf());
+    screen.step(1);
+    screen.step(1);
+    expect(screen.locate({ x: 600, y: 340 })).toEqual({ x: 600, y: 340 });
+    expect(screen.locate({ x: 0, y: 0 })).toEqual({ x: 300, y: 170 });
+    screen.step(-1);
+    expect(screen.locate({ x: 600, y: 340 })).toEqual({ x: 600, y: 340 });
+  });
+
+  test("倍率や位置が変わるたびに伝え、やり直すと全体の表示に戻す", () => {
+    const { element } = fakeCanvas(1200, 680);
+    const screen = new BoardScreen(element);
+    const zooms: number[] = [];
+    screen.moved = (zoom) => zooms.push(zoom);
+    screen.zoomBy(2, { x: 0, y: 0 });
+    expect(zooms, "まだ盤面がない").toEqual([]);
+    screen.show(snapshotOf());
+    screen.zoomBy(2, { x: 0, y: 0 });
+    screen.pan({ x: -10, y: 0 });
+    screen.step(-1);
+    screen.showAll();
+    screen.zoomBy(0.5, { x: 0, y: 0 });
+    screen.reset();
+    expect(zooms).toEqual([2, 2, 1.5, 1, 0.5, 1]);
+    screen.show(snapshotOf());
+    expect(screen.locate({ x: 1200, y: 680 })).toEqual({ x: 1200, y: 680 });
+  });
+
   test("操作の途中の様子を、描画のたびに読んで反映する", () => {
     const { element, calls } = fakeCanvas(1200, 772);
     const screen = new BoardScreen(element);
@@ -167,6 +214,51 @@ describe("描画の繰り返し", () => {
   });
 });
 
+describe("手応え", () => {
+  const shipped = (count: number) =>
+    snapshotOf({ nodes: [nodeOf({ kind: "SHIPPING", shipped: count })] });
+
+  /** 次に描いたときに、「+1」があるか。 */
+  function floating(calls: Call[], now: number): boolean {
+    calls.length = 0;
+    nextFrame(now);
+    return calls.some((call) => call.name === "fillText" && call.args[0] === "+1");
+  }
+
+  test("届いた状態が変わると出し、停止中でも実時間で消す", () => {
+    const { element, calls } = fakeCanvas(1200, 772);
+    const screen = new BoardScreen(element);
+    screen.speed = 0;
+    screen.show(shipped(0));
+    expect(floating(calls, 1000)).toBe(false);
+    screen.show(shipped(1));
+    expect(floating(calls, 1016)).toBe(true);
+    expect(floating(calls, 1900)).toBe(true);
+    expect(floating(calls, 2100)).toBe(false);
+  });
+
+  test("しばらく描いていなくても、見せ始めから見せる", () => {
+    const { element, calls } = fakeCanvas(1200, 772);
+    const screen = new BoardScreen(element);
+    screen.show(shipped(0));
+    nextFrame(1000);
+    screen.show(shipped(1));
+    expect(floating(calls, 9000)).toBe(true);
+  });
+
+  test("やり直したら、前のゲームの表示も比較も引き継がない", () => {
+    const { element, calls } = fakeCanvas(1200, 772);
+    const screen = new BoardScreen(element);
+    screen.show(shipped(0));
+    nextFrame(1000);
+    screen.show(shipped(1));
+    expect(floating(calls, 1008)).toBe(true);
+    screen.reset();
+    screen.show(shipped(2));
+    expect(floating(calls, 1016)).toBe(false);
+  });
+});
+
 test("ベルトの桟を物資に合わせて流し、「視差効果を減らす」の間は止める", () => {
   const { element, calls } = fakeCanvas(1200, 772);
   const screen = new BoardScreen(element);
@@ -200,7 +292,9 @@ test("「視差効果を減らす」の間は点滅を止め、設定を戻す�
   const sizes = (start: number) => {
     calls.length = 0;
     for (const now of [0, 100, 200]) nextFrame(start + now);
-    return calls.filter((call) => call.name === "scale").map((call) => call.args[0]);
+    const scales = calls.filter((call) => call.name === "scale").map((call) => call.args[0]);
+    // 工程の絵は、いつも縮めて描く
+    return (scales as number[]).filter((scale) => scale > 1);
   };
   expect(new Set(sizes(0)).size).toBe(3);
   motion.matches = true;

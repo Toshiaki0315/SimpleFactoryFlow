@@ -4,6 +4,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use factory_core::config::{GameConfig, StageId};
+use factory_core::difficulty::Difficulty;
 use factory_core::node::NodeId;
 use factory_core::records::Records;
 use factory_core::snapshot::Snapshot;
@@ -24,12 +25,16 @@ const QUIET: Duration = Duration::from_millis(200);
 fn session() -> Session {
     let nowhere = std::env::temp_dir().join("simple-factory-flow-test-unused");
     let storage = Arc::new(Storage::open(&nowhere));
-    Session::new(GameConfig::embedded().unwrap(), storage)
+    let configs = Difficulty::ALL.map(|level| GameConfig::embedded(level).unwrap());
+    Session::new(configs.into(), storage)
 }
 
 /// 1秒もかからずに決着する設定。
 fn quick_config() -> GameConfig {
-    let mut config = GameConfig::embedded().unwrap();
+    quick(GameConfig::embedded(Difficulty::Easy).unwrap())
+}
+
+fn quick(mut config: GameConfig) -> GameConfig {
     config.balance.base_belt_speed = 1e5;
     config.balance.dispatch_interval = 0.05;
     for node in &mut config.initial_nodes {
@@ -49,9 +54,13 @@ fn id(name: &str) -> NodeId {
 
 /// ゲームを始め、画面に届くスナップショットの受け口を返す。
 fn start(session: &Session) -> Receiver<Snapshot> {
+    start_stage(session, "stage-1")
+}
+
+fn start_stage(session: &Session, id: &str) -> Receiver<Snapshot> {
     let (sender, screen) = mpsc::channel();
     session
-        .start(&stage(1), SEED, move |snapshot| {
+        .start(&StageId(id.to_owned()), SEED, move |snapshot| {
             sender.send(snapshot).is_ok()
         })
         .unwrap();
@@ -82,15 +91,52 @@ fn drain(screen: &Receiver<Snapshot>) -> Vec<Snapshot> {
 }
 
 #[test]
-fn 選べるステージを_設定の順に返す() {
-    let names: Vec<_> = session().stages().into_iter().map(|s| s.id).collect();
-    assert_eq!(names, [stage(1), stage(2), stage(3)]);
+fn 選べるステージを_難易度ごとに_設定の順に返す() {
+    let names: Vec<_> = session().stages().into_iter().map(|s| s.id.0).collect();
+    assert_eq!(
+        names,
+        [
+            "stage-1",
+            "stage-2",
+            "stage-3",
+            "stage-1-hard",
+            "stage-2-hard",
+            "stage-3-hard"
+        ]
+    );
+}
+
+#[test]
+fn 選んだステージの難易度で始まる() {
+    let session = session();
+    let screen = start_stage(&session, "stage-2-hard");
+    let snapshot = screen.recv_timeout(PATIENCE).unwrap();
+    assert_eq!(snapshot.stage.difficulty, Difficulty::Hard);
+    assert_eq!(snapshot.stage.id.0, "stage-2-hard");
+    let screen = start_stage(&session, "stage-2");
+    let snapshot = screen.recv_timeout(PATIENCE).unwrap();
+    assert_eq!(snapshot.stage.difficulty, Difficulty::Easy);
+}
+
+#[test]
+fn 難のクリアは_易と分けて記録する() {
+    let folder = TempFolder::new();
+    let storage = Arc::new(Storage::open(folder.path()));
+    let mut hard = quick(GameConfig::embedded(Difficulty::Hard).unwrap());
+    hard.balance.normal_speed = 5.0;
+    let session = Session::new(vec![quick_config(), hard], Arc::clone(&storage));
+    let screen = start_stage(&session, "stage-1-hard");
+    wait_for(&screen, |s| s.phase == Phase::Clear);
+    let records = storage.records().unwrap();
+    let names: Vec<_> = records.stages.keys().map(|id| id.0.as_str()).collect();
+    assert_eq!(names, ["stage-1-hard"]);
 }
 
 #[test]
 fn 過ぎた時間と速度の分だけ_ゲームが進む() {
-    let config = GameConfig::embedded().unwrap();
-    let mut play = Play::new(Game::new(&config, &stage(1), SEED).unwrap());
+    let config = GameConfig::embedded(Difficulty::Easy).unwrap();
+    let normal = 1.5;
+    let mut play = Play::new(Game::new(&config, &stage(1), SEED).unwrap(), normal);
     let mut run = |speed| {
         play.speed = speed;
         let before = play.game.snapshot().elapsed_seconds;
@@ -99,10 +145,23 @@ fn 過ぎた時間と速度の分だけ_ゲームが進む() {
         }
         play.game.snapshot().elapsed_seconds - before
     };
-    assert!((run(Speed::Normal) - 2.0).abs() < 0.05);
-    assert!((run(Speed::Double) - 4.0).abs() < 0.05);
+    assert!((run(Speed::Normal) - 2.0 * normal).abs() < 0.05);
+    assert!((run(Speed::Double) - 4.0 * normal).abs() < 0.05);
     assert_eq!(run(Speed::Paused), 0.0);
-    assert!((run(Speed::Normal) - 2.0).abs() < 0.05);
+    assert!((run(Speed::Normal) - 2.0 * normal).abs() < 0.05);
+}
+
+#[test]
+fn 設定の倍率の速さで_ゲームが進む() {
+    let mut config = GameConfig::embedded(Difficulty::Easy).unwrap();
+    // 混んだ環境でも見分けられるように、大きくする
+    config.balance.normal_speed = 20.0;
+    let nowhere = std::env::temp_dir().join("simple-factory-flow-test-unused");
+    let session = Session::new(vec![config], Arc::new(Storage::open(&nowhere)));
+    let started = Instant::now();
+    let screen = start(&session);
+    wait_for(&screen, |s| s.elapsed_seconds > 5.0);
+    assert!(started.elapsed() < Duration::from_secs(4));
 }
 
 #[test]
@@ -239,7 +298,7 @@ fn ゲームを始めるまでは_操作を受け付けない() {
 fn クリアすると_画面に届く前に1回だけ記録する() {
     let folder = TempFolder::new();
     let storage = Arc::new(Storage::open(folder.path()));
-    let session = Session::new(quick_config(), Arc::clone(&storage));
+    let session = Session::new(vec![quick_config()], Arc::clone(&storage));
     let clears = |records: &Records| records.stages.get(&stage(1)).copied();
     for count in 1..=2 {
         let (sender, screen) = mpsc::channel();
@@ -275,7 +334,7 @@ fn ゲームオーバーでは_記録しない() {
     let mut config = quick_config();
     config.initial_connections.clear();
     config.balance.overflow_duration = 0.1;
-    let session = Session::new(config, Arc::clone(&storage));
+    let session = Session::new(vec![config], Arc::clone(&storage));
     let screen = start(&session);
     wait_for(&screen, |s| s.phase == Phase::GameOver);
     thread::sleep(QUIET);
@@ -289,7 +348,7 @@ fn 記録を残せなくても_クリアを画面に送る() {
     let blocked = folder.path().join("file");
     std::fs::write(&blocked, "").unwrap();
     let storage = Arc::new(Storage::open(&blocked));
-    let session = Session::new(quick_config(), Arc::clone(&storage));
+    let session = Session::new(vec![quick_config()], Arc::clone(&storage));
     wait_for(&start(&session), |s| s.phase == Phase::Clear);
     assert_eq!(storage.records(), Err(StorageError::SaveFailed));
 }

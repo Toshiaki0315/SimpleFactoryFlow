@@ -1,0 +1,81 @@
+{
+  "stages": [
+    {
+      "id": "stage-1-hard",
+      "name": "町工場",
+      "targetShipped": 100,
+      "maxNodes": 12,
+      "supplyWeeklyFactor": 0.95
+    },
+    {
+      "id": "stage-2-hard",
+      "name": "量産ライン",
+      "targetShipped": 250,
+      "maxNodes": 17,
+      "supplyWeeklyFactor": 0.93
+    },
+    {
+      "id": "stage-3-hard",
+      "name": "スマートファクトリー",
+      "targetShipped": 500,
+      "maxNodes": 20,
+      "supplyWeeklyFactor": 0.9
+    }
+  ],
+  "initialNodes": [
+    {
+      "id": "n1",
+      "type": "SUPPLY",
+      "x": 160,
+      "y": 240,
+      "maxCap": 6,
+      "spawnInterval": 2.6
+    },
+    {
+      "id": "n2",
+      "type": "PROCESS",
+      "x": 385,
+      "y": 220,
+      "maxCap": 6,
+      "processInterval": 2.9
+    },
+    {
+      "id": "n3",
+      "type": "PROCESS",
+      "x": 385,
+      "y": 455,
+      "maxCap": 6,
+      "processInterval": 2.4
+    },
+    {
+      "id": "n4",
+      "type": "ASSEMBLY",
+      "x": 605,
+      "y": 335,
+      "maxCap": 6,
+      "processInterval": 2.1
+    },
+    {
+      "id": "n5",
+      "type": "PACKING",
+      "x": 820,
+      "y": 335,
+      "maxCap": 6,
+      "processInterval": 1.9
+    },
+    {
+      "id": "n6",
+      "type": "SHIPPING",
+      "x": 1035,
+      "y": 335,
+      "maxCap": 10,
+      "processInterval": 1.6
+    }
+  ],
+  "initialConnections": [
+    { "from": "n1", "to": "n2" },
+    { "from": "n2", "to": "n4" },
+    { "from": "n4", "to": "n5" },
+    { "from": "n5", "to": "n6" }
+  ]
+}

@@ -221,6 +221,30 @@ fn 完了後に引き直すと_消費して最後の順番に加わる() {
 }
 
 /// 拒否の理由が一致し、ゲームの状態が変わっていないことを確かめる。
+#[test]
+fn コンベアの全量は_引いても外しても_流れ切るのを待つ間も_変わらない() {
+    let mut game = single_line();
+    let (total, paid) = (game.conveyor_total(), game.lines()[0].cost);
+    assert!(paid > 0);
+    assert_eq!(total, game.conveyor_stock() + paid);
+
+    game.lines[0].items = [InTransit {
+        item: item(1, ItemKind::Processed),
+        progress: 0.5,
+    }]
+    .into();
+    assert_eq!(remove(&mut game, "p", "k"), Removal::Draining);
+    assert_eq!(game.conveyor_total(), total, "流れ切るのを待つ間");
+    assert_eq!(game.conveyor_stock(), total - paid);
+
+    run(&mut game, 2.0);
+    assert!(game.lines().is_empty());
+    assert_eq!(
+        (game.conveyor_total(), game.conveyor_stock()),
+        (total, total)
+    );
+}
+
 fn assert_rejected(game: &mut Game, line: LineId, reason: GameError) {
     let before = game.clone();
     assert_eq!(game.remove(line), Err(reason));

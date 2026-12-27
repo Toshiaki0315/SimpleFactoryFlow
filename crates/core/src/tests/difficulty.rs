@@ -9,6 +9,7 @@ use std::sync::LazyLock;
 use std::thread;
 
 use crate::config::GameConfig;
+use crate::difficulty::Difficulty;
 use crate::line::Line;
 use crate::node::{Node, NodeId, NodeKind};
 use crate::state::{Game, Phase};
@@ -149,8 +150,8 @@ fn score(game: &Game, from: &Node, to: &Node) -> Option<i64> {
 }
 
 /// 全ステージを `SEEDS` 回ずつ遊び、ステージごとの結果を返す。
-fn play_all(player: Player) -> Vec<Vec<(Game, f64)>> {
-    let config = GameConfig::embedded().unwrap();
+fn play_all(difficulty: Difficulty, player: Player) -> Vec<Vec<(Game, f64)>> {
+    let config = GameConfig::embedded(difficulty).unwrap();
     let threads = thread::available_parallelism().map_or(1, |n| n.get() as u64);
     let results: Vec<Vec<_>> = (0..config.stages.len())
         .map(|stage| {
@@ -181,7 +182,8 @@ fn play_all(player: Player) -> Vec<Vec<(Game, f64)>> {
             .collect();
         times.sort_by(f64::total_cmp);
         println!(
-            "{} {}: クリア {}/{SEEDS}、中央値 {:?} 秒",
+            "{:?} {} {}: クリア {}/{SEEDS}、中央値 {:?} 秒",
+            config.difficulty,
             stage.name,
             player.name,
             times.len(),
@@ -198,37 +200,51 @@ fn count_phase(games: &[(Game, f64)], phase: Phase) -> u64 {
         .count() as u64
 }
 
-/// 6秒に1手のプレイヤーが、各ステージをクリアした回数。
-static SLOW_CLEARS: LazyLock<Vec<u64>> = LazyLock::new(|| {
-    play_all(SLOW)
-        .iter()
-        .map(|games| {
-            let clears = count_phase(games, Phase::Clear);
-            assert_eq!(
-                clears + count_phase(games, Phase::GameOver),
-                SEEDS,
-                "未決着がある"
-            );
-            clears
-        })
-        .collect()
+/// 6秒に1手のプレイヤーが、難易度ごとに、各ステージをクリアした回数。
+static SLOW_CLEARS: LazyLock<[Vec<u64>; 2]> = LazyLock::new(|| {
+    Difficulty::ALL.map(|difficulty| {
+        play_all(difficulty, SLOW)
+            .iter()
+            .map(|games| {
+                let clears = count_phase(games, Phase::Clear);
+                assert_eq!(
+                    clears + count_phase(games, Phase::GameOver),
+                    SEEDS,
+                    "未決着がある"
+                );
+                clears
+            })
+            .collect()
+    })
 });
 
 #[test]
 fn 難易度_放置すると全ステージで必ずゲームオーバーになる() {
-    for games in play_all(IDLE) {
-        assert_eq!(count_phase(&games, Phase::GameOver), SEEDS);
+    for difficulty in Difficulty::ALL {
+        for games in play_all(difficulty, IDLE) {
+            assert_eq!(count_phase(&games, Phase::GameOver), SEEDS);
+        }
     }
 }
 
 #[test]
 fn 難易度_ステージ1は6秒に1手で9割以上クリアできる() {
-    let clears = SLOW_CLEARS[0];
-    assert!(clears * 10 >= SEEDS * 9, "{clears}/{SEEDS}");
+    for clears in &*SLOW_CLEARS {
+        assert!(clears[0] * 10 >= SEEDS * 9, "{clears:?}");
+    }
 }
 
 #[test]
 fn 難易度_クリア率はステージが進むほど下がる() {
-    let clears = &*SLOW_CLEARS;
-    assert!(clears.is_sorted_by(|a, b| a > b), "{clears:?}");
+    for clears in &*SLOW_CLEARS {
+        assert!(clears.is_sorted_by(|a, b| a > b), "{clears:?}");
+    }
+}
+
+#[test]
+fn 難易度_ステージ2からは_難のほうがクリアしにくく_クリアはできる() {
+    let [easy, hard] = &*SLOW_CLEARS;
+    for stage in 1..easy.len() {
+        assert!((1..easy[stage]).contains(&hard[stage]), "{easy:?} {hard:?}");
+    }
 }

@@ -3,4 +3,4 @@
 /**
  * ノードの種類。工程の順に並べる。
  */
-export type NodeKind = "SUPPLY" | "PROCESS" | "PACKING" | "SHIPPING";
+export type NodeKind = "SUPPLY" | "PROCESS" | "ASSEMBLY" | "PACKING" | "SHIPPING";

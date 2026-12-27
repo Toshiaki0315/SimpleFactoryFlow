@@ -74,7 +74,7 @@ impl Game {
         }
         let from_node = self.node(from)?;
         let to_node = self.node(to)?;
-        if from_node.kind.next() != Some(to_node.kind) {
+        if self.difficulty.next(from_node.kind) != Some(to_node.kind) {
             return Err(GameError::WrongOrder);
         }
         let existing = self
@@ -104,6 +104,7 @@ impl Game {
         let cost = self.check_connection(from, to)?;
         let length = self.node(from)?.distance_to(self.node(to)?);
         self.reset_dispatch_order(from);
+        self.watch_relief(from);
         let removing = self
             .lines
             .iter_mut()
@@ -132,6 +133,22 @@ impl Game {
         for node in self.nodes.iter_mut().filter(|node| node.id == *from) {
             node.next_line = 0;
         }
+    }
+
+    /// 線1本の平均の残量。今あるノードのうち、工程の順につなげる組をすべて平均する。
+    ///
+    /// 残量の目安に使う。引いたラインや残量では変わらず、ノードが増えたときだけ変わる。
+    pub fn average_line_cost(&self) -> Option<f64> {
+        let costs: Vec<u32> = self
+            .nodes
+            .iter()
+            .flat_map(|from| {
+                let next = self.difficulty.next(from.kind);
+                let followers = self.nodes.iter().filter(move |to| Some(to.kind) == next);
+                followers.map(|to| self.connection_cost(from, to))
+            })
+            .collect();
+        (!costs.is_empty()).then(|| f64::from(costs.iter().sum::<u32>()) / costs.len() as f64)
     }
 
     fn connection_cost(&self, from: &Node, to: &Node) -> u32 {

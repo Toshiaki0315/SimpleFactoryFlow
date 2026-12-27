@@ -19,4 +19,20 @@ maxCap: number,
 /**
  * 過密ゲージ。1 で満了する。
  */
-overflow: number, };
+overflow: number, 
+/**
+ * 過密を警告しているか。
+ */
+warned: boolean, 
+/**
+ * 送り出しを待つ物資があるのに、出口のラインがないか。
+ */
+stranded: boolean, 
+/**
+ * 出荷した数。
+ */
+shipped: number, 
+/**
+ * 引いたラインが効いて、滞留が減った回数。
+ */
+relieved: number, };

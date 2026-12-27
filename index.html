@@ -10,16 +10,21 @@
     <header id="hud">
       <div class="where">
         <strong id="stage"></strong>
-        <span id="calendar"></span>
+        <div id="date" role="img">
+          <div class="calendar">
+            <div id="week"></div>
+            <div id="days"></div>
+          </div>
+          <div class="today">
+            <span>今日</span>
+            <div id="clock"></div>
+          </div>
+        </div>
       </div>
       <dl>
         <div>
           <dt>出荷数</dt>
           <dd id="shipped"></dd>
-        </div>
-        <div>
-          <dt>コンベア残量</dt>
-          <dd id="stock"></dd>
         </div>
         <div>
           <dt>接続数</dt>
@@ -38,6 +43,16 @@
     <main>
       <canvas id="board" role="img" aria-label="工場の盤面"></canvas>
       <p id="paused" hidden>一時停止中（Space で再開）</p>
+      <div id="gauge">
+        <span>コンベア残量</span>
+        <strong id="stock"></strong>
+        <div id="belt" role="meter" aria-label="コンベア残量" aria-valuemin="0"></div>
+      </div>
+      <div id="zoom" class="options" role="group" aria-label="盤面の大きさ">
+        <button id="zoom-out" type="button" title="縮小（-）" aria-label="縮小">−</button>
+        <button id="zoom-all" type="button" title="100% に戻す（0）">100%</button>
+        <button id="zoom-in" type="button" title="拡大（+）" aria-label="拡大">＋</button>
+      </div>
     </main>
     <p id="notice" role="status"></p>
     <dialog id="panel" aria-describedby="notice"></dialog>

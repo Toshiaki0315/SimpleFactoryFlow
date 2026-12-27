@@ -2,6 +2,7 @@ import type { InvokeArgs } from "@tauri-apps/api/core";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { snapshotOf } from "../../tests/snapshot";
 import type { Snapshot } from "../generated/Snapshot";
 import * as game from "./game";
 
@@ -30,22 +31,7 @@ function send(call: Call | undefined, index: number, message: Snapshot): void {
 }
 
 function snapshotAt(elapsedSeconds: number): Snapshot {
-  return {
-    stage: { id: "stage-1", name: "町工場", targetShipped: 100 },
-    board: { width: 1200, height: 680 },
-    phase: "PLAYING",
-    elapsedSeconds,
-    week: 1,
-    day: 1,
-    shippedCount: 0,
-    conveyorStock: 65,
-    beltSpeed: 155,
-    maxConnections: 12,
-    nodes: [],
-    lines: [],
-    offers: [],
-    overflowedNode: null,
-  };
+  return snapshotOf({ elapsedSeconds });
 }
 
 beforeEach(() => {

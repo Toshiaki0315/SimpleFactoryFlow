@@ -1,18 +1,30 @@
+use std::collections::BTreeMap;
+
 use serde::Deserialize;
 
 use super::error::{ConfigError, require, require_positive};
-use crate::node::PerKind;
+use crate::node::NodeKind;
 
 /// `balance.json` の内容。時間は秒、長さは盤面の px。
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Balance {
+    /// 1倍速のとき、実時間に対してゲーム内の時間が進む倍率。
+    pub normal_speed: f64,
     pub world_width: f64,
     pub world_height: f64,
     pub day_seconds: f64,
     pub days_per_week: u32,
     pub overflow_duration: f64,
     pub overflow_cooldown_rate: f64,
+    /// 過密ゲージがこの割合を超えたら警告する。
+    pub overflow_warning_ratio: f64,
+    /// ラインの効果を見始める、送り元の保管数。
+    pub relief_min_stored: u32,
+    /// 引いたときの保管数がこの割合以下に減ったら、効いたとみなす。
+    pub relief_ratio: f64,
+    /// ラインの効果を見る時間。
+    pub relief_seconds: f64,
     pub dispatch_interval: f64,
     pub base_belt_speed: f64,
     pub stock_unit_pixels: f64,
@@ -31,25 +43,38 @@ pub struct Balance {
     pub node_spawn_interval_min: f64,
     pub node_spawn_weekly_reduction: f64,
     pub spawn_min_capacity_ratio: f64,
-    pub spawn_weights: PerKind<u32>,
-    pub spawn_areas: PerKind<Area>,
+    /// 通る工程ごとの、抽選の重み。
+    pub spawn_weights: BTreeMap<NodeKind, u32>,
+    /// 通る工程ごとの、出す範囲。
+    pub spawn_areas: BTreeMap<NodeKind, Area>,
     pub spawn_min_distance: f64,
+    /// 新しいノードの中心を、ラインから離す距離。
+    pub spawn_line_clearance: f64,
+    /// ノードの見た目が占める範囲。中心から見た位置で表す。図形、名札、保管中の物資に分ける。
+    pub node_footprint: Vec<Area>,
     pub spawn_max_attempts: u32,
     pub spawn_supply_interval: f64,
     pub spawn_process_interval: f64,
+    /// 組立を通らない難易度では、置かない。
+    #[serde(default)]
+    pub spawn_assembly_interval: Option<f64>,
     pub spawn_packing_interval: f64,
     pub shipping_interval: f64,
     pub supply_interval_min: f64,
 }
 
 impl Balance {
-    pub(super) fn validate(&self) -> Result<(), ConfigError> {
+    /// `flow` は、この設定で物資の通る工程。
+    pub(super) fn validate(&self, flow: &[NodeKind]) -> Result<(), ConfigError> {
         for (field, value) in [
+            ("normalSpeed", self.normal_speed),
             ("worldWidth", self.world_width),
             ("worldHeight", self.world_height),
             ("daySeconds", self.day_seconds),
             ("daysPerWeek", self.days_per_week.into()),
             ("overflowDuration", self.overflow_duration),
+            ("reliefMinStored", self.relief_min_stored.into()),
+            ("reliefSeconds", self.relief_seconds),
             ("dispatchInterval", self.dispatch_interval),
             ("baseBeltSpeed", self.base_belt_speed),
             ("stockUnitPixels", self.stock_unit_pixels),
@@ -69,12 +94,26 @@ impl Balance {
 
         for (field, value) in [
             ("overflowCooldownRate", self.overflow_cooldown_rate),
+            ("overflowWarningRatio", self.overflow_warning_ratio),
+            ("reliefRatio", self.relief_ratio),
             ("nodeSpawnWeeklyReduction", self.node_spawn_weekly_reduction),
             ("spawnMinCapacityRatio", self.spawn_min_capacity_ratio),
             ("spawnMinDistance", self.spawn_min_distance),
+            ("spawnLineClearance", self.spawn_line_clearance),
         ] {
             require(value >= 0.0, field, "0 以上の値が必要です")?;
         }
+
+        require(
+            self.overflow_warning_ratio < 1.0,
+            "overflowWarningRatio",
+            "満了する前に警告できるように、1 未満の値が必要です",
+        )?;
+        require(
+            self.relief_ratio < 1.0,
+            "reliefRatio",
+            "減ったことを見分けられるように、1 未満の値が必要です",
+        )?;
 
         for (field, value) in [
             (
@@ -112,30 +151,43 @@ impl Balance {
             require(min <= normal, field, "最初の間隔以下の値が必要です")?;
         }
 
+        for (field, matches) in [
+            ("spawnWeights", self.spawn_weights.keys().eq(flow)),
+            ("spawnAreas", self.spawn_areas.keys().eq(flow)),
+            (
+                "spawnAssemblyInterval",
+                self.spawn_assembly_interval.is_some() == flow.contains(&NodeKind::Assembly),
+            ),
+        ] {
+            require(matches, field, "通る工程の分だけが必要です")?;
+        }
+        if let Some(interval) = self.spawn_assembly_interval {
+            require_positive("spawnAssemblyInterval", interval)?;
+        }
+
         // 直前に仕入れが出ると仕入れを除いて抽選するため、後工程だけで抽選できる必要がある
-        let weights = &self.spawn_weights;
         require(
-            weights.process > 0 || weights.packing > 0 || weights.shipping > 0,
+            self.spawn_weights
+                .iter()
+                .any(|(&kind, &weight)| kind != NodeKind::Supply && weight > 0),
             "spawnWeights",
             "後工程のどれかに 0 より大きい重みが必要です",
         )?;
 
-        for (field, area) in [
-            ("spawnAreas.SUPPLY", self.spawn_areas.supply),
-            ("spawnAreas.PROCESS", self.spawn_areas.process),
-            ("spawnAreas.PACKING", self.spawn_areas.packing),
-            ("spawnAreas.SHIPPING", self.spawn_areas.shipping),
-        ] {
+        for (kind, area) in &self.spawn_areas {
             require(
-                area.min_x <= area.max_x
-                    && area.min_y <= area.max_y
+                area.is_ordered()
                     && self.contains(area.min_x, area.min_y)
                     && self.contains(area.max_x, area.max_y),
-                field,
+                &format!("spawnAreas.{}", format!("{kind:?}").to_uppercase()),
                 "盤面の中で、最小が最大以下になる範囲が必要です",
             )?;
         }
-        Ok(())
+        require(
+            self.node_footprint.iter().all(Area::is_ordered),
+            "nodeFootprint",
+            "最小が最大以下になる範囲が必要です",
+        )
     }
 
     /// 盤面の中にある座標か。
@@ -144,7 +196,7 @@ impl Balance {
     }
 }
 
-/// ノードが出現する範囲。
+/// 四角い範囲。
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Area {
@@ -152,4 +204,19 @@ pub struct Area {
     pub max_x: f64,
     pub min_y: f64,
     pub max_y: f64,
+}
+
+impl Area {
+    /// 最小が最大以下になっているか。
+    fn is_ordered(&self) -> bool {
+        self.min_x <= self.max_x && self.min_y <= self.max_y
+    }
+
+    /// `other` を `(dx, dy)` だけずらした範囲と重なるか。接するだけなら重ならない。
+    pub(crate) fn overlaps(&self, other: &Self, dx: f64, dy: f64) -> bool {
+        self.min_x < other.max_x + dx
+            && other.min_x + dx < self.max_x
+            && self.min_y < other.max_y + dy
+            && other.min_y + dy < self.max_y
+    }
 }

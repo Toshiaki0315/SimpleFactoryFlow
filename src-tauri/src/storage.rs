@@ -223,10 +223,21 @@ fn to_json(records: &Records) -> serde_json::Result<Vec<u8>> {
 fn write(folder: &Path, records: &Records) -> io::Result<()> {
     let content = to_json(records)?;
     let draft = folder.join(DRAFT_NAME);
-    let mut file = File::create(&draft)?;
+    let mut file = create_draft(&draft)?;
     file.write_all(&content)?;
     file.sync_all()?;
     fs::rename(draft, folder.join(FILE_NAME))
+}
+
+/// 書きかけのファイルを、新しく作る。
+///
+/// 同じ名前のリンクがあると、開いて書いたときにリンク先を壊してしまう。前に終了したときの書きかけも含めて
+/// 取り除き、そのあとに何かができていれば、開かずに失敗させる。
+fn create_draft(path: &Path) -> io::Result<File> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
+        _ => File::create_new(path),
+    }
 }
 
 #[cfg(test)]

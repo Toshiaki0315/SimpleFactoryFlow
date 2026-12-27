@@ -8,10 +8,14 @@ type Context = CanvasRenderingContext2D;
 const INK = "#22262a";
 const WHITE = "#ffffff";
 const STONE = { top: "#9aa4ad", front: "#59626b", side: "#3c444b" };
+const PAINT = { body: "#5b9bd5", window: "#e3f0fb" };
 const CARDBOARD = { top: "#f4dcb4", front: "#e5c08a", side: "#c99a5b" };
 
 /** 物資の絵を描いた枠の、中心から縁までの長さ。 */
 const ITEM_FRAME = 12;
+
+/** 工程の絵を描いた枠の、中心から縁までの長さ。 */
+const NODE_FRAME = 28;
 
 /** 原材料は、角ばった岩。 */
 const ROCK: readonly Dot[] = [
@@ -26,6 +30,28 @@ const ROCK: readonly Dot[] = [
 
 /** 加工品は、8枚歯の歯車。 */
 const GEAR: readonly Dot[] = gear(8, 11.5, 8.4);
+
+/** 製品は、横から見た車。輪郭だけで分かるように、車輪の張り出しも含める。 */
+const CAR: readonly Dot[] = [
+  [-11, 5.5],
+  [-11, -1.5],
+  [-6.5, -3],
+  [-3.5, -9],
+  [4.5, -9],
+  [7.5, -3],
+  [11, -1.5],
+  [11, 5.5],
+  [9, 5.5],
+  [8, 8],
+  [5.7, 9],
+  [3.4, 8],
+  [2.4, 5.5],
+  [-2.4, 5.5],
+  [-3.4, 8],
+  [-5.7, 9],
+  [-8, 8],
+  [-9, 5.5],
+];
 
 /** 箱は、斜め上から見た段ボール箱。 */
 const CARTON: readonly Dot[] = [
@@ -65,6 +91,21 @@ export function drawItemIcon(context: Context, kind: ItemKind, size: number): vo
       drawEdge(context, GEAR);
       circle(context, 0, 0, 3.4);
       context.stroke();
+      break;
+    case "assembled":
+      drawBody(context, CAR, PAINT.body);
+      face(context, PAINT.window, [
+        [-4, -3],
+        [-2.3, -6.8],
+        [3.3, -6.8],
+        [5, -3],
+      ]);
+      drawEdge(context, CAR);
+      for (const x of [-5.7, 5.7]) {
+        circle(context, x, 5.7, 3.2);
+        context.fillStyle = INK;
+        context.fill();
+      }
       break;
     case "packed":
       drawBody(context, CARTON, CARDBOARD.front);
@@ -131,9 +172,10 @@ function stroke(context: Context, width: number, dots: readonly Dot[]): void {
   context.stroke();
 }
 
-/** ノードの中に置く、工程の絵を描く。 */
-export function drawNodeIcon(context: Context, kind: NodeKind): void {
+/** ノードの中に置く、工程の絵を描く。`size` はノードの中心から縁までの長さ。 */
+export function drawNodeIcon(context: Context, kind: NodeKind, size: number): void {
   context.save();
+  context.scale(size / NODE_FRAME, size / NODE_FRAME);
   context.fillStyle = INK;
   context.strokeStyle = INK;
   context.lineJoin = "round";
@@ -144,6 +186,9 @@ export function drawNodeIcon(context: Context, kind: NodeKind): void {
       break;
     case "PROCESS":
       drawFactory(context);
+      break;
+    case "ASSEMBLY":
+      drawWrench(context);
       break;
     case "PACKING":
       drawPacking(context);
@@ -191,6 +236,31 @@ function drawFactory(context: Context): void {
   ]);
   context.fillStyle = WHITE;
   for (const x of [-8, -1.7, 4.6]) context.fillRect(x, 3.5, 3.6, 3.6);
+}
+
+/** 右上を向いたレンチ。 */
+function drawWrench(context: Context): void {
+  context.save();
+  context.rotate(Math.PI / 4);
+  solid(context, [
+    [2.6, -16],
+    [6.4, -13.5],
+    [7.6, -9],
+    [6, -4.8],
+    [3, -2.4],
+    [3, 13],
+    [1.6, 15],
+    [-1.6, 15],
+    [-3, 13],
+    [-3, -2.4],
+    [-6, -4.8],
+    [-7.6, -9],
+    [-6.4, -13.5],
+    [-2.6, -16],
+    [-2.6, -9.5],
+    [2.6, -9.5],
+  ]);
+  context.restore();
 }
 
 /** ふたの開いた箱と、中へ入れる矢印。 */

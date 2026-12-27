@@ -1,10 +1,15 @@
 {
+  "normalSpeed": 1.5,
   "worldWidth": 1200,
   "worldHeight": 680,
   "daySeconds": 15,
   "daysPerWeek": 7,
   "overflowDuration": 25,
   "overflowCooldownRate": 0.35,
+  "overflowWarningRatio": 0.1,
+  "reliefMinStored": 3,
+  "reliefRatio": 0.5,
+  "reliefSeconds": 10,
   "dispatchInterval": 0.55,
   "baseBeltSpeed": 155,
   "stockUnitPixels": 35,
@@ -36,6 +41,12 @@
     "SHIPPING": { "minX": 960, "maxX": 1090, "minY": 120, "maxY": 560 }
   },
   "spawnMinDistance": 90,
+  "spawnLineClearance": 45,
+  "nodeFootprint": [
+    { "minX": -31, "maxX": 31, "minY": -31, "maxY": 31 },
+    { "minX": -90, "maxX": 11, "minY": -45, "maxY": -23 },
+    { "minX": -30, "maxX": 30, "minY": 31, "maxY": 41 }
+  ],
   "spawnMaxAttempts": 40,
   "spawnSupplyInterval": 3.4,
   "spawnProcessInterval": 2.6,

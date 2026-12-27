@@ -9,12 +9,20 @@ export class FakeElement extends EventTarget {
   type = "";
   open = false;
   hidden = false;
+  disabled = false;
   /** 文字を書いた回数。 */
   writes = 0;
   /** モーダルとして開いた回数。 */
   shown = 0;
   readonly dataset: Record<string, string | undefined> = {};
   readonly attributes = new Map<string, string>();
+  /** `style` で決めた、CSS の変数などの値。 */
+  readonly styles = new Map<string, string>();
+  readonly style = {
+    setProperty: (name: string, value: string): void => {
+      this.styles.set(name, value);
+    },
+  };
   #text = "";
 
   constructor(readonly tagName = "div") {

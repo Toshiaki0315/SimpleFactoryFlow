@@ -4,13 +4,14 @@
 
 use serde::Serialize;
 
-use crate::config::{Balance, Stage, StageId};
+use crate::config::{Balance, GameConfig, Stage, StageId};
+use crate::difficulty::Difficulty;
 use crate::item::{InTransit, ItemId, ItemKind};
 use crate::line::{Line, LineId};
 use crate::node::{Node, NodeId, NodeKind};
 use crate::state::{Game, Phase};
 use crate::step::TICK_SECONDS;
-use crate::upgrade::Upgrade;
+use crate::upgrade::{BOOSTED, Upgrade};
 
 /// ある時点のゲームの状態。
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -26,12 +27,22 @@ pub struct Snapshot {
     pub week: u32,
     /// 週の何日目か。1 から始まる。
     pub day: u32,
+    /// 1週の日数。
+    pub days_per_week: u32,
+    /// 今の日が、どこまで進んだか。0 から 1。
+    pub day_progress: f64,
     /// 出荷数。
     pub shipped_count: u32,
     /// コンベアの残量。
     pub conveyor_stock: u32,
+    /// 持っているコンベアの全量。残量と、ラインに使っている分を合わせた数。
+    pub conveyor_total: u32,
+    /// 線1本の平均の残量。つなげる組がなければ `None`。
+    pub average_line_cost: Option<f64>,
     /// 接続数の上限。撤去中のラインも接続数に数える。
     pub max_connections: u32,
+    /// 1倍速のとき、実時間に対してゲーム内の時間が進む倍率。
+    pub normal_speed: f64,
     /// 搬送の速さ（px／ゲーム内の秒）。どのラインも同じ。
     pub belt_speed: f64,
     pub nodes: Vec<NodeView>,
@@ -43,7 +54,7 @@ pub struct Snapshot {
     pub overflowed_node: Option<NodeId>,
 }
 
-/// ステージの ID、名前、目標。
+/// ステージの ID、名前、目標、難易度。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
@@ -52,10 +63,13 @@ pub struct StageSummary {
     pub name: String,
     /// 目標の出荷数。
     pub target_shipped: u32,
+    pub difficulty: Difficulty,
+    /// 物資の通る工程の順番。
+    pub flow: Vec<NodeKind>,
 }
 
 /// 週末に提示するカイゼンと、効果の大きさ。
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(tag = "id", rename_all = "snake_case")]
 pub enum Offer {
@@ -63,8 +77,8 @@ pub enum Offer {
     ConveyorStock { stock: u32, connections: u32 },
     /// 搬送の速さに掛ける倍率。
     ExpressBelt { factor: f64 },
-    /// 生産と梱包の速さに掛ける倍率。
-    ProcessBoost { factor: f64 },
+    /// `kinds` の工程の速さに掛ける倍率。
+    ProcessBoost { factor: f64, kinds: Vec<NodeKind> },
     /// すべてのノードの保管上限に足す数。
     BufferExpand { cap: u32 },
     /// 出荷の速さに掛ける倍率。
@@ -94,6 +108,14 @@ pub struct NodeView {
     pub max_cap: u32,
     /// 過密ゲージ。1 で満了する。
     pub overflow: f64,
+    /// 過密を警告しているか。
+    pub warned: bool,
+    /// 送り出しを待つ物資があるのに、出口のラインがないか。
+    pub stranded: bool,
+    /// 出荷した数。
+    pub shipped: u32,
+    /// 引いたラインが効いて、滞留が減った回数。
+    pub relieved: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -106,6 +128,8 @@ pub struct LineView {
     pub draining: bool,
     /// 送り元から次に物資が流れるラインか。
     pub next: bool,
+    /// 撤去が終わったときに返る残量。
+    pub refund: u32,
     /// 搬送中の物資。先に送り出したものから並ぶ。
     pub items: Vec<ItemView>,
 }
@@ -120,18 +144,29 @@ pub struct ItemView {
     pub progress: f64,
 }
 
-impl From<&Stage> for StageSummary {
-    fn from(stage: &Stage) -> Self {
+impl StageSummary {
+    fn new(stage: &Stage, difficulty: Difficulty) -> Self {
         Self {
             id: stage.id.clone(),
             name: stage.name.clone(),
             target_shipped: stage.target_shipped,
+            difficulty,
+            flow: difficulty.flow().to_vec(),
         }
     }
 }
 
+impl GameConfig {
+    /// 選べるステージの一覧。
+    pub fn summaries(&self) -> impl Iterator<Item = StageSummary> {
+        self.stages
+            .iter()
+            .map(|stage| StageSummary::new(stage, self.difficulty))
+    }
+}
+
 impl Offer {
-    fn new(upgrade: Upgrade, balance: &Balance) -> Self {
+    fn new(upgrade: Upgrade, balance: &Balance, difficulty: Difficulty) -> Self {
         match upgrade {
             Upgrade::ConveyorStock => Self::ConveyorStock {
                 stock: balance.upgrade_conveyor_stock,
@@ -142,6 +177,12 @@ impl Offer {
             },
             Upgrade::ProcessBoost => Self::ProcessBoost {
                 factor: balance.upgrade_process_speed_multiplier,
+                kinds: difficulty
+                    .flow()
+                    .iter()
+                    .copied()
+                    .filter(|kind| BOOSTED.contains(kind))
+                    .collect(),
             },
             Upgrade::BufferExpand => Self::BufferExpand {
                 cap: balance.upgrade_max_cap,
@@ -153,8 +194,8 @@ impl Offer {
     }
 }
 
-impl From<&Node> for NodeView {
-    fn from(node: &Node) -> Self {
+impl NodeView {
+    fn new(node: &Node, stranded: bool) -> Self {
         let items = node.input.iter().chain(&node.output);
         Self {
             id: node.id.clone(),
@@ -164,6 +205,10 @@ impl From<&Node> for NodeView {
             items: items.map(|item| item.kind).collect(),
             max_cap: node.max_cap,
             overflow: node.overflow,
+            warned: node.warned,
+            stranded,
+            shipped: node.shipped,
+            relieved: node.relieved,
         }
     }
 }
@@ -186,6 +231,7 @@ impl LineView {
             to: line.to.clone(),
             draining: line.draining,
             next,
+            refund: line.cost,
             items: line.items.iter().map(ItemView::from).collect(),
         }
     }
@@ -201,7 +247,7 @@ impl Game {
             .map(|line| line.id)
             .collect();
         Snapshot {
-            stage: StageSummary::from(&self.stage),
+            stage: StageSummary::new(&self.stage, self.difficulty),
             board: Board {
                 width: self.balance.world_width,
                 height: self.balance.world_height,
@@ -210,11 +256,20 @@ impl Game {
             elapsed_seconds: self.ticks as f64 * TICK_SECONDS,
             week: self.week,
             day: self.day,
+            days_per_week: self.balance.days_per_week,
+            day_progress: self.day_progress(),
             shipped_count: self.shipped_count,
             conveyor_stock: self.conveyor_stock,
+            conveyor_total: self.conveyor_total(),
+            average_line_cost: self.average_line_cost(),
             max_connections: self.max_connections,
+            normal_speed: self.balance.normal_speed,
             belt_speed: self.transport_speed(),
-            nodes: self.nodes.iter().map(NodeView::from).collect(),
+            nodes: self
+                .nodes
+                .iter()
+                .map(|node| NodeView::new(node, self.is_stranded(node)))
+                .collect(),
             lines: self
                 .lines
                 .iter()
@@ -223,7 +278,7 @@ impl Game {
             offers: self
                 .offers
                 .iter()
-                .map(|upgrade| Offer::new(*upgrade, &self.balance))
+                .map(|upgrade| Offer::new(*upgrade, &self.balance, self.difficulty))
                 .collect(),
             overflowed_node: self.overflowed_node().map(|node| node.id.clone()),
         }

@@ -1,9 +1,10 @@
 use super::{Candidate, LineId};
+use crate::difficulty::Difficulty;
 use crate::item::{InTransit, ItemKind};
 use crate::node::NodeKind;
 use crate::removal::Removal;
 use crate::state::{Game, GameError, Phase};
-use crate::tests::{STOCK, UNIT, game_with, id, item};
+use crate::tests::{STOCK, UNIT, game_of, game_with, id, item};
 
 /// 各工程のノードを2つずつ置く。
 fn two_of_each() -> Game {
@@ -38,6 +39,27 @@ fn 次の工程への接続ができる() {
     let line_ids: Vec<LineId> = game.lines().iter().map(|line| line.id).collect();
     assert_eq!(ids, line_ids);
     assert!(ids[0] != ids[1] && ids[1] != ids[2] && ids[0] != ids[2]);
+}
+
+#[test]
+fn 難では_組立を通さずに_梱包へつなげない() {
+    let nodes = [
+        ("s", NodeKind::Supply, 0.0),
+        ("p", NodeKind::Process, 100.0),
+        ("a", NodeKind::Assembly, 200.0),
+        ("k", NodeKind::Packing, 300.0),
+        ("t", NodeKind::Shipping, 400.0),
+    ];
+    let mut game = game_of(Difficulty::Hard, &nodes);
+    assert_eq!(game.connect(&id("p"), &id("k")), Err(GameError::WrongOrder));
+    for (from, to) in [("s", "p"), ("p", "a"), ("a", "k"), ("k", "t")] {
+        let only: Vec<_> = game.connection_candidates(&id(from));
+        assert_eq!(
+            only.iter().map(|c| c.to.0.as_str()).collect::<Vec<_>>(),
+            [to]
+        );
+        game.connect(&id(from), &id(to)).unwrap();
+    }
 }
 
 #[test]
@@ -233,4 +255,38 @@ fn プレイ中以外は_接続の候補がない() {
         game.phase = phase;
         assert_eq!(candidates(&game, "s1"), []);
     }
+}
+
+#[test]
+fn 線1本の平均の残量は_工程の順につなげる組をすべて平均した数になる() {
+    let game = game_with(&[
+        ("s1", NodeKind::Supply, 0.0),
+        ("p1", NodeKind::Process, UNIT * 2.0),
+        ("p2", NodeKind::Process, UNIT * 5.0),
+        ("k1", NodeKind::Packing, UNIT * 9.0),
+    ]);
+    // s1→p1 が 2、s1→p2 が 5、p1→k1 が 7、p2→k1 が 4
+    assert_eq!(game.average_line_cost(), Some(4.5));
+}
+
+#[test]
+fn 線1本の平均の残量は_ラインを引いても_残量や接続数が足りなくても_変わらない() {
+    let mut game = two_of_each();
+    let average = game.average_line_cost();
+    assert!(average.is_some());
+    game.connect(&id("s1"), &id("p1")).unwrap();
+    assert_eq!(game.average_line_cost(), average, "引いたあと");
+    (game.conveyor_stock, game.max_connections) = (0, 0);
+    assert_eq!(game.average_line_cost(), average, "もう引けないとき");
+    game.phase = Phase::Upgrade;
+    assert_eq!(game.average_line_cost(), average, "週末");
+}
+
+#[test]
+fn つなげる組がなければ_線1本の平均の残量はない() {
+    let game = game_with(&[
+        ("s1", NodeKind::Supply, 0.0),
+        ("k1", NodeKind::Packing, 100.0),
+    ]);
+    assert_eq!(game.average_line_cost(), None);
 }

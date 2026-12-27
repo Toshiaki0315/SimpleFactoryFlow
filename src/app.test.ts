@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { fakeCanvas } from "../tests/canvas";
 import { FakeDocument, FakeElement } from "../tests/dom";
 import { fire } from "../tests/events";
-import { itemOf, lineOf, nodeOf, snapshotOf } from "../tests/snapshot";
+import { hardStageOf, itemOf, lineOf, nodeOf, snapshotOf, stageOf } from "../tests/snapshot";
 import { App, type AppParts } from "./app";
 import type { Records } from "./generated/Records";
 import type { Snapshot } from "./generated/Snapshot";
@@ -35,8 +35,10 @@ const board = snapshotOf({
 });
 
 const stages = [
-  { id: "stage-1", name: "町工場", targetShipped: 100 },
-  { id: "stage-2", name: "量産ライン", targetShipped: 250 },
+  stageOf(),
+  stageOf({ id: "stage-2", name: "量産ライン", targetShipped: 250 }),
+  hardStageOf(),
+  hardStageOf({ id: "stage-2-hard", name: "量産ライン", targetShipped: 250 }),
 ];
 
 /** 最初のゲームを始めたあとに呼ばれたコマンド。やり直しは含まない。 */
@@ -73,18 +75,27 @@ async function opened() {
   const { canvas, element } = fakeCanvas(1200, 680);
   const texts = {
     stage: new FakeElement(),
-    calendar: new FakeElement(),
+    date: new FakeElement(),
+    week: new FakeElement(),
+    days: new FakeElement(),
+    clock: new FakeElement(),
     shipped: new FakeElement(),
     stock: new FakeElement(),
+    belt: new FakeElement(),
     lines: new FakeElement(),
     paused: new FakeElement(),
   };
   const speeds = [0, 1, 2].map(() => new FakeElement("button"));
   const [notice, menu, dialog] = [new FakeElement(), new FakeElement(), new FakeElement("dialog")];
-  const parts = { canvas: element, notice, menu, dialog, hud: { ...texts, speeds } };
+  const zoom = {
+    out: new FakeElement("button"),
+    whole: new FakeElement("button"),
+    in: new FakeElement("button"),
+  };
+  const parts = { canvas: element, notice, menu, dialog, hud: { ...texts, speeds }, zoom };
   const app = new App(parts as unknown as AppParts);
   await app.open();
-  return { app, canvas, notice, menu, dialog, hud: { ...texts, speeds } };
+  return { app, canvas, notice, menu, dialog, hud: { ...texts, speeds }, zoom };
 }
 
 /** 始めた直後のアプリ。 */
@@ -206,6 +217,78 @@ describe("ゲームの操作", () => {
   });
 });
 
+describe("盤面の拡大縮小", () => {
+  const wheel = { offsetX: 100, offsetY: 100, deltaX: 0, ctrlKey: true };
+
+  test("拡大した盤面でも、見えているノードどうしをつなげる", async () => {
+    const { pointer, zoom } = await started();
+    zoom.in.click();
+    zoom.in.click();
+    expect(zoom.whole.textContent).toBe("200%");
+    // 画面の中央（600, 340）を動かさずに2倍にしたあと、左上の端まで動かす
+    pointer("pointerdown", 600, 600);
+    pointer("pointermove", 1300, 1000);
+    pointer("pointerup", 1300, 1000);
+    pointer("pointerdown", 200, 200);
+    pointer("pointerup", 1000, 200);
+    expect(commands().at(-1)).toEqual({
+      command: "connect_nodes",
+      args: { fromId: "s1", toId: "p1" },
+    });
+  });
+
+  test("ドラッグの途中で拡大しても、仮の線の先は、ポインタの位置のままにする", async () => {
+    const { canvas, pointer } = await started();
+    pointer("pointerdown", 100, 100);
+    pointer("pointermove", 300, 300);
+    const tip = () => {
+      drawn(canvas);
+      const lines = canvas.calls.filter((call) => call.name === "lineTo");
+      return lines.map((call) => call.args);
+    };
+    expect(tip()).toContainEqual([300, 300]);
+    fire(canvas, "wheel", { ...wheel, deltaY: -10 });
+    // (100, 100) を動かさずに拡大したので、ポインタの指す盤面の位置は近づく
+    const near = 100 + 200 / Math.exp(0.1);
+    expect(tip()).toContainEqual([expect.closeTo(near), expect.closeTo(near)]);
+  });
+
+  test("キーで拡大縮小し、全体の表示に戻す", async () => {
+    const { zoom } = await started();
+    const shown = ["Equal", "Equal", "Digit0", "Minus", "Minus", "Digit0"].map((code) => {
+      fire(keys, "keydown", { code });
+      return zoom.whole.textContent;
+    });
+    expect(shown).toEqual(["150%", "200%", "100%", "75%", "50%", "100%"]);
+  });
+
+  test("ゲームオーバーになったら、原因のノードが見えるように、全体の表示に戻す", async () => {
+    const { zoom } = await started();
+    zoom.in.click();
+    send({ ...board, phase: "UPGRADE", offers: [] });
+    expect(zoom.whole.textContent, "週末は、そのまま").toBe("150%");
+    send({ ...board, phase: "GAMEOVER", overflowedNode: "s1" });
+    expect(zoom.whole.textContent).toBe("100%");
+  });
+
+  test("縮小した盤面でも、見えている位置でつなげる", async () => {
+    const { pointer, zoom } = await started();
+    zoom.out.click();
+    zoom.out.click();
+    // 半分の大きさにして、中央に置いている
+    pointer("pointerdown", 350, 220);
+    pointer("pointerup", 550, 220);
+    expect(commands().at(-1)?.args).toEqual({ fromId: "s1", toId: "p1" });
+  });
+
+  test("別のステージを始めたら、全体の表示に戻す", async () => {
+    const { app, zoom } = await started();
+    zoom.in.click();
+    await app.start("stage-2", 1);
+    expect(zoom.whole.textContent).toBe("100%");
+  });
+});
+
 describe("操作の打ち切り", () => {
   test("週末に入った瞬間に、ドラッグを取り消し、キー操作も受け付けない", async () => {
     const { pointer } = await started();
@@ -257,6 +340,31 @@ describe("ステージの選択", () => {
     await settled();
     send(board);
     expect(dialog.open).toBe(false);
+  });
+
+  test("起動すると易を示し、難に切り替えて始められる", async () => {
+    const { dialog } = await opened();
+    expect(dialog.textContent).not.toContain("組立");
+    dialog.press("難");
+    expect(dialog.textContent).toContain("組立");
+    dialog.press("2 量産ライン");
+    expect(startedStages()).toEqual(["stage-2-hard"]);
+  });
+
+  test("遊んでいる難易度で開き、切り替えても、ゲームに戻れる", async () => {
+    const { menu, dialog } = await started();
+    send({ ...board, stage: hardStageOf() });
+    menu.click();
+    expect(dialog.textContent).toContain("組立");
+    expect(dialog.textContent).toContain("やり直す");
+    dialog.press("易");
+    expect(dialog.textContent).not.toContain("組立");
+    expect(dialog.textContent).not.toContain("やり直す");
+    dialog.press("難");
+    expect(dialog.textContent).toContain("やり直す");
+    dialog.press("ゲームに戻る");
+    expect(dialog.open).toBe(false);
+    expect(startedStages()).toHaveLength(1);
   });
 
   test("プレイ中に開くと止まり、戻ると元の速度に戻る", async () => {
@@ -577,6 +685,17 @@ describe("クリアとゲームオーバー", () => {
     dialog.press("ステージを選ぶ");
     expect(dialog.textContent).toContain("2 量産ライン");
     expect(dialog.textContent).not.toContain("ゲームに戻る");
+    dialog.press("難");
+    expect(dialog.textContent).not.toContain("ゲームに戻る");
+  });
+
+  test("難の結果からは、難のステージを選ぶ画面に進む", async () => {
+    const { dialog } = await started();
+    send({ ...board, stage: hardStageOf(), phase: "GAMEOVER", overflowedNode: "p1" });
+    expect(dialog.textContent).toContain("町工場（難）");
+    dialog.press("ステージを選ぶ");
+    dialog.press("1 町工場");
+    expect(startedStages()).toEqual(["stage-1", "stage-1-hard"]);
   });
 });
 
@@ -584,7 +703,7 @@ describe("HUD", () => {
   test("届いた盤面の値を示す", async () => {
     const { hud } = await started();
     send({ ...board, shippedCount: 3 });
-    expect(hud.stage.textContent).toBe("町工場");
+    expect(hud.stage.textContent).toBe("町工場（易）");
     expect(hud.shipped.textContent).toBe("3 / 100");
   });
 
@@ -667,6 +786,7 @@ describe("初回の案内", () => {
   test("初めて始めると、止めて案内を出し、閉じると始まって、見たことを残す", async () => {
     const { dialog } = await started();
     expect(dialog.textContent).toContain("遊び方");
+    expect(dialog.textContent).toContain("仕入れ → 生産 → 梱包 → 出荷");
     expect(speeds()).toEqual([{ speed: 0 }]);
     expect(marks()).toEqual([]);
     dialog.press("はじめる");

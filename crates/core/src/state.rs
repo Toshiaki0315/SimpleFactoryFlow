@@ -3,6 +3,7 @@
 use serde::Serialize;
 
 use crate::config::{Balance, GameConfig, Stage, StageId};
+use crate::difficulty::Difficulty;
 use crate::line::Line;
 use crate::node::{Node, NodeId, PerKind};
 use crate::rng::Rng;
@@ -53,6 +54,7 @@ pub enum GameError {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Game {
     pub(crate) balance: Balance,
+    pub(crate) difficulty: Difficulty,
     pub(crate) stage: Stage,
     pub(crate) phase: Phase,
     /// 開始してから進めた刻みの数。
@@ -91,6 +93,7 @@ impl Game {
             .ok_or(GameError::UnknownStage)?;
         let mut game = Self {
             balance: config.balance.clone(),
+            difficulty: config.difficulty,
             stage: stage.clone(),
             phase: Phase::Playing,
             ticks: 0,
@@ -112,6 +115,7 @@ impl Game {
             work_speed: PerKind {
                 supply: 1.0,
                 process: 1.0,
+                assembly: 1.0,
                 packing: 1.0,
                 shipping: 1.0,
             },
@@ -154,6 +158,11 @@ impl Game {
     /// コンベアの残量。
     pub fn conveyor_stock(&self) -> u32 {
         self.conveyor_stock
+    }
+
+    /// 持っているコンベアの全量。残量と、ラインに使っている分を合わせた数。
+    pub fn conveyor_total(&self) -> u32 {
+        self.conveyor_stock + self.lines.iter().map(|line| line.cost).sum::<u32>()
     }
 
     /// 接続数の上限。

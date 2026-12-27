@@ -7,6 +7,9 @@
   --go: #1b7a43;
   --alert: #c93636;
 
+  /* 上の帯とゲージの大きさの単位。幅 1200px のときを 1px とし、狭ければ全体を縮める */
+  --u: min(1px, 100vw / 1200);
+
   background: var(--paper);
   color: var(--ink);
   font-family: system-ui, sans-serif;
@@ -35,7 +38,7 @@ button {
   font: inherit;
 }
 
-button:hover {
+button:enabled:hover {
   border-color: var(--label);
 }
 
@@ -55,8 +58,9 @@ dd {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  height: 56px;
-  padding: 0 20px;
+  column-gap: calc(24 * var(--u));
+  height: calc(76 * var(--u));
+  padding: 0 calc(24 * var(--u));
   border-bottom: 1px solid var(--rule);
   background: var(--surface);
   white-space: nowrap;
@@ -64,35 +68,120 @@ dd {
 
 #hud .where {
   display: flex;
-  align-items: baseline;
-  gap: 12px;
+  align-items: center;
+  gap: calc(18 * var(--u));
 }
 
 #hud #stage {
-  font-size: 16px;
+  font-size: calc(22 * var(--u));
 }
 
-#hud #calendar,
-#hud dt {
+#date {
+  display: flex;
+  align-items: center;
+  gap: calc(12 * var(--u));
+}
+
+/* 始めるまでは、日付がない */
+#date:has(#week:empty) {
+  visibility: hidden;
+}
+
+#date .calendar {
+  overflow: hidden;
+  border: 1px solid var(--label);
+  border-radius: calc(7 * var(--u));
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+#week {
+  background: var(--label);
+  color: var(--surface);
+  font-size: calc(16 * var(--u));
+  font-weight: 700;
+  line-height: calc(23 * var(--u));
+}
+
+#days {
+  display: grid;
+  grid-auto-columns: calc(21 * var(--u));
+  grid-auto-flow: column;
   color: var(--label);
-  font-size: 13px;
+  font-size: calc(15 * var(--u));
+  line-height: calc(24 * var(--u));
 }
 
+#days [data-state="past"] {
+  background: var(--rule);
+}
+
+#days [data-state="today"] {
+  background: var(--ink);
+  color: var(--surface);
+  font-weight: 700;
+}
+
+/* 見出しと時計を合わせて、カレンダーと同じ高さにする */
+#date .today {
+  display: grid;
+  justify-items: center;
+  color: var(--label);
+  font-size: calc(14 * var(--u));
+  line-height: calc(15 * var(--u));
+}
+
+/* 1周が1日。針の通ったところを塗り、12時、3時、6時、9時に目盛りを付ける */
+#clock {
+  --progress: 0;
+  --tick: linear-gradient(var(--label), var(--label)) no-repeat;
+  --long: calc(4.5 * var(--u));
+  --thick: calc(2.5 * var(--u));
+
+  position: relative;
+  width: calc(34 * var(--u));
+  height: calc(34 * var(--u));
+  border: var(--thick) solid var(--ink);
+  border-radius: 50%;
+  background:
+    var(--tick) top / var(--thick) var(--long),
+    var(--tick) right / var(--long) var(--thick),
+    var(--tick) bottom / var(--thick) var(--long),
+    var(--tick) left / var(--long) var(--thick),
+    conic-gradient(var(--rule) calc(var(--progress) * 1turn), transparent 0);
+}
+
+#clock::after {
+  position: absolute;
+  bottom: 50%;
+  left: calc(50% - var(--thick) / 2);
+  width: var(--thick);
+  height: calc(11.5 * var(--u));
+  border-radius: var(--thick);
+  background: var(--ink);
+  transform: rotate(calc(var(--progress) * 1turn));
+  transform-origin: bottom;
+  content: "";
+}
+
+/* 見出しと値を、カレンダーと同じ2段にする */
 #hud dl {
   display: flex;
-  gap: clamp(20px, 2.6vw, 32px);
+  gap: calc(28 * var(--u));
+  text-align: center;
 }
 
-#hud dl div {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
+#hud dt {
+  color: var(--label);
+  font-size: calc(15 * var(--u));
+  line-height: calc(19 * var(--u));
 }
 
 #hud dd {
-  font-size: 18px;
+  font-size: calc(26 * var(--u));
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+  line-height: calc(30 * var(--u));
 }
 
 /* 始めるまでは、値がない */
@@ -103,33 +192,35 @@ dd {
 #hud .controls {
   display: flex;
   justify-content: flex-end;
-  gap: 12px;
+  gap: calc(12 * var(--u));
 }
 
 #hud button {
-  height: 32px;
-  padding: 0 12px;
-  font-size: 13px;
+  height: calc(44 * var(--u));
+  padding: 0 calc(15 * var(--u));
+  font-size: calc(17 * var(--u));
 }
 
-#hud .speeds {
+/* どれか1つを選ぶ、つながったボタン */
+.speeds,
+.options {
   display: flex;
 }
 
-#hud .speeds button {
+:is(.speeds, .options) button {
   margin-left: -1px;
   border-radius: 0;
 }
 
-#hud .speeds button:first-child {
+:is(.speeds, .options) button:first-child {
   border-radius: 8px 0 0 8px;
 }
 
-#hud .speeds button:last-child {
+:is(.speeds, .options) button:last-child {
   border-radius: 0 8px 8px 0;
 }
 
-#hud .speeds [aria-pressed="true"] {
+:is(.speeds, .options) [aria-pressed="true"] {
   border-color: var(--ink);
   background: var(--ink);
   color: var(--surface);
@@ -172,9 +263,116 @@ main:has(~ #panel[open]) #paused {
   display: none;
 }
 
+/* コンベア残量のゲージ。盤面の下の端には、ノードもラインも来ない */
+#gauge {
+  position: absolute;
+  bottom: calc(14 * var(--u));
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: calc(14 * var(--u));
+  height: calc(48 * var(--u));
+  padding: 0 calc(20 * var(--u));
+  border: 1px solid var(--rule);
+  border-radius: calc(10 * var(--u));
+  background: var(--surface);
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+/* 始めるまでは、残量がない */
+#gauge:has(#stock:empty) {
+  visibility: hidden;
+}
+
+#gauge span {
+  color: var(--label);
+  font-size: calc(15 * var(--u));
+}
+
+#gauge strong {
+  min-width: 3ch;
+  font-size: calc(26 * var(--u));
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* 枠とローラーの上に、残っている分だけベルトを張る。色は、盤面のラインに合わせる。
+   ベルトの桟は、線1本分ごとに入れる。マス目の数が、あと何本引けそうかの目安になる */
+#belt {
+  --left: 0;
+  --line: 2;
+  --pitch: calc(12 * var(--u));
+  --width: calc(420 * var(--u));
+  --span: calc(var(--line) * var(--width));
+
+  position: relative;
+  width: var(--width);
+  height: calc(28 * var(--u));
+  border: solid var(--label);
+  border-width: calc(3 * var(--u)) 0;
+  background: repeating-linear-gradient(
+    90deg,
+    var(--rule) 0 calc(4 * var(--u)),
+    transparent 0 var(--pitch)
+  );
+}
+
+#belt::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(var(--left) * 100%);
+  background: repeating-linear-gradient(
+    90deg,
+    #3a4046 0 calc(var(--span) - 2 * var(--u)),
+    #a4abb1 0 var(--span)
+  );
+  content: "";
+}
+
+/* 両端の軸 */
+#belt::after {
+  position: absolute;
+  inset: calc(-6 * var(--u)) calc(-4 * var(--u));
+  border: solid var(--ink);
+  border-width: 0 calc(6 * var(--u));
+  border-radius: calc(3 * var(--u));
+  content: "";
+}
+
+/* 盤面の拡大縮小 */
+#zoom {
+  position: absolute;
+  right: calc(24 * var(--u));
+  bottom: calc(14 * var(--u));
+}
+
+/* 始めるまでは、盤面がない */
+#gauge:has(#stock:empty) ~ #zoom {
+  visibility: hidden;
+}
+
+#zoom button {
+  width: calc(48 * var(--u));
+  height: calc(48 * var(--u));
+  padding: 0;
+  font-size: calc(17 * var(--u));
+}
+
+#zoom #zoom-all {
+  width: calc(72 * var(--u));
+  font-variant-numeric: tabular-nums;
+}
+
+#zoom button:disabled {
+  color: #9fa3a7;
+}
+
+/* ゲージの上に出す */
 #notice {
   position: fixed;
-  bottom: 24px;
+  bottom: calc(74 * var(--u));
   left: 50%;
   margin: 0;
   padding: 10px 18px;
@@ -299,6 +497,25 @@ main:has(~ #panel[open]) #paused {
   color: var(--label);
   font-size: 14px;
   line-height: 1.6;
+}
+
+#panel .toggle {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+#panel .options button {
+  width: 52px;
+  height: 36px;
+  font-size: 15px;
+}
+
+#panel .toggle p {
+  margin: 0;
+  color: var(--label);
+  font-size: 14px;
 }
 
 #panel .cards {

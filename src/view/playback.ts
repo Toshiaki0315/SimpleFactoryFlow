@@ -44,8 +44,12 @@ export class Playback {
    * 停止中も1倍速で進め、残りを見せ切ってから止まる。
    */
   advance(seconds: number, speed: Speed): void {
-    const { elapsedSeconds: latest = 0, beltSpeed = 0 } = this.#recent.at(-1) ?? {};
-    const rate = Math.max(speed, 1, (latest - this.#shown) / MAX_LAG);
+    const {
+      elapsedSeconds: latest = 0,
+      normalSpeed = 0,
+      beltSpeed = 0,
+    } = this.#recent.at(-1) ?? {};
+    const rate = Math.max(Math.max(speed, 1) * normalSpeed, (latest - this.#shown) / MAX_LAG);
     const before = this.#shown;
     this.#shown = Math.min(before + seconds * rate, latest);
     this.#travel += (this.#shown - before) * beltSpeed;

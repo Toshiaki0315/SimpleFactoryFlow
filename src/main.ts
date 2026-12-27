@@ -16,9 +16,13 @@ const app = new App({
   dialog: part("panel", HTMLDialogElement),
   hud: {
     stage: part("stage", HTMLElement),
-    calendar: part("calendar", HTMLElement),
+    date: part("date", HTMLElement),
+    week: part("week", HTMLElement),
+    days: part("days", HTMLElement),
+    clock: part("clock", HTMLElement),
     shipped: part("shipped", HTMLElement),
     stock: part("stock", HTMLElement),
+    belt: part("belt", HTMLElement),
     lines: part("lines", HTMLElement),
     paused: part("paused", HTMLElement),
     speeds: {
@@ -26,6 +30,11 @@ const app = new App({
       1: part("speed-1", HTMLButtonElement),
       2: part("speed-2", HTMLButtonElement),
     },
+  },
+  zoom: {
+    out: part("zoom-out", HTMLButtonElement),
+    whole: part("zoom-all", HTMLButtonElement),
+    in: part("zoom-in", HTMLButtonElement),
   },
 });
 await app.open();

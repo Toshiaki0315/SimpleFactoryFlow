@@ -4,12 +4,14 @@
 
 mod calendar;
 pub mod config;
+pub mod difficulty;
 mod dispatch;
 mod ending;
 pub mod item;
 pub mod line;
 pub mod node;
 pub mod records;
+mod relief;
 pub mod removal;
 mod rng;
 pub mod snapshot;

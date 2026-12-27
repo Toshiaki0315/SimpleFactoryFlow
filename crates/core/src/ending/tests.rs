@@ -1,4 +1,5 @@
 use crate::config::GameConfig;
+use crate::difficulty::Difficulty;
 use crate::item::{InTransit, ItemKind};
 use crate::node::NodeKind;
 use crate::state::{Game, GameError, Phase};
@@ -10,6 +11,8 @@ use crate::tests::{
 const DURATION: f64 = 10.0;
 /// ゲージが減る速さの、進む速さに対する倍率。
 const COOLDOWN: f64 = 0.5;
+/// 警告を出すゲージの割合。
+const WARNING: f64 = 0.2;
 /// 満了ちょうどの前後を見分けるための、わずかな時間（秒）。
 const MARGIN: f64 = 0.1;
 /// あと1刻みで満了するゲージ。
@@ -24,6 +27,7 @@ fn idle(nodes: &[(&str, NodeKind)]) -> Game {
     let mut game = game_with(&placed);
     game.balance.overflow_duration = DURATION;
     game.balance.overflow_cooldown_rate = COOLDOWN;
+    game.balance.overflow_warning_ratio = WARNING;
     for node in &mut game.nodes {
         node.interval = f64::INFINITY;
     }
@@ -113,6 +117,7 @@ fn 原因のノードが分かり_同時に満了しても1つに決まる() {
     game.step();
     assert_eq!(game.phase(), Phase::GameOver);
     assert_eq!(game.overflowed_node().unwrap().id, id("b"), "先に置いた方");
+    assert!(node(&game, "b").warned, "原因のノードは必ず警告中");
     let filled = game.nodes().iter().filter(|n| n.overflow >= 1.0).count();
     assert_eq!(filled, 1);
 }
@@ -143,6 +148,39 @@ fn 減り切る前にまた上限に達すると_続きから進む() {
     assert_eq!(game.phase(), Phase::Playing);
     run(&mut game, 2.0 * MARGIN);
     assert_eq!(game.phase(), Phase::GameOver);
+}
+
+#[test]
+fn ゲージが規定の割合を超えるまでは警告しない() {
+    let mut game = idle(&[("a", NodeKind::Supply), ("b", NodeKind::Supply)]);
+    store(&mut game, "a", FULL);
+    run(&mut game, DURATION * WARNING - MARGIN);
+    assert!(node(&game, "a").overflow > 0.0);
+    assert!(!node(&game, "a").warned);
+    run(&mut game, 2.0 * MARGIN);
+    assert!(node(&game, "a").warned);
+    assert!(!node(&game, "b").warned, "ほかのノードは変わらない");
+}
+
+#[test]
+fn 警告は_ゲージが0に戻るまで続く() {
+    let mut game = idle(&[("a", NodeKind::Supply)]);
+    store(&mut game, "a", FULL);
+    run(&mut game, DURATION * WARNING + MARGIN);
+    store(&mut game, "a", 0);
+    // 割合を下回っても、0 に戻るまでは消さない
+    run(&mut game, DURATION * WARNING);
+    let gauge = node(&game, "a").overflow;
+    assert!(0.0 < gauge && gauge < WARNING, "{gauge}");
+    assert!(node(&game, "a").warned);
+    run(&mut game, DURATION * WARNING / COOLDOWN);
+    assert_eq!(node(&game, "a").overflow, 0.0);
+    assert!(!node(&game, "a").warned);
+
+    // 次に進み始めたときは、また割合を超えるまで警告しない
+    store(&mut game, "a", FULL);
+    run(&mut game, MARGIN);
+    assert!(!node(&game, "a").warned);
 }
 
 #[test]
@@ -232,7 +270,10 @@ fn 終了したあとは進めても操作しても状態が変わらない() {
 
 #[test]
 fn 本番の数値で_過密がちょうどの刻みで満了する() {
-    let duration = GameConfig::embedded().unwrap().balance.overflow_duration;
+    let duration = GameConfig::embedded(Difficulty::Easy)
+        .unwrap()
+        .balance
+        .overflow_duration;
     let mut game = idle(&[("a", NodeKind::Process)]);
     game.balance.overflow_duration = duration;
     store(&mut game, "a", FULL);
