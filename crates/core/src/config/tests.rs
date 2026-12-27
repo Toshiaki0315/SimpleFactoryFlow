@@ -340,6 +340,18 @@ fn 通常より長い_間隔の下限を拒否する() {
 }
 
 #[test]
+fn 前のノードが出る前に始まる予告を拒否する() {
+    let field = "spawnPreviewSeconds";
+    let shortest = parsed(BALANCE_JSON)["nodeSpawnIntervalMin"]
+        .as_f64()
+        .unwrap();
+    let load = |value| load_with_balance(&format!("/{field}"), json!(value));
+    assert_eq!(invalid_field(load(shortest + 0.1)), field);
+    assert!(load(shortest).is_ok());
+    assert!(load(0.0).is_ok(), "予告しない");
+}
+
+#[test]
 fn 時間が進まない1倍速を拒否する() {
     let load = |value| load_with_balance("/normalSpeed", json!(value));
     assert_eq!(invalid_field(load(0.0)), "normalSpeed");

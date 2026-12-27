@@ -44,6 +44,7 @@ export function snapshotOf(changes: Partial<Snapshot> = {}): Snapshot {
     beltSpeed: 100,
     maxConnections: 12,
     nodes: [],
+    upcoming: null,
     lines: [],
     offers: [],
     overflowedNode: null,

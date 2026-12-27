@@ -42,6 +42,8 @@ pub struct Balance {
     pub node_spawn_interval_seconds: f64,
     pub node_spawn_interval_min: f64,
     pub node_spawn_weekly_reduction: f64,
+    /// ノードが出る前に、種類と位置を予告する時間。
+    pub spawn_preview_seconds: f64,
     pub spawn_min_capacity_ratio: f64,
     /// 通る工程ごとの、抽選の重み。
     pub spawn_weights: BTreeMap<NodeKind, u32>,
@@ -97,6 +99,7 @@ impl Balance {
             ("overflowWarningRatio", self.overflow_warning_ratio),
             ("reliefRatio", self.relief_ratio),
             ("nodeSpawnWeeklyReduction", self.node_spawn_weekly_reduction),
+            ("spawnPreviewSeconds", self.spawn_preview_seconds),
             ("spawnMinCapacityRatio", self.spawn_min_capacity_ratio),
             ("spawnMinDistance", self.spawn_min_distance),
             ("spawnLineClearance", self.spawn_line_clearance),
@@ -150,6 +153,11 @@ impl Balance {
         ] {
             require(min <= normal, field, "最初の間隔以下の値が必要です")?;
         }
+        require(
+            self.spawn_preview_seconds <= self.node_spawn_interval_min,
+            "spawnPreviewSeconds",
+            "前のノードが出てから予告できるように、nodeSpawnIntervalMin 以下の値が必要です",
+        )?;
 
         for (field, matches) in [
             ("spawnWeights", self.spawn_weights.keys().eq(flow)),

@@ -27,6 +27,7 @@
   "nodeSpawnIntervalSeconds": 24,
   "nodeSpawnIntervalMin": 14,
   "nodeSpawnWeeklyReduction": 2,
+  "spawnPreviewSeconds": 8,
   "spawnMinCapacityRatio": 1.1,
   "spawnWeights": {
     "SUPPLY": 45,

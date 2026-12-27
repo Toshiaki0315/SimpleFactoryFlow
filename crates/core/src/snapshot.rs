@@ -9,6 +9,7 @@ use crate::difficulty::Difficulty;
 use crate::item::{InTransit, ItemId, ItemKind};
 use crate::line::{Line, LineId};
 use crate::node::{Node, NodeId, NodeKind};
+use crate::spawn::Upcoming;
 use crate::state::{Game, Phase};
 use crate::step::TICK_SECONDS;
 use crate::upgrade::{BOOSTED, Upgrade};
@@ -46,6 +47,8 @@ pub struct Snapshot {
     /// 搬送の速さ（px／ゲーム内の秒）。どのラインも同じ。
     pub belt_speed: f64,
     pub nodes: Vec<NodeView>,
+    /// 予告している、次に出るノード。まだつなげない。
+    pub upcoming: Option<Upcoming>,
     /// 接続した順に並ぶ。
     pub lines: Vec<LineView>,
     /// 週末に提示しているカイゼン。プレイ中は空。
@@ -270,6 +273,7 @@ impl Game {
                 .iter()
                 .map(|node| NodeView::new(node, self.is_stranded(node)))
                 .collect(),
+            upcoming: self.upcoming().copied(),
             lines: self
                 .lines
                 .iter()

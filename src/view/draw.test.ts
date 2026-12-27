@@ -24,6 +24,7 @@ const empty: Scene = {
   arrows: [],
   items: [],
   nodes: [],
+  upcoming: undefined,
   targets: [],
   preview: undefined,
   floats: [],
@@ -655,6 +656,65 @@ describe("ノードと物資", () => {
   });
 });
 
+describe("次に出るノード", () => {
+  /** 予告だけがある盤面を描く。 */
+  const drawUpcoming = (kind: NodeKind) =>
+    draw({ upcoming: { kind, x: 200, y: 300, label: "次は生産" } });
+
+  test("出たときと同じ位置に、同じ大きさと形の輪郭を描く", () => {
+    for (const kind of NODE_KINDS) {
+      const node = silhouette(draw({ nodes: [nodeShape({ kind })] }));
+      expect(shapeOf(silhouette(drawUpcoming(kind))), kind).toBe(shapeOf(node));
+    }
+  });
+
+  test("ノードと見分けられるように、輪郭を灰色の破線にし、絵を薄くする", () => {
+    for (const kind of NODE_KINDS) {
+      const calls = drawUpcoming(kind);
+      const outline = named(calls, "stroke").find((call) => call.style.lineDash.length > 0);
+      const [solid] = named(draw({ nodes: [nodeShape({ kind })] }), "stroke");
+      expect(outline, kind).toBeDefined();
+      expect(solid?.style.lineDash, kind).toEqual([]);
+      expect(luminance(outline?.style.strokeStyle)).toBeGreaterThan(
+        luminance(solid?.style.strokeStyle),
+      );
+      expect(contrast(outline?.style.strokeStyle, paper()), kind).toBeGreaterThanOrEqual(3);
+
+      // 輪郭と名札のあいだに、絵を描く
+      const label = calls.findIndex((call) => call.name === "strokeText");
+      const start = outline ? calls.indexOf(outline) + 1 : NaN;
+      const icon = named(calls.slice(start, label), "fill", "stroke");
+      expect(icon.length, kind).toBeGreaterThan(0);
+      for (const { style } of icon) {
+        expect(style.globalAlpha, kind).toBeLessThan(0.6);
+        expect(style.lineDash, kind).toEqual([]);
+      }
+    }
+  });
+
+  test("暗いベルトと重なっても破線が埋もれないように、背景の色で縁取る", () => {
+    const [halo, outline] = named(drawUpcoming("PROCESS"), "stroke");
+    expect(halo?.style).toMatchObject({ strokeStyle: paper(), lineDash: [], globalAlpha: 1 });
+    expect(outline?.style.lineDash.length).toBeGreaterThan(0);
+    // 破線の外側に、はっきり見える幅を残す
+    const extra = (halo?.style.lineWidth ?? 0) - (outline?.style.lineWidth ?? Infinity);
+    expect(extra / 2).toBeGreaterThanOrEqual(2);
+  });
+
+  test("名札を、ノードの名札と同じ場所に、読める濃さで書く", () => {
+    const [label] = named(drawUpcoming("PROCESS"), "fillText");
+    const [name] = named(draw({ nodes: [nodeShape()] }), "fillText");
+    expect(label?.args).toEqual(["次は生産", ...(name?.args.slice(1) ?? [])]);
+    expect(label?.style.globalAlpha).toBe(1);
+    expect(contrast(label?.style.fillStyle, paper())).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test("動かさない", () => {
+    const upcoming = { kind: "SUPPLY", x: 200, y: 300, label: "次は仕入れ" } as const;
+    expect(draw({ upcoming }, 0.3, 40)).toEqual(draw({ upcoming }));
+  });
+});
+
 describe("過密ゲージ", () => {
   /** ノードを描いた命令から、真上から始まる円弧の終わりの角度を取り出す。 */
   function gaugeEnd(calls: Call[]): unknown {
@@ -869,18 +929,20 @@ describe("重ね方", () => {
         stock: [{ x: 1, y: 2, kind: "packed" }],
       }),
     ],
+    upcoming: { x: 4, y: 4, kind: "PROCESS", label: "次は生産" },
     targets: [{ x: 7, y: 7, hovered: true }],
     preview: undefined,
     floats: [{ x: 8, y: 8, text: "+1", progress: 0.5 }],
     pulses: [{ x: 6, y: 6, progress: 0.5 }],
   };
 
-  test("強調、ライン、矢印、物資、輪、ノード、浮かぶ文の順に重ねる", () => {
+  test("強調、ライン、矢印、物資、次に出るノード、輪、ノード、浮かぶ文の順に重ねる", () => {
     const order = [
       draw({ targets: scene.targets }),
       draw({ lines: scene.lines }),
       draw({ arrows: scene.arrows }),
       draw({ items: scene.items }),
+      draw({ upcoming: scene.upcoming }),
       draw({ pulses: scene.pulses }),
       draw({ nodes: scene.nodes }),
       draw({ floats: scene.floats }),

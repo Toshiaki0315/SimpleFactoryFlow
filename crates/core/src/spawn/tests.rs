@@ -4,6 +4,7 @@ use crate::config::{Area, GameConfig};
 use crate::difficulty::Difficulty;
 use crate::node::{Node, NodeKind};
 use crate::rng::Rng;
+use crate::spawn::Upcoming;
 use crate::state::{Game, Phase};
 use crate::tests::{game_with, id, node_mut, run, ticks};
 use crate::upgrade::Upgrade;
@@ -14,6 +15,8 @@ use NodeKind::{Assembly, Packing, Process, Shipping, Supply};
 const SPAWN: f64 = 10.0;
 const SPAWN_REDUCTION: f64 = 2.5;
 const SPAWN_MIN: f64 = 6.0;
+/// 出る前に予告する時間（秒）。
+const PREVIEW: f64 = 4.0;
 /// 出現の前後を見分けるための、わずかな時間（秒）。
 const MARGIN: f64 = 0.1;
 
@@ -41,6 +44,7 @@ fn factory(nodes: &[(NodeKind, f64)]) -> Game {
     balance.node_spawn_interval_seconds = SPAWN;
     balance.node_spawn_weekly_reduction = SPAWN_REDUCTION;
     balance.node_spawn_interval_min = SPAWN_MIN;
+    balance.spawn_preview_seconds = PREVIEW;
     balance.spawn_min_capacity_ratio = 1.1;
     balance.spawn_min_distance = 0.0;
     balance.spawn_weights =
@@ -649,4 +653,165 @@ fn 足りなさが同じなら_前の工程を先に出す() {
         (Process, 2.0),
     ]);
     assert_eq!(spawn(&mut game).unwrap().kind, Process);
+}
+
+/// ノードの種類と位置。予告と比べる。
+fn place(node: &Node) -> Upcoming {
+    Upcoming {
+        kind: node.kind,
+        x: node.x,
+        y: node.y,
+    }
+}
+
+/// 次のノードを予告するところまで進める。
+fn preview(game: &mut Game) -> Option<Upcoming> {
+    run(game, SPAWN - PREVIEW + MARGIN);
+    game.upcoming().copied()
+}
+
+#[test]
+fn 出る前の決められた時間だけ_種類と位置を予告する() {
+    let mut game = factory(&ENOUGH);
+    run(&mut game, SPAWN - PREVIEW - MARGIN);
+    assert_eq!(game.upcoming(), None, "まだ早い");
+    run(&mut game, 2.0 * MARGIN);
+    let upcoming = *game.upcoming().unwrap();
+
+    run(&mut game, PREVIEW - 2.0 * MARGIN);
+    assert_eq!(game.upcoming(), Some(&upcoming), "途中で変えない");
+    assert_eq!(game.nodes().len(), ENOUGH.len(), "まだノードではない");
+    run(&mut game, 2.0 * MARGIN);
+    assert_eq!(place(&game.nodes()[ENOUGH.len()]), upcoming);
+    assert_eq!(game.upcoming(), None, "出たら、次の予告まで待つ");
+}
+
+#[test]
+fn 実際の数値でも_いつも予告したとおりに出る() {
+    for difficulty in Difficulty::ALL {
+        for seed in 0..10 {
+            let mut game = real_game_of(difficulty, seed);
+            let mut announced = None;
+            let mut spawned = 0;
+            for _ in 0..ticks(400.0) {
+                let count = game.nodes().len();
+                game.step();
+                if let Some(node) = game.nodes().get(count) {
+                    assert_eq!(Some(place(node)), announced, "{difficulty:?} {seed}");
+                    spawned += 1;
+                }
+                announced = game.upcoming().copied();
+            }
+            assert!(spawned >= 10, "{difficulty:?} {seed}: {spawned}");
+        }
+    }
+}
+
+#[test]
+fn 予告のあとに近くへラインを引いても_予告したとおりに出る() {
+    let mut game = factory(&[(Supply, 1.0), (Process, 1.0)]);
+    game.balance.spawn_line_clearance = 45.0;
+    let upcoming = preview(&mut game).unwrap();
+    for (name, x) in [("n1", upcoming.x - 200.0), ("n2", upcoming.x + 200.0)] {
+        let node = node_mut(&mut game, name);
+        (node.x, node.y) = (x, upcoming.y);
+    }
+    game.connect(&id("n1"), &id("n2")).unwrap();
+    assert!(!game.is_open(upcoming.x, upcoming.y));
+    run(&mut game, PREVIEW);
+    assert_eq!(place(&game.nodes()[2]), upcoming);
+}
+
+#[test]
+fn 予告のあとに週が変わっても_間隔と上限は出るときの値になる() {
+    let mut game = only(Supply);
+    game.stage.supply_weekly_factor = 0.5;
+    game.balance.supply_interval_min = 0.1;
+    let upcoming = preview(&mut game).unwrap();
+
+    game.phase = Phase::Upgrade;
+    game.offers = vec![Upgrade::BufferExpand];
+    run(&mut game, 2.0 * PREVIEW);
+    assert_eq!(game.nodes().len(), ENOUGH.len(), "週末は時間が止まる");
+    assert_eq!(game.upcoming(), Some(&upcoming));
+
+    game.choose_upgrade(Upgrade::BufferExpand).unwrap();
+    assert_eq!(game.upcoming(), Some(&upcoming));
+    run(&mut game, PREVIEW);
+    let node = &game.nodes()[ENOUGH.len()];
+    assert_eq!(place(node), upcoming);
+    assert_eq!((node.interval, node.max_cap), (2.0, 10));
+}
+
+#[test]
+fn 予告のあとに工程の能力が変わっても_予告した種類が出る() {
+    let mut game = factory(&[
+        (Supply, 1.0),
+        (Process, 2.0),
+        (Packing, 0.5),
+        (Shipping, 0.5),
+    ]);
+    assert_eq!(preview(&mut game).unwrap().kind, Process);
+    game.work_speed.process = 100.0;
+    game.work_speed.packing = 0.01;
+    run(&mut game, PREVIEW);
+    assert_eq!(game.nodes()[4].kind, Process);
+}
+
+#[test]
+fn 置けずに見送る回は_予告せず_やり直しもしない() {
+    let mut game = factory(&ENOUGH);
+    game.balance.spawn_min_distance = f64::INFINITY;
+    assert_eq!(preview(&mut game), None);
+    // 途中で場所が空いても、次の回まで待つ
+    game.balance.spawn_min_distance = 0.0;
+    let decided = game.rng.clone();
+    run(&mut game, PREVIEW - 2.0 * MARGIN);
+    assert_eq!(game.upcoming(), None);
+    assert_eq!(game.rng, decided, "1回に1度だけ探す");
+    run(&mut game, 2.0 * MARGIN);
+    assert_eq!(game.nodes().len(), ENOUGH.len());
+
+    assert!(preview(&mut game).is_some());
+    run(&mut game, PREVIEW);
+    assert_eq!(game.nodes().len(), ENOUGH.len() + 1);
+}
+
+#[test]
+fn ステージの上限数に達したら_予告もしない() {
+    let mut game = factory(&ENOUGH);
+    game.stage.max_nodes = ENOUGH.len() + 1;
+    assert!(preview(&mut game).is_some());
+    run(&mut game, PREVIEW);
+    assert_eq!(game.nodes().len(), ENOUGH.len() + 1);
+    assert_eq!(preview(&mut game), None);
+}
+
+#[test]
+fn 予告の時間が間隔と同じでも_0でも_決められた時刻に出る() {
+    for seconds in [SPAWN_MIN, 0.0] {
+        let mut game = factory(&ENOUGH);
+        game.balance.spawn_preview_seconds = seconds;
+        game.week = 9;
+        spawn(&mut game);
+        for count in 1..=5 {
+            run(&mut game, SPAWN_MIN - MARGIN);
+            assert_eq!(game.nodes().len(), ENOUGH.len() + count, "{seconds}秒");
+            assert_eq!(game.upcoming().is_some(), seconds > 0.0, "{seconds}秒");
+            run(&mut game, MARGIN);
+        }
+    }
+}
+
+#[test]
+fn 予告の間は_つなぐ相手にならない() {
+    let mut game = only(Process);
+    let before = game.connection_candidates(&id("n1"));
+    assert!(preview(&mut game).is_some());
+    assert_eq!(game.connection_candidates(&id("n1")), before);
+    run(&mut game, PREVIEW);
+    assert_eq!(
+        game.connection_candidates(&id("n1")).len(),
+        before.len() + 1
+    );
 }

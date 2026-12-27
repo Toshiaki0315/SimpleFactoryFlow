@@ -1,14 +1,52 @@
 //! ノードの出現。
 
+use serde::Serialize;
+
 use crate::config::InitialNode;
 use crate::node::{Node, NodeId, NodeKind};
 use crate::state::Game;
 use crate::step::{TICK_SECONDS, has_passed};
 
+/// 予告している、次に出るノード。
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct Upcoming {
+    pub kind: NodeKind,
+    /// 中心の位置（px）。
+    pub x: f64,
+    pub y: f64,
+}
+
+/// 次の回に出すノードの、決まり具合。
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum NextSpawn {
+    /// 予告する時刻になっていない。
+    Undecided,
+    /// 決めて、予告している。
+    Announced(Upcoming),
+    /// 上限数に達しているか、置く場所がなかったので、見送る。
+    Skipped,
+}
+
 impl Game {
-    /// 出現までの時間を1刻み進め、時刻になったらノードを1つ出す。
+    /// 予告している、次に出るノード。
+    pub fn upcoming(&self) -> Option<&Upcoming> {
+        match &self.next_spawn {
+            NextSpawn::Announced(upcoming) => Some(upcoming),
+            NextSpawn::Undecided | NextSpawn::Skipped => None,
+        }
+    }
+
+    /// 出現までの時間を1刻み進める。予告の時刻に次のノードを決め、出る時刻に、決めたとおりに出す。
     pub(crate) fn advance_spawn(&mut self) {
         self.spawn_timer -= TICK_SECONDS;
+        let lead = self.balance.spawn_preview_seconds;
+        if self.next_spawn == NextSpawn::Undecided && has_passed(lead - self.spawn_timer, 0.0) {
+            // 置けなければ見送る。次の回には乱数が進んでいるので、別の結果になる
+            self.next_spawn = self
+                .draw_upcoming()
+                .map_or(NextSpawn::Skipped, NextSpawn::Announced);
+        }
         if !has_passed(-self.spawn_timer, 0.0) {
             return;
         }
@@ -16,20 +54,26 @@ impl Game {
         let reduction = f64::from(self.week - 1) * balance.node_spawn_weekly_reduction;
         self.spawn_timer +=
             (balance.node_spawn_interval_seconds - reduction).max(balance.node_spawn_interval_min);
-        // 置けなければ見送る。次の時刻には乱数が進んでいるので、別の結果になる
-        if let Some(node) = self.draw_node() {
+        let node = self.upcoming().and_then(|next| self.build_node(next));
+        self.next_spawn = NextSpawn::Undecided;
+        if let Some(node) = node {
             self.nodes.push(node);
             self.has_spawned = true;
         }
     }
 
-    /// 出すノードを決める。上限数に達しているか、置く場所がなければ `None`。
-    fn draw_node(&mut self) -> Option<Node> {
+    /// 次に出すノードの種類と位置を決める。上限数に達しているか、置く場所がなければ `None`。
+    fn draw_upcoming(&mut self) -> Option<Upcoming> {
         if self.nodes.len() >= self.stage.max_nodes {
             return None;
         }
         let kind = self.draw_kind()?;
         let (x, y) = self.draw_position(kind)?;
+        Some(Upcoming { kind, x, y })
+    }
+
+    /// 予告したノードを作る。予告のあとに週やカイゼンが変わるため、間隔と上限は今の値にする。
+    fn build_node(&self, &Upcoming { kind, x, y }: &Upcoming) -> Option<Node> {
         let id = self.unused_id()?;
         let balance = &self.balance;
         let max_cap = match kind {

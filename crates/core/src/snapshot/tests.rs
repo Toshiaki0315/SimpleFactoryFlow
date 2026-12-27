@@ -334,6 +334,7 @@ fn 画面に渡す名前は仕様書と同じ() {
                 { "id": "s1", "kind": "SUPPLY", "x": 0.0, "y": 0.0, "items": [], "maxCap": CAP, "overflow": 0.0, "warned": false, "stranded": false, "shipped": 0, "relieved": 0 },
                 { "id": "p1", "kind": "PROCESS", "x": 200.0, "y": 0.0, "items": ["raw"], "maxCap": CAP, "overflow": 0.0, "warned": false, "stranded": false, "shipped": 0, "relieved": 0 },
             ],
+            "upcoming": null,
             "lines": [{
                 "id": 1, "from": "s1", "to": "p1", "draining": false, "next": true, "refund": 6,
                 "items": [{ "id": 3, "kind": "raw", "progress": 0.5 }],
@@ -372,5 +373,22 @@ fn 画面に渡す名前は仕様書と同じ() {
     assert_eq!(
         name(serde_json::to_value(GameError::WrongOrder)),
         json!({ "kind": "wrong_order" })
+    );
+}
+
+#[test]
+fn 次に出るノードの予告を写す() {
+    let config = GameConfig::embedded(Difficulty::Easy).unwrap();
+    let balance = &config.balance;
+    let mut game = Game::new(&config, &config.stages[0].id, SEED).unwrap();
+    assert_eq!(json!(game.snapshot())["upcoming"], json!(null));
+    run(
+        &mut game,
+        balance.node_spawn_interval_seconds - balance.spawn_preview_seconds + 1.0,
+    );
+    let upcoming = *game.upcoming().unwrap();
+    assert_eq!(
+        json!(game.snapshot())["upcoming"],
+        json!({ "kind": "SUPPLY", "x": upcoming.x, "y": upcoming.y })
     );
 }

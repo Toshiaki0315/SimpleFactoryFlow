@@ -247,6 +247,14 @@ describe("「出口なし」の札", () => {
     expect(tagWith(toRight, toBelow, toAbove)).toEqual(tagWith());
   });
 
+  test("次に出るノードとも重ならないようにする", () => {
+    const [shape] = sceneOf(
+      snapshotOf({ nodes: [stuck], upcoming: { kind: "PROCESS", x: 390, y: 300 } }),
+    ).nodes;
+    expect(shape?.noExit).toEqual(tagWith([390, 300]));
+    expect(shape?.noExit).not.toEqual(tagWith());
+  });
+
   test("右側のノードと少しでも重なる間は、右に置かない", () => {
     const gaps = Array.from({ length: 12 }, (_, i) => 90 + i * 5);
     for (const gap of gaps) {
@@ -256,6 +264,36 @@ describe("「出口なし」の札", () => {
     }
     expect(tagWith([300 + 90, 300])?.y).not.toBe(300);
     expect(tagWith([300 + 145, 300])?.y).toBe(300);
+  });
+});
+
+describe("次に出るノード", () => {
+  test("予告された位置に、種類と名札を示す", () => {
+    for (const [kind, label] of [
+      ["SUPPLY", "次は仕入れ"],
+      ["PROCESS", "次は生産"],
+      ["ASSEMBLY", "次は組立"],
+      ["PACKING", "次は梱包"],
+      ["SHIPPING", "次は出荷"],
+    ] as const) {
+      const scene = sceneOf(snapshotOf({ nodes, upcoming: { kind, x: 300, y: 250 } }));
+      expect(scene.upcoming).toEqual({ kind, x: 300, y: 250, label });
+      expect(scene.nodes, "ノードには数えない").toHaveLength(nodes.length);
+    }
+  });
+
+  test("予告がなければ、何も示さない", () => {
+    expect(sceneOf(snapshotOf({ nodes })).upcoming).toBeUndefined();
+  });
+
+  test("ドラッグの先が重なっても、つなぐ相手として扱わない", () => {
+    const pointer = { x: 302, y: 251 };
+    const { preview, targets } = sceneOf(
+      snapshotOf({ nodes, upcoming: { kind: "PROCESS", x: 300, y: 250 } }),
+      { pointer, drag: { from: "n1", candidates: [{ to: "n2", cost: 5 }] } },
+    );
+    expect(preview).toMatchObject({ to: pointer, allowed: undefined, note: undefined });
+    expect(targets).toHaveLength(1);
   });
 });
 

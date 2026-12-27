@@ -14,6 +14,7 @@ use crate::config::GameConfig;
 use crate::difficulty::Difficulty;
 use crate::node::{Node, NodeId};
 use crate::removal::Removal;
+use crate::spawn::Upcoming;
 use crate::state::{Game, GameError, Phase};
 use crate::tests::in_transit;
 use crate::upgrade::Upgrade;
@@ -190,13 +191,20 @@ impl<'a> Play<'a> {
 
     fn step(&mut self) -> TestCaseResult {
         let (phase, nodes) = (self.game.phase(), self.game.nodes().len());
+        let upcoming = self.game.upcoming().copied();
         let stopped = (phase != Phase::Playing).then(|| self.game.clone());
         self.game.step();
         if let Some(before) = stopped {
             prop_assert!(self.game == before, "7: 止まっている間に状態が変わった");
         }
-        if self.game.nodes().len() > nodes {
+        if let Some(node) = self.game.nodes().get(nodes) {
             count(&self.seen.spawned);
+            let (kind, x, y) = (node.kind, node.x, node.y);
+            prop_assert_eq!(
+                upcoming,
+                Some(Upcoming { kind, x, y }),
+                "8: 予告と違うノードが出た"
+            );
         }
         if self.game.phase() != phase {
             count(match self.game.phase() {

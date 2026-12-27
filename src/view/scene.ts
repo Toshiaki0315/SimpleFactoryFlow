@@ -111,6 +111,12 @@ export interface NodeShape extends Point {
   readonly cause: boolean;
 }
 
+/** 予告している、次に出るノード。 */
+export interface UpcomingShape extends Point {
+  readonly kind: NodeKind;
+  readonly label: string;
+}
+
 /** ドラッグ中に、つなげる相手として強調するノード。 */
 export interface TargetShape extends Point {
   /** ドラッグの先が重なっているか。 */
@@ -164,6 +170,7 @@ export interface Scene extends EffectShapes {
   readonly arrows: readonly ArrowShape[];
   readonly items: readonly MovingShape[];
   readonly nodes: readonly NodeShape[];
+  readonly upcoming: UpcomingShape | undefined;
   readonly targets: readonly TargetShape[];
   readonly preview: PreviewShape | undefined;
 }
@@ -213,6 +220,7 @@ export function sceneOf(
     arrows,
     items,
     nodes: snapshot.nodes.map((node) => nodeShape(node, snapshot)),
+    upcoming: upcomingShape(snapshot),
     ...dragShapes(snapshot, overlay),
     ...effects,
   };
@@ -309,10 +317,10 @@ function passingUnder(
   return { visible, hidden };
 }
 
-/** 「出口なし」の札の中心を、ほかのノードと重ならないように決める。どこも空いていなければ、右に置く。 */
-function noExitAt(node: Point, nodes: readonly Point[]): Point {
+/** 「出口なし」の札の中心を、`others` と重ならないように決める。どこも空いていなければ、右に置く。 */
+function noExitAt(node: Point, others: readonly Point[]): Point {
   const at = ({ x, y }: Point): Point => ({ x: node.x + x, y: node.y + y });
-  const free = NO_EXIT_PLACES.find((place) => !nodes.some((other) => covers(at(place), other)));
+  const free = NO_EXIT_PLACES.find((place) => !others.some((other) => covers(at(place), other)));
   return at(free ?? NO_EXIT_PLACES[0]);
 }
 
@@ -323,7 +331,11 @@ function covers(place: Point, node: Point): boolean {
   return Math.hypot(dx, dy) < NODE_CLEARANCE;
 }
 
-function nodeShape(node: NodeView, { nodes, overflowedNode }: Snapshot): NodeShape {
+function upcomingShape({ upcoming }: Snapshot): UpcomingShape | undefined {
+  return upcoming ? { ...upcoming, label: `次は${NODE_NAMES[upcoming.kind]}` } : undefined;
+}
+
+function nodeShape(node: NodeView, { nodes, upcoming, overflowedNode }: Snapshot): NodeShape {
   const { x, y, kind, items, maxCap, overflow, warned, stranded } = node;
   const shown = items.slice(0, STOCK_SHOWN);
   const left = x - ((shown.length - 1) * STOCK_GAP) / 2;
@@ -335,7 +347,7 @@ function nodeShape(node: NodeView, { nodes, overflowedNode }: Snapshot): NodeSha
     full: items.length >= maxCap,
     overflow,
     warned,
-    noExit: stranded ? noExitAt(node, nodes) : undefined,
+    noExit: stranded ? noExitAt(node, upcoming ? [...nodes, upcoming] : nodes) : undefined,
     stock: shown.map((item, i) => ({ x: left + i * STOCK_GAP, y: y + STOCK_OFFSET, kind: item })),
     cause: node.id === overflowedNode,
   };

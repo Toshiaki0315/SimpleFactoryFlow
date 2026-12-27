@@ -85,6 +85,8 @@
       SHIPPING: { minX: 960, maxX: 1090, minY: 120, maxY: 560 },
     },
     SPAWN_MIN_DISTANCE: 90,
+    // 製品版の予告だけで使う。この版は、出るときに種類と位置を決める
+    SPAWN_PREVIEW_SECONDS: 8,
     // 製品版が出す場所を選ぶときだけ使う。この版は、ラインや名札との重なりを避けない
     SPAWN_LINE_CLEARANCE: 45,
     NODE_FOOTPRINT: [

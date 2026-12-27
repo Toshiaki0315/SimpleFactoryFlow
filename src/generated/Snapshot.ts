@@ -6,6 +6,7 @@ import type { NodeView } from "./NodeView";
 import type { Offer } from "./Offer";
 import type { Phase } from "./Phase";
 import type { StageSummary } from "./StageSummary";
+import type { Upcoming } from "./Upcoming";
 
 /**
  * ある時点のゲームの状態。
@@ -59,6 +60,10 @@ normalSpeed: number,
  * 搬送の速さ（px／ゲーム内の秒）。どのラインも同じ。
  */
 beltSpeed: number, nodes: Array<NodeView>, 
+/**
+ * 予告している、次に出るノード。まだつなげない。
+ */
+upcoming: Upcoming | null, 
 /**
  * 接続した順に並ぶ。
  */

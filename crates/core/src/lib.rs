@@ -15,7 +15,7 @@ mod relief;
 pub mod removal;
 mod rng;
 pub mod snapshot;
-mod spawn;
+pub mod spawn;
 pub mod state;
 pub mod step;
 pub mod upgrade;

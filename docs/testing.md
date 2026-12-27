@@ -58,6 +58,7 @@ PROPTEST_RNG_SEED=2 PROPTEST_CASES=2000 cargo test -p factory-core 不変条件
 5. その難易度で許可された工程順の接続しか存在しない
 6. 同じシードと操作列なら同じ結果になる
 7. `PLAYING` 以外では `step()` もライン操作も状態を変えない
+8. ノードは、直前まで予告していた種類が、予告していた位置に出る
 
 ## 5. プロトタイプから移すテスト
 `prototype/tests/core.test.js` の19件のうち、次を除いて Rust へ移す。

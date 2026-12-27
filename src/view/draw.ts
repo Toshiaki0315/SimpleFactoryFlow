@@ -15,6 +15,7 @@ import type {
   Scene,
   Segment,
   TargetShape,
+  UpcomingShape,
 } from "./scene";
 
 type Context = CanvasRenderingContext2D;
@@ -49,6 +50,9 @@ const SLAT_DASH = [1.5, 9] as const;
 const DRAINING_DASH = [7.5, 6] as const;
 /** 撤去中のラインの濃さ。 */
 const DRAINING_ALPHA = 0.35;
+/** 次に出るノードの、輪郭の破線と、中の絵の濃さ。 */
+const UPCOMING_DASH = [5, 4] as const;
+const UPCOMING_ALPHA = 0.4;
 /** ノードの下を通る区間の、両ふちの点線。 */
 const UNDER_DASH = [2, 3] as const;
 
@@ -111,6 +115,7 @@ export function drawScene(
   const arrows = [...scene.arrows].sort((a, b) => Number(a.emphasized) - Number(b.emphasized));
   for (const arrow of arrows) drawArrow(context, arrow, motion?.seconds);
   for (const item of scene.items) drawMoving(context, item);
+  if (scene.upcoming) drawUpcoming(context, scene.upcoming);
   const moving = motion !== undefined;
   for (const pulse of scene.pulses) drawPulse(context, pulse, moving);
   for (const node of scene.nodes) drawNode(context, node);
@@ -364,15 +369,49 @@ function drawNode(context: Context, node: NodeShape): void {
   for (const item of node.stock) drawItem(context, item, STOCK_SIZE);
 }
 
+/** 次に出るノードを、破線の輪郭と薄い絵で示す。出たときと、位置と大きさを変えない。 */
+function drawUpcoming(context: Context, { x, y, kind, label }: UpcomingShape): void {
+  context.save();
+  context.translate(x, y);
+  context.lineJoin = "round";
+  context.fillStyle = WHITE;
+  outline(context, kind);
+  context.fill();
+  context.save();
+  // 暗いベルトと重なっても、破線が埋もれないようにする
+  context.strokeStyle = PAPER;
+  context.lineWidth = 8;
+  context.stroke();
+  context.strokeStyle = LABEL;
+  context.lineWidth = 2.5;
+  context.setLineDash([...UPCOMING_DASH]);
+  context.stroke();
+  context.restore();
+  context.save();
+  context.globalAlpha = UPCOMING_ALPHA;
+  drawNodeIcon(context, kind, NODE_RADIUS);
+  context.restore();
+  writeLabel(context, label);
+  context.restore();
+}
+
 /** 名札を書く。満杯なら塗った札にして、色が分からなくても見分けられるようにする。 */
 function drawLabel(context: Context, { label, full, warned }: NodeShape): void {
+  if (!full) {
+    writeLabel(context, label);
+    return;
+  }
   context.font = LABEL_FONT;
   context.textAlign = "right";
   context.strokeStyle = PAPER;
-  if (full) {
-    drawBadge(context, LABEL_AT, label, warned ? ALERT : LABEL);
-    return;
-  }
+  drawBadge(context, LABEL_AT, label, warned ? ALERT : LABEL);
+}
+
+/** 塗らない名札を書く。 */
+function writeLabel(context: Context, label: string): void {
+  context.font = LABEL_FONT;
+  context.textAlign = "right";
+  context.strokeStyle = PAPER;
   // 暗いベルトと重なっても読めるように、文字の間まで埋める
   context.lineWidth = 7;
   context.strokeText(label, LABEL_AT.x, LABEL_AT.y);

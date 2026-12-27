@@ -7,6 +7,7 @@ use crate::difficulty::Difficulty;
 use crate::line::Line;
 use crate::node::{Node, NodeId, PerKind};
 use crate::rng::Rng;
+use crate::spawn::NextSpawn;
 use crate::upgrade::Upgrade;
 
 /// ゲームの進行状態。
@@ -73,6 +74,8 @@ pub struct Game {
     pub(crate) offers: Vec<Upgrade>,
     /// 次のノードが出るまでの残り時間（秒）。
     pub(crate) spawn_timer: f64,
+    /// 次の回に出すノード。
+    pub(crate) next_spawn: NextSpawn,
     /// 開始してから出たノードがあるか。
     pub(crate) has_spawned: bool,
     /// カイゼンで上がった搬送の速さの倍率。
@@ -110,6 +113,7 @@ impl Game {
             day_timer: 0.0,
             offers: Vec::new(),
             spawn_timer: config.balance.node_spawn_interval_seconds,
+            next_spawn: NextSpawn::Undecided,
             has_spawned: false,
             belt_speed: 1.0,
             work_speed: PerKind {
