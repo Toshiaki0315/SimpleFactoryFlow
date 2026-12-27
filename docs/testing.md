@@ -14,6 +14,8 @@ cargo llvm-cov --workspace --fail-under-lines 80 --ignore-filename-regex 'src-ta
 
 GitHub Actions（`.github/workflows/ci.yml`）が、`main` への push と PR の更新のたびに `npm run check`、プロトタイプのテスト（数値が `data/*.json` と同じかを含む）、配布物の作成・検査（`npm run dist`）を macOS で実行する。1つのジョブで順に行い、前の検査に失敗したら、配布物は作らない。
 
+同じときに、Linux の別のジョブで、npm と Rust の依存関係に、公開されている脆弱性がないかを確かめる（`npm audit` と `cargo audit`）。開発用の道具と、macOS では使わない部品も対象にする。新しい脆弱性が公開されると、コードを変えていなくても失敗する。そのときは、直った版に上げる。まだなければ、影響を調べて `decisions.md` に書く。手元で確かめるときは `npm audit` を使う（`cargo audit` は、`cargo install cargo-audit` で入れておく）
+
 80% は下限であり目標ではない。`crates/core` はルールの中心なので 90% 以上を目安にする。
 
 ## 2. カバレッジの除外
