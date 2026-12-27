@@ -41,6 +41,12 @@
     "SHIPPING": { "minX": 960, "maxX": 1090, "minY": 120, "maxY": 560 }
   },
   "spawnMinDistance": 90,
+  "spawnLineClearance": 45,
+  "nodeFootprint": [
+    { "minX": -31, "maxX": 31, "minY": -31, "maxY": 31 },
+    { "minX": -90, "maxX": 11, "minY": -45, "maxY": -23 },
+    { "minX": -30, "maxX": 30, "minY": 31, "maxY": 41 }
+  ],
   "spawnMaxAttempts": 40,
   "spawnSupplyInterval": 3.4,
   "spawnProcessInterval": 2.6,

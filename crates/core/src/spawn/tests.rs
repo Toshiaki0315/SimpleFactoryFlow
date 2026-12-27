@@ -1,10 +1,10 @@
 use std::collections::HashSet;
 
-use crate::config::GameConfig;
+use crate::config::{Area, GameConfig};
 use crate::node::{Node, NodeKind, PerKind};
 use crate::rng::Rng;
 use crate::state::{Game, Phase};
-use crate::tests::{game_with, node_mut, run, ticks};
+use crate::tests::{game_with, id, node_mut, run, ticks};
 use crate::upgrade::Upgrade;
 
 use NodeKind::{Packing, Process, Shipping, Supply};
@@ -332,6 +332,110 @@ fn 既存のノードから決められた距離以上離す() {
     assert_eq!(game.draw_position(Shipping), Some((54.0, 72.0)), "ちょうど");
     game.balance.spawn_min_distance = 90.1;
     assert_eq!(game.draw_position(Shipping), None);
+}
+
+/// 左と上に長い札と、中心の図形からなる見た目。
+fn signboard() -> Vec<Area> {
+    let area = |min_x, max_x, min_y, max_y| Area {
+        min_x,
+        max_x,
+        min_y,
+        max_y,
+    };
+    vec![
+        area(-10.0, 10.0, -10.0, 10.0),
+        area(-50.0, -5.0, -20.0, -15.0),
+    ]
+}
+
+#[test]
+fn 図形や名札が_既存のノードのものと重なる場所を避ける() {
+    let mut game = factory(&[(Supply, 1.0)]);
+    game.balance.node_footprint = signboard();
+    for (x, y, open, why) in [
+        (0.0, 0.0, false, "同じ場所"),
+        (20.0, -12.0, true, "図形どうしが、ちょうど接する"),
+        (19.9, -12.0, false, "図形どうしが重なる"),
+        (-20.0, 12.0, true, "図形どうしが、反対側でちょうど接する"),
+        (
+            0.0,
+            30.0,
+            true,
+            "新しい名札が、既存の図形の下にちょうど接する",
+        ),
+        (
+            0.0,
+            -30.0,
+            true,
+            "新しい図形が、既存の名札の上にちょうど接する",
+        ),
+        (0.0, 29.9, false, "新しい名札が、既存の図形の下に重なる"),
+        (20.0, 0.0, false, "名札どうしが重なる"),
+        (40.0, 20.0, false, "新しい名札が、既存の図形に重なる"),
+        (60.0, 20.0, true, "新しい名札が、既存の図形にちょうど接する"),
+        (-40.0, -20.0, false, "既存の名札に、新しい図形が重なる"),
+        (-40.0, 20.0, true, "名札のない側なら、近くてもよい"),
+    ] {
+        assert_eq!(game.is_open(x, y), open, "({x}, {y}) {why}");
+    }
+}
+
+#[test]
+fn ラインから決められた距離以上離す() {
+    let mut game = factory(&[(Supply, 1.0), (Process, 1.0)]);
+    game.balance.node_footprint.clear();
+    game.balance.spawn_line_clearance = 45.0;
+    node_mut(&mut game, "n2").x = 300.0;
+    assert!(game.is_open(150.0, 0.0), "ラインがなければ避けない");
+    game.connect(&id("n1"), &id("n2")).unwrap();
+    for (x, y, open, why) in [
+        (150.0, 45.0, true, "ちょうど"),
+        (150.0, -44.9, false, "近い"),
+        (-44.9, 0.0, false, "送り元の先でも、端に近い"),
+        (-45.0, 0.0, true, "送り元の先で、離れている"),
+        (327.0, 36.0, true, "送り先の先で、斜めにちょうど"),
+        (326.0, 36.0, false, "送り先の先で、斜めに近い"),
+    ] {
+        assert_eq!(game.is_open(x, y), open, "({x}, {y}) {why}");
+    }
+}
+
+#[test]
+fn 重ならない場所があれば_そこを選ぶ() {
+    let mut game = factory(&[(Supply, 1.0), (Process, 1.0)]);
+    node_mut(&mut game, "n2").x = 1000.0;
+    game.connect(&id("n1"), &id("n2")).unwrap();
+    let area = &mut game.balance.spawn_areas.shipping;
+    (area.min_x, area.max_x) = (300.0, 700.0);
+    (area.min_y, area.max_y) = (0.0, 200.0);
+    for seed in 0..200 {
+        game.rng = Rng::new(seed);
+        let (_, y) = game.draw_position(Shipping).unwrap();
+        assert!(y >= game.balance.spawn_line_clearance, "{seed}: {y}");
+    }
+}
+
+#[test]
+fn 重ならない場所がなければ_離れている最初の場所で妥協する() {
+    let mut game = factory(&[(Supply, 1.0), (Process, 1.0)]);
+    node_mut(&mut game, "n2").x = 300.0;
+    game.connect(&id("n1"), &id("n2")).unwrap();
+    game.balance.spawn_max_attempts = 5;
+    let first = {
+        let mut plain = game.clone();
+        plain.balance.spawn_line_clearance = 0.0;
+        plain.balance.node_footprint.clear();
+        plain.draw_position(Shipping)
+    };
+    let mut expected = game.rng.clone();
+    game.balance.spawn_line_clearance = f64::INFINITY;
+    assert!(first.is_some());
+    assert_eq!(game.draw_position(Shipping), first);
+    for _ in 0..5 {
+        expected.unit();
+        expected.unit();
+    }
+    assert_eq!(game.rng, expected, "決められた回数まで探してから妥協する");
 }
 
 #[test]

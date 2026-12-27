@@ -99,19 +99,43 @@ impl Game {
             .sum()
     }
 
-    /// 既存のノードから離れた場所を探す。見つからなければ `None`。
+    /// 既存のノードから離れた場所を探す。重ならない場所を優先し、離れた場所もなければ `None`。
     fn draw_position(&mut self, kind: NodeKind) -> Option<(f64, f64)> {
         let area = *self.balance.spawn_areas.get(kind);
         let gap = self.balance.spawn_min_distance;
-        (0..self.balance.spawn_max_attempts).find_map(|_| {
+        let mut fallback = None;
+        for _ in 0..self.balance.spawn_max_attempts {
             let x = area.min_x + self.rng.unit() * (area.max_x - area.min_x);
             let y = area.min_y + self.rng.unit() * (area.max_y - area.min_y);
-            let clear = self
-                .nodes
+            if self.nodes.iter().any(|node| node.distance_from(x, y) < gap) {
+                continue;
+            }
+            if self.is_open(x, y) {
+                return Some((x, y));
+            }
+            fallback = fallback.or(Some((x, y)));
+        }
+        fallback
+    }
+
+    /// 既存のノードの見た目とも、ラインとも重ならない場所か。
+    fn is_open(&self, x: f64, y: f64) -> bool {
+        let parts = &self.balance.node_footprint;
+        let covered = self.nodes.iter().any(|node| {
+            let (dx, dy) = (x - node.x, y - node.y);
+            parts
                 .iter()
-                .all(|node| node.distance_from(x, y) >= gap);
-            clear.then_some((x, y))
-        })
+                .any(|old| parts.iter().any(|new| old.overlaps(new, dx, dy)))
+        });
+        let clearance = self.balance.spawn_line_clearance;
+        !covered
+            && self
+                .lines
+                .iter()
+                .all(|line| match (self.node(&line.from), self.node(&line.to)) {
+                    (Ok(from), Ok(to)) => distance_to_segment(x, y, from, to) >= clearance,
+                    _ => true,
+                })
     }
 
     /// まだ使っていない ID。
@@ -120,6 +144,14 @@ impl Game {
             .map(|number| NodeId(format!("n{number}")))
             .find(|id| self.node(id).is_err())
     }
+}
+
+/// 座標から、2つのノードの中心を結ぶ線分までの距離（px）。
+fn distance_to_segment(x: f64, y: f64, from: &Node, to: &Node) -> f64 {
+    let (dx, dy) = (to.x - from.x, to.y - from.y);
+    let along = ((x - from.x) * dx + (y - from.y) * dy) / (dx * dx + dy * dy);
+    let ratio = along.clamp(0.0, 1.0);
+    (from.x + dx * ratio - x).hypot(from.y + dy * ratio - y)
 }
 
 #[cfg(test)]

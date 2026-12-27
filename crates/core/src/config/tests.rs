@@ -113,7 +113,11 @@ fn invalid_field(result: Result<GameConfig, ConfigError>) -> String {
 
 #[test]
 fn balanceのどの数値も負なら拒否する() {
-    let pointers = number_pointers(&parsed(BALANCE_JSON), "");
+    // ノードの見た目の範囲は、中心から見た位置なので負にもなる
+    let pointers: Vec<_> = number_pointers(&parsed(BALANCE_JSON), "")
+        .into_iter()
+        .filter(|pointer| !pointer.starts_with("/nodeFootprint/"))
+        .collect();
     assert!(!pointers.is_empty());
     assert_eq!(
         accepted(pointers, |p| load_with_balance(p, json!(-1))),
@@ -243,7 +247,12 @@ fn 項目の不足を拒否する() {
 
 #[test]
 fn 知らない項目を拒否する() {
-    for pointer in ["", "/spawnWeights", "/spawnAreas/SUPPLY"] {
+    for pointer in [
+        "",
+        "/spawnWeights",
+        "/spawnAreas/SUPPLY",
+        "/nodeFootprint/0",
+    ] {
         let mut balance = parsed(BALANCE_JSON);
         balance.pointer_mut(pointer).unwrap()["typo"] = json!(1);
         assert!(
@@ -279,6 +288,17 @@ fn 出現範囲の逆転と盤面からのはみ出しを拒否する() {
         invalid_field(load_with_balance("/spawnAreas/SHIPPING/maxY", json!(681))),
         "spawnAreas.SHIPPING"
     );
+}
+
+#[test]
+fn ノードの見た目の範囲の逆転を拒否する() {
+    for pointer in ["/nodeFootprint/0/minX", "/nodeFootprint/2/minY"] {
+        assert_eq!(
+            invalid_field(load_with_balance(pointer, json!(1000))),
+            "nodeFootprint",
+            "{pointer}"
+        );
+    }
 }
 
 #[test]
