@@ -22,8 +22,8 @@ SimpleFactoryFlow/
 │   ├── app.ts              # 表示と操作を Rust 側のゲームにつなぐ
 │   ├── bridge/             # invoke / Channel の窓口
 │   ├── input/              # listen（ポインタ・キーの受け取り）、wiring（接続と撤去）、speed（再生速度）
-│   ├── view/               # board（座標変換）、playback（補間）、scene（描く内容）、draw（Canvas）、icons（物資と工程の絵）、path（形をたどる部品）、screen（描画の繰り返し）、effects（手応えの表示）、hit（当たり判定）
-│   ├── ui/                 # hud（上の帯）、difficulty（難易度の名前）、contents（各画面に出す内容）、panel（ダイアログ）、notice（お知らせ）、messages（エラーの文言）
+│   ├── view/               # board（座標変換）、camera（盤面の拡大と移動）、playback（補間）、scene（描く内容）、draw（Canvas）、icons（物資と工程の絵）、path（形をたどる部品）、screen（描画の繰り返し）、effects（手応えの表示）、hit（当たり判定）
+│   ├── ui/                 # hud（上の帯）、difficulty（難易度の名前）、contents（各画面に出す内容）、panel（ダイアログ）、zoom（拡大縮小のボタン）、notice（お知らせ）、messages（エラーの文言）
 │   └── generated/          # Rust から生成した型（手で編集しない）
 ├── tests/                  # TypeScript のテストで使う部品
 ├── crates/core/            # パッケージ名は factory-core（Rust 標準の core と区別する）
@@ -73,6 +73,8 @@ SimpleFactoryFlow/
   - 上の帯の時計は、補間しない。スナップショットの `dayProgress` をそのまま針の角度にする。1日の長さを、画面は知らない
   - ベルトの桟は、`Playback` が進めた時間に搬送の速さ（`beltSpeed`）を掛けた距離だけ動かす。物資と同じ時計を使うため、ずれない
   - 物資の表示は最新より最大 0.15 秒（実時間）遅らせる。それより遅れたら、少し速く進めて取り戻す
+- 盤面のどこをどの大きさで写すかは、`Camera` だけが持つ。描画と、ポインタの位置を盤面の座標に直す計算の両方で使うため、拡大しても操作の位置がずれない。拡大は見え方だけの話なので、Rust には伝えない
+- ピンチは、WebKit では `gesturechange`、ほかのブラウザでは Control 付きの `wheel` として届く。両方を受け取る
 - Canvas の画素数は「表示の大きさ × 画素の密度」にし、描画のたびに確かめる。密度の違う画面へ移してもにじまない
 - やり直すときは、前のループが終わるのを待ってから次を始める。始めた直後は1倍速にする
 - 前のゲームの送信済みの分があとから届くことがあるため、`src/bridge` で捨てる

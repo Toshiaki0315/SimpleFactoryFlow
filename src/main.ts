@@ -31,5 +31,10 @@ const app = new App({
       2: part("speed-2", HTMLButtonElement),
     },
   },
+  zoom: {
+    out: part("zoom-out", HTMLButtonElement),
+    whole: part("zoom-all", HTMLButtonElement),
+    in: part("zoom-in", HTMLButtonElement),
+  },
 });
 await app.open();

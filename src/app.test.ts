@@ -87,10 +87,15 @@ async function opened() {
   };
   const speeds = [0, 1, 2].map(() => new FakeElement("button"));
   const [notice, menu, dialog] = [new FakeElement(), new FakeElement(), new FakeElement("dialog")];
-  const parts = { canvas: element, notice, menu, dialog, hud: { ...texts, speeds } };
+  const zoom = {
+    out: new FakeElement("button"),
+    whole: new FakeElement("button"),
+    in: new FakeElement("button"),
+  };
+  const parts = { canvas: element, notice, menu, dialog, hud: { ...texts, speeds }, zoom };
   const app = new App(parts as unknown as AppParts);
   await app.open();
-  return { app, canvas, notice, menu, dialog, hud: { ...texts, speeds } };
+  return { app, canvas, notice, menu, dialog, hud: { ...texts, speeds }, zoom };
 }
 
 /** 始めた直後のアプリ。 */
@@ -209,6 +214,78 @@ describe("ゲームの操作", () => {
     fire(keys, "keydown", { code: "Space" });
     await settled();
     expect(notice.textContent).toBe("今は操作できません");
+  });
+});
+
+describe("盤面の拡大縮小", () => {
+  const wheel = { offsetX: 100, offsetY: 100, deltaX: 0, ctrlKey: true };
+
+  test("拡大した盤面でも、見えているノードどうしをつなげる", async () => {
+    const { pointer, zoom } = await started();
+    zoom.in.click();
+    zoom.in.click();
+    expect(zoom.whole.textContent).toBe("200%");
+    // 画面の中央（600, 340）を動かさずに2倍にしたあと、左上の端まで動かす
+    pointer("pointerdown", 600, 600);
+    pointer("pointermove", 1300, 1000);
+    pointer("pointerup", 1300, 1000);
+    pointer("pointerdown", 200, 200);
+    pointer("pointerup", 1000, 200);
+    expect(commands().at(-1)).toEqual({
+      command: "connect_nodes",
+      args: { fromId: "s1", toId: "p1" },
+    });
+  });
+
+  test("ドラッグの途中で拡大しても、仮の線の先は、ポインタの位置のままにする", async () => {
+    const { canvas, pointer } = await started();
+    pointer("pointerdown", 100, 100);
+    pointer("pointermove", 300, 300);
+    const tip = () => {
+      drawn(canvas);
+      const lines = canvas.calls.filter((call) => call.name === "lineTo");
+      return lines.map((call) => call.args);
+    };
+    expect(tip()).toContainEqual([300, 300]);
+    fire(canvas, "wheel", { ...wheel, deltaY: -10 });
+    // (100, 100) を動かさずに拡大したので、ポインタの指す盤面の位置は近づく
+    const near = 100 + 200 / Math.exp(0.1);
+    expect(tip()).toContainEqual([expect.closeTo(near), expect.closeTo(near)]);
+  });
+
+  test("キーで拡大縮小し、全体の表示に戻す", async () => {
+    const { zoom } = await started();
+    const shown = ["Equal", "Equal", "Digit0", "Minus", "Minus", "Digit0"].map((code) => {
+      fire(keys, "keydown", { code });
+      return zoom.whole.textContent;
+    });
+    expect(shown).toEqual(["150%", "200%", "100%", "75%", "50%", "100%"]);
+  });
+
+  test("ゲームオーバーになったら、原因のノードが見えるように、全体の表示に戻す", async () => {
+    const { zoom } = await started();
+    zoom.in.click();
+    send({ ...board, phase: "UPGRADE", offers: [] });
+    expect(zoom.whole.textContent, "週末は、そのまま").toBe("150%");
+    send({ ...board, phase: "GAMEOVER", overflowedNode: "s1" });
+    expect(zoom.whole.textContent).toBe("100%");
+  });
+
+  test("縮小した盤面でも、見えている位置でつなげる", async () => {
+    const { pointer, zoom } = await started();
+    zoom.out.click();
+    zoom.out.click();
+    // 半分の大きさにして、中央に置いている
+    pointer("pointerdown", 350, 220);
+    pointer("pointerup", 550, 220);
+    expect(commands().at(-1)?.args).toEqual({ fromId: "s1", toId: "p1" });
+  });
+
+  test("別のステージを始めたら、全体の表示に戻す", async () => {
+    const { app, zoom } = await started();
+    zoom.in.click();
+    await app.start("stage-2", 1);
+    expect(zoom.whole.textContent).toBe("100%");
   });
 });
 

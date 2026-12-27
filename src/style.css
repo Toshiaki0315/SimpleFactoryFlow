@@ -38,7 +38,7 @@ button {
   font: inherit;
 }
 
-button:hover {
+button:enabled:hover {
   border-color: var(--label);
 }
 
@@ -326,6 +326,34 @@ main:has(~ #panel[open]) #paused {
   border-width: 0 calc(6 * var(--u));
   border-radius: calc(3 * var(--u));
   content: "";
+}
+
+/* 盤面の拡大縮小 */
+#zoom {
+  position: absolute;
+  right: calc(24 * var(--u));
+  bottom: calc(14 * var(--u));
+}
+
+/* 始めるまでは、盤面がない */
+#gauge:has(#stock:empty) ~ #zoom {
+  visibility: hidden;
+}
+
+#zoom button {
+  width: calc(48 * var(--u));
+  height: calc(48 * var(--u));
+  padding: 0;
+  font-size: calc(17 * var(--u));
+}
+
+#zoom #zoom-all {
+  width: calc(72 * var(--u));
+  font-variant-numeric: tabular-nums;
+}
+
+#zoom button:disabled {
+  color: #9fa3a7;
 }
 
 /* ゲージの上に出す */
