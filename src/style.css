@@ -298,13 +298,17 @@ main:has(~ #panel[open]) #paused {
   text-align: right;
 }
 
-/* 枠とローラーの上に、残っている分だけベルトを張る。色と桟は、盤面のラインに合わせる */
+/* 枠とローラーの上に、残っている分だけベルトを張る。色は、盤面のラインに合わせる。
+   ベルトの桟は、線1本分ごとに入れる。マス目の数が、あと何本引けそうかの目安になる */
 #belt {
   --left: 0;
+  --line: 2;
   --pitch: calc(12 * var(--u));
+  --width: calc(420 * var(--u));
+  --span: calc(var(--line) * var(--width));
 
   position: relative;
-  width: calc(420 * var(--u));
+  width: var(--width);
   height: calc(28 * var(--u));
   border: solid var(--label);
   border-width: calc(3 * var(--u)) 0;
@@ -321,8 +325,8 @@ main:has(~ #panel[open]) #paused {
   width: calc(var(--left) * 100%);
   background: repeating-linear-gradient(
     90deg,
-    #626a72 0 calc(2 * var(--u)),
-    #3a4046 0 var(--pitch)
+    #3a4046 0 calc(var(--span) - 2 * var(--u)),
+    #a4abb1 0 var(--span)
   );
   content: "";
 }

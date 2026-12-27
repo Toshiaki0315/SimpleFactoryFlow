@@ -44,6 +44,7 @@ fn 開始時の盤面とステージを写す() {
         snapshot.conveyor_total,
         config.balance.initial_conveyor_stock
     );
+    assert_eq!(snapshot.average_line_cost, game.average_line_cost());
     assert_eq!(snapshot.max_connections, game.max_connections());
 
     let nodes: Vec<_> = snapshot
@@ -325,6 +326,7 @@ fn 画面に渡す名前は仕様書と同じ() {
             "shippedCount": 0,
             "conveyorStock": game.conveyor_stock(),
             "conveyorTotal": game.balance.initial_conveyor_stock,
+            "averageLineCost": 6.0,
             "maxConnections": game.max_connections(),
             "normalSpeed": game.balance.normal_speed,
             "beltSpeed": SPEED,

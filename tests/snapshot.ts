@@ -39,6 +39,7 @@ export function snapshotOf(changes: Partial<Snapshot> = {}): Snapshot {
     shippedCount: 0,
     conveyorStock: 65,
     conveyorTotal: 90,
+    averageLineCost: 9,
     normalSpeed: 1,
     beltSpeed: 100,
     maxConnections: 12,

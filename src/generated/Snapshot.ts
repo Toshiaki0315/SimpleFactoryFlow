@@ -44,6 +44,10 @@ conveyorStock: number,
  */
 conveyorTotal: number, 
 /**
+ * 線1本の平均の残量。つなげる組がなければ `None`。
+ */
+averageLineCost: number | null, 
+/**
  * 接続数の上限。撤去中のラインも接続数に数える。
  */
 maxConnections: number, 
