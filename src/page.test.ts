@@ -18,6 +18,13 @@ describe("読み上げ", () => {
     expect(tagOf("date")).toContain('role="img"');
   });
 
+  test("コンベア残量のゲージは、名前の付いた量として読み上げる", () => {
+    const belt = tagOf("belt");
+    expect(belt).toContain('role="meter"');
+    expect(belt).toContain('aria-label="コンベア残量"');
+    expect(belt).toContain('aria-valuemin="0"');
+  });
+
   test("すべてのボタンに文字があり、ステージのボタンは画面を開くと伝える", () => {
     const buttons = [...page.matchAll(/<button[^>]*>([^<]*)<\/button>/g)];
     expect(buttons).toHaveLength(page.split("<button").length - 1);

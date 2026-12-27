@@ -160,6 +160,11 @@ impl Game {
         self.conveyor_stock
     }
 
+    /// 持っているコンベアの全量。残量と、ラインに使っている分を合わせた数。
+    pub fn conveyor_total(&self) -> u32 {
+        self.conveyor_stock + self.lines.iter().map(|line| line.cost).sum::<u32>()
+    }
+
     /// 接続数の上限。
     pub fn max_connections(&self) -> u32 {
         self.max_connections

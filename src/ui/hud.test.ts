@@ -18,6 +18,7 @@ function fakeParts() {
     clock: new FakeElement(),
     shipped: new FakeElement(),
     stock: new FakeElement(),
+    belt: new FakeElement(),
     lines: new FakeElement(),
     paused: new FakeElement(),
   };
@@ -109,6 +110,42 @@ describe("カレンダーと時計", () => {
     expect(parts.days.children).toEqual(cells);
     expect(parts.days.children[0]).toBe(cells[0]);
     expect(parts.week.writes).toBe(1);
+  });
+});
+
+describe("コンベア残量のゲージ", () => {
+  const filled = () => Number(parts.belt.styles.get("--left"));
+
+  test("持っているコンベアのうち、残っている割合を、ベルトの長さで示す", () => {
+    for (const [conveyorStock, conveyorTotal, share] of [
+      [90, 90, 1],
+      [45, 90, 0.5],
+      [30, 120, 0.25],
+      [0, 90, 0],
+    ] as const) {
+      hud.show({ ...board, conveyorStock, conveyorTotal });
+      expect(filled()).toBe(share);
+      expect(parts.stock.textContent).toBe(conveyorStock.toString());
+    }
+  });
+
+  test("残量が変わらなくても、全量が変われば、長さを変える", () => {
+    hud.show({ ...board, conveyorStock: 45, conveyorTotal: 90 });
+    hud.show({ ...board, conveyorStock: 45, conveyorTotal: 180 });
+    expect(filled()).toBe(0.25);
+  });
+
+  test("コンベアを1つも持っていなければ、空にする", () => {
+    hud.show({ ...board, conveyorStock: 0, conveyorTotal: 0 });
+    expect(filled()).toBe(0);
+  });
+
+  test("残量と全量を、数でも読み上げる", () => {
+    hud.show({ ...board, conveyorStock: 46, conveyorTotal: 130 });
+    const { attributes } = parts.belt;
+    expect(attributes.get("aria-valuenow")).toBe("46");
+    expect(attributes.get("aria-valuemax")).toBe("130");
+    expect(attributes.get("aria-valuetext")).toBe("残り46、全部で130");
   });
 });
 

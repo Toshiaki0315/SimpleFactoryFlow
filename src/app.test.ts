@@ -81,6 +81,7 @@ async function opened() {
     clock: new FakeElement(),
     shipped: new FakeElement(),
     stock: new FakeElement(),
+    belt: new FakeElement(),
     lines: new FakeElement(),
     paused: new FakeElement(),
   };

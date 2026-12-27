@@ -40,6 +40,10 @@ shippedCount: number,
  */
 conveyorStock: number, 
 /**
+ * 持っているコンベアの全量。残量と、ラインに使っている分を合わせた数。
+ */
+conveyorTotal: number, 
+/**
  * 接続数の上限。撤去中のラインも接続数に数える。
  */
 maxConnections: number, 

@@ -22,6 +22,7 @@ const app = new App({
     clock: part("clock", HTMLElement),
     shipped: part("shipped", HTMLElement),
     stock: part("stock", HTMLElement),
+    belt: part("belt", HTMLElement),
     lines: part("lines", HTMLElement),
     paused: part("paused", HTMLElement),
     speeds: {
