@@ -1,13 +1,14 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use crate::config::{Area, GameConfig};
-use crate::node::{Node, NodeKind, PerKind};
+use crate::difficulty::Difficulty;
+use crate::node::{Node, NodeKind};
 use crate::rng::Rng;
 use crate::state::{Game, Phase};
 use crate::tests::{game_with, id, node_mut, run, ticks};
 use crate::upgrade::Upgrade;
 
-use NodeKind::{Packing, Process, Shipping, Supply};
+use NodeKind::{Assembly, Packing, Process, Shipping, Supply};
 
 /// 出現の間隔（秒）。週ごとに短くなり、下限で止まる。
 const SPAWN: f64 = 10.0;
@@ -42,12 +43,8 @@ fn factory(nodes: &[(NodeKind, f64)]) -> Game {
     balance.node_spawn_interval_min = SPAWN_MIN;
     balance.spawn_min_capacity_ratio = 1.1;
     balance.spawn_min_distance = 0.0;
-    balance.spawn_weights = PerKind {
-        supply: 4,
-        process: 3,
-        packing: 2,
-        shipping: 1,
-    };
+    balance.spawn_weights =
+        BTreeMap::from([(Supply, 4), (Process, 3), (Packing, 2), (Shipping, 1)]);
     game.stage.max_nodes = 1000;
     game.spawn_timer = SPAWN;
     game.has_spawned = true;
@@ -76,7 +73,11 @@ fn possible_kinds(game: &Game) -> HashSet<NodeKind> {
 
 /// 実際の数値で、長く続けられるゲームを始める。
 fn real_game(seed: u64) -> Game {
-    let config = GameConfig::embedded().unwrap();
+    real_game_of(Difficulty::Easy, seed)
+}
+
+fn real_game_of(difficulty: Difficulty, seed: u64) -> Game {
+    let config = GameConfig::embedded(difficulty).unwrap();
     let mut game = Game::new(&config, &config.stages[2].id, seed).unwrap();
     game.balance.day_seconds = f64::INFINITY;
     game.balance.overflow_duration = f64::INFINITY;
@@ -278,7 +279,7 @@ fn 能力にはカイゼンの倍率を含める() {
 /// `times` 回抽選して、種類ごとに出た回数を数える。
 fn count_kinds(game: &mut Game, times: usize) -> [usize; 4] {
     let drawn: Vec<_> = (0..times).filter_map(|_| game.draw_kind()).collect();
-    NodeKind::ALL.map(|kind| drawn.iter().filter(|&&k| k == kind).count())
+    [Supply, Process, Packing, Shipping].map(|kind| drawn.iter().filter(|&&k| k == kind).count())
 }
 
 fn assert_counts(actual: [usize; 4], expected: [usize; 4]) {
@@ -307,8 +308,8 @@ fn 直前に出たのが仕入れなら_仕入れを除いて抽選する() {
 #[test]
 fn 種類ごとの範囲の全体から位置を選ぶ() {
     let mut game = factory(&[]);
-    for kind in NodeKind::ALL {
-        let area = *game.balance.spawn_areas.get(kind);
+    for &kind in Difficulty::Easy.flow() {
+        let area = game.balance.spawn_areas[&kind];
         let (xs, ys): (Vec<f64>, Vec<f64>) =
             (0..1000).map(|_| game.draw_position(kind).unwrap()).unzip();
         for (values, min, max) in [(xs, area.min_x, area.max_x), (ys, area.min_y, area.max_y)] {
@@ -325,7 +326,7 @@ fn 種類ごとの範囲の全体から位置を選ぶ() {
 fn 既存のノードから決められた距離以上離す() {
     // 出荷の範囲を、既存のノードから 90 離れた1点だけにする
     let mut game = factory(&[(Supply, 1.0)]);
-    let area = &mut game.balance.spawn_areas.shipping;
+    let area = game.balance.spawn_areas.get_mut(&Shipping).unwrap();
     (area.min_x, area.max_x) = (54.0, 54.0);
     (area.min_y, area.max_y) = (72.0, 72.0);
     game.balance.spawn_min_distance = 90.0;
@@ -405,7 +406,7 @@ fn 重ならない場所があれば_そこを選ぶ() {
     let mut game = factory(&[(Supply, 1.0), (Process, 1.0)]);
     node_mut(&mut game, "n2").x = 1000.0;
     game.connect(&id("n1"), &id("n2")).unwrap();
-    let area = &mut game.balance.spawn_areas.shipping;
+    let area = game.balance.spawn_areas.get_mut(&Shipping).unwrap();
     (area.min_x, area.max_x) = (300.0, 700.0);
     (area.min_y, area.max_y) = (0.0, 200.0);
     for seed in 0..200 {
@@ -470,13 +471,7 @@ fn 置けなければ見送り_次の出現時刻にやり直す() {
 /// `kind` だけが出るゲーム。
 fn only(kind: NodeKind) -> Game {
     let mut game = factory(&ENOUGH);
-    let weight = |k| u32::from(k == kind);
-    game.balance.spawn_weights = PerKind {
-        supply: weight(Supply),
-        process: weight(Process),
-        packing: weight(Packing),
-        shipping: weight(Shipping),
-    };
+    game.balance.spawn_weights = BTreeMap::from([(kind, 1)]);
     let balance = &mut game.balance;
     balance.spawn_supply_interval = 4.0;
     balance.spawn_process_interval = 3.0;
@@ -537,8 +532,8 @@ fn バッファ増設のあとに出るノードも上限が増える() {
 
 #[test]
 fn 実際の数値で上限数まで出現し_重ならず_id_も重複しない() {
-    for seed in 0..30 {
-        let mut game = real_game(seed);
+    let games = Difficulty::ALL.map(|level| (0..30).map(move |seed| real_game_of(level, seed)));
+    for mut game in games.into_iter().flatten() {
         let initial = game.nodes().len();
         for _ in 0..40 {
             spawn(&mut game);
@@ -552,7 +547,7 @@ fn 実際の数値で上限数まで出現し_重ならず_id_も重複しない
         let ids: HashSet<_> = nodes.iter().map(|node| &node.id).collect();
         assert_eq!(ids.len(), nodes.len());
         for (i, node) in nodes.iter().enumerate().skip(initial) {
-            let area = game.balance.spawn_areas.get(node.kind);
+            let area = game.balance.spawn_areas[&node.kind];
             assert!((area.min_x..=area.max_x).contains(&node.x));
             assert!((area.min_y..=area.max_y).contains(&node.y));
             let gap = game.balance.spawn_min_distance;
@@ -563,6 +558,50 @@ fn 実際の数値で上限数まで出現し_重ならず_id_も重複しない
             );
         }
     }
+}
+
+#[test]
+fn 難では_組立も出て_易では出ない() {
+    let kinds = |difficulty| -> HashSet<NodeKind> {
+        (0..30)
+            .flat_map(|seed| {
+                let mut game = real_game_of(difficulty, seed);
+                for _ in 0..40 {
+                    spawn(&mut game);
+                }
+                game.nodes.into_iter().map(|node| node.kind)
+            })
+            .collect()
+    };
+    assert_eq!(kinds(Difficulty::Hard), HashSet::from(NodeKind::ALL));
+    assert!(!kinds(Difficulty::Easy).contains(&Assembly));
+}
+
+#[test]
+fn 難では_組立の能力が足りなければ_組立を優先して出す() {
+    let mut game = real_game_of(Difficulty::Hard, 1);
+    game.has_spawned = true;
+    for node in &mut game.nodes {
+        node.interval = if node.kind == Assembly { 5.0 } else { 1.0 };
+    }
+    assert_eq!(possible_kinds(&game), HashSet::from([Assembly]));
+    game.work_speed.assembly = 100.0;
+    assert_ne!(possible_kinds(&game), HashSet::from([Assembly]));
+}
+
+#[test]
+fn 新しい組立は_難の数値で始まる() {
+    let mut game = real_game_of(Difficulty::Hard, 1);
+    game.has_spawned = true;
+    for node in &mut game.nodes {
+        node.interval = if node.kind == Assembly { 5.0 } else { 1.0 };
+    }
+    game.balance.spawn_assembly_interval = Some(1.7);
+    let node = spawn(&mut game).unwrap();
+    assert_eq!(
+        (node.kind, node.interval, node.max_cap),
+        (Assembly, 1.7, game.balance.default_max_cap)
+    );
 }
 
 #[test]
@@ -582,7 +621,7 @@ fn 同じシードなら同じ順に出て_シードが違えば順番が変わ�
 
 #[test]
 fn 本番の数値で_出現の時刻が刻みからずれない() {
-    let interval = GameConfig::embedded()
+    let interval = GameConfig::embedded(Difficulty::Easy)
         .unwrap()
         .balance
         .node_spawn_interval_seconds;

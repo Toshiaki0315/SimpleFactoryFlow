@@ -3,6 +3,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
 use factory_core::config::GameConfig;
+use factory_core::difficulty::Difficulty;
 use serde_json::{Value, json};
 use tauri::ipc::{CallbackFn, InvokeBody, InvokeResponseBody};
 use tauri::test::{
@@ -31,9 +32,10 @@ impl Screen {
         let (sender, snapshots) = mpsc::channel();
         let folder = TempFolder::new();
         let storage = Arc::new(Storage::open(folder.path()));
+        let configs = Difficulty::ALL.map(|level| GameConfig::embedded(level).unwrap());
         let app = mock_builder()
             .manage(Arc::clone(&storage))
-            .manage(Session::new(GameConfig::embedded().unwrap(), storage))
+            .manage(Session::new(configs.into(), storage))
             .channel_interceptor(move |_, _, _, body| {
                 if let InvokeResponseBody::Json(text) = body {
                     let _ = sender.send(serde_json::from_str(text).unwrap());
@@ -86,9 +88,9 @@ impl Screen {
 #[test]
 fn ステージの一覧を返す() {
     let stages = Screen::open().call("list_stages", json!({})).unwrap();
-    assert_eq!(stages.as_array().map(Vec::len), Some(3));
+    assert_eq!(stages.as_array().map(Vec::len), Some(6));
     let keys: Vec<_> = stages[0].as_object().unwrap().keys().collect();
-    assert_eq!(keys, ["id", "name", "targetShipped"]);
+    assert_eq!(keys, ["difficulty", "flow", "id", "name", "targetShipped"]);
 }
 
 #[test]

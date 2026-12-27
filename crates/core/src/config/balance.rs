@@ -1,7 +1,9 @@
+use std::collections::BTreeMap;
+
 use serde::Deserialize;
 
 use super::error::{ConfigError, require, require_positive};
-use crate::node::PerKind;
+use crate::node::NodeKind;
 
 /// `balance.json` の内容。時間は秒、長さは盤面の px。
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -41,8 +43,10 @@ pub struct Balance {
     pub node_spawn_interval_min: f64,
     pub node_spawn_weekly_reduction: f64,
     pub spawn_min_capacity_ratio: f64,
-    pub spawn_weights: PerKind<u32>,
-    pub spawn_areas: PerKind<Area>,
+    /// 通る工程ごとの、抽選の重み。
+    pub spawn_weights: BTreeMap<NodeKind, u32>,
+    /// 通る工程ごとの、出す範囲。
+    pub spawn_areas: BTreeMap<NodeKind, Area>,
     pub spawn_min_distance: f64,
     /// 新しいノードの中心を、ラインから離す距離。
     pub spawn_line_clearance: f64,
@@ -51,13 +55,17 @@ pub struct Balance {
     pub spawn_max_attempts: u32,
     pub spawn_supply_interval: f64,
     pub spawn_process_interval: f64,
+    /// 組立を通らない難易度では、置かない。
+    #[serde(default)]
+    pub spawn_assembly_interval: Option<f64>,
     pub spawn_packing_interval: f64,
     pub shipping_interval: f64,
     pub supply_interval_min: f64,
 }
 
 impl Balance {
-    pub(super) fn validate(&self) -> Result<(), ConfigError> {
+    /// `flow` は、この設定で物資の通る工程。
+    pub(super) fn validate(&self, flow: &[NodeKind]) -> Result<(), ConfigError> {
         for (field, value) in [
             ("normalSpeed", self.normal_speed),
             ("worldWidth", self.world_width),
@@ -143,25 +151,35 @@ impl Balance {
             require(min <= normal, field, "最初の間隔以下の値が必要です")?;
         }
 
+        for (field, matches) in [
+            ("spawnWeights", self.spawn_weights.keys().eq(flow)),
+            ("spawnAreas", self.spawn_areas.keys().eq(flow)),
+            (
+                "spawnAssemblyInterval",
+                self.spawn_assembly_interval.is_some() == flow.contains(&NodeKind::Assembly),
+            ),
+        ] {
+            require(matches, field, "通る工程の分だけが必要です")?;
+        }
+        if let Some(interval) = self.spawn_assembly_interval {
+            require_positive("spawnAssemblyInterval", interval)?;
+        }
+
         // 直前に仕入れが出ると仕入れを除いて抽選するため、後工程だけで抽選できる必要がある
-        let weights = &self.spawn_weights;
         require(
-            weights.process > 0 || weights.packing > 0 || weights.shipping > 0,
+            self.spawn_weights
+                .iter()
+                .any(|(&kind, &weight)| kind != NodeKind::Supply && weight > 0),
             "spawnWeights",
             "後工程のどれかに 0 より大きい重みが必要です",
         )?;
 
-        for (field, area) in [
-            ("spawnAreas.SUPPLY", self.spawn_areas.supply),
-            ("spawnAreas.PROCESS", self.spawn_areas.process),
-            ("spawnAreas.PACKING", self.spawn_areas.packing),
-            ("spawnAreas.SHIPPING", self.spawn_areas.shipping),
-        ] {
+        for (kind, area) in &self.spawn_areas {
             require(
                 area.is_ordered()
                     && self.contains(area.min_x, area.min_y)
                     && self.contains(area.max_x, area.max_y),
-                field,
+                &format!("spawnAreas.{}", format!("{kind:?}").to_uppercase()),
                 "盤面の中で、最小が最大以下になる範囲が必要です",
             )?;
         }

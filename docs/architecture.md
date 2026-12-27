@@ -23,22 +23,24 @@ SimpleFactoryFlow/
 │   ├── bridge/             # invoke / Channel の窓口
 │   ├── input/              # listen（ポインタ・キーの受け取り）、wiring（接続と撤去）、speed（再生速度）
 │   ├── view/               # board（座標変換）、playback（補間）、scene（描く内容）、draw（Canvas）、icons（物資と工程の絵）、path（形をたどる部品）、screen（描画の繰り返し）、effects（手応えの表示）、hit（当たり判定）
-│   ├── ui/                 # hud（上の帯）、contents（各画面に出す内容）、panel（ダイアログ）、notice（お知らせ）、messages（エラーの文言）
+│   ├── ui/                 # hud（上の帯）、difficulty（難易度の名前）、contents（各画面に出す内容）、panel（ダイアログ）、notice（お知らせ）、messages（エラーの文言）
 │   └── generated/          # Rust から生成した型（手で編集しない）
 ├── tests/                  # TypeScript のテストで使う部品
 ├── crates/core/            # パッケージ名は factory-core（Rust 標準の core と区別する）
-│   └── src/                # state, node, item, line, removal, relief, dispatch, ending, calendar, step, spawn, upgrade, snapshot, records, config, rng
+│   └── src/                # state, difficulty, node, item, line, removal, relief, dispatch, ending, calendar, step, spawn, upgrade, snapshot, records, config, rng
 ├── src-tauri/
 │   ├── capabilities/
 │   ├── tauri.conf.json
 │   └── src/                # main, lib, commands, session, clock, storage, lock
-├── data/                   # balance.json, stages.json（include_str! で埋め込む）
+├── data/                   # balance.json, stages.json, hard-balance.json, hard-stages.json（include_str! で埋め込む）
 ├── docs/
 └── prototype/              # JavaScript 版の参考実装
 ```
 
 ## 3. crates/core
-- 設定は `GameConfig::embedded()` で読み込む。負の値、1 未満の強化の倍率、最初の間隔より長い下限、知らない項目、存在しないノード ID などは `ConfigError` で拒否する。扱うのはアプリに埋め込んだ設定だけなので、極端に大きい値までは調べない。初期ラインの工程順と残量は、ラインを引く規則（`connect`）で確かめる
+- 物資の通る工程の順番は `Difficulty::flow()` だけで決める。接続の可否、出現の抽選、画面に出す順番は、すべてこれに従う
+- 設定は、難易度ごとに `GameConfig` を1つ持ち、`GameConfig::embedded(difficulty)` で読み込む。難は、`balance.json` に、違う項目だけを書いた `hard-balance.json` を重ねる。項目の中身は混ぜず、まるごと置き換える
+- 工程ごとの重みと範囲（`spawnWeights`、`spawnAreas`）は、通る工程の分がちょうどそろっていなければ拒否する。ほかに、負の値、1 未満の強化の倍率、最初の間隔より長い下限、知らない項目、存在しないノード ID などは `ConfigError` で拒否する。扱うのはアプリに埋め込んだ設定だけなので、極端に大きい値までは調べない。初期ラインの工程順と残量は、ラインを引く規則（`connect`）で確かめる
 - 主な入口：`Game::new(config, stage_id, seed)`、`step()`、`connect(from, to)`、`remove(line_id)`、`choose_upgrade(id)`、`snapshot()`
 - 接続の可否は `check_connection(from, to)` だけで判定し、`connect` と初期ラインも同じ判定を通す。撤去中の区間は必要な残量を 0 とし、`connect` で撤去を取り消す
 - 過密を警告しているか（`warned`）と、出口のラインがないか（`stranded`）も Rust で判定し、スナップショットの `NodeView` に入れる。画面は、ゲージの値から判定し直さない
@@ -58,7 +60,7 @@ SimpleFactoryFlow/
 
 経過時間は 1/30 秒を足し合わせるため、小数の誤差がたまる。日付、過密、作業、送り出し、出現の時刻は `has_passed` で判定し、わずかな誤差を許して、1刻み遅れないようにする。
 
-プロトタイプでは 5 と 6 をノードごとに続けて行い、カイゼンの倍率と仕入れの間隔を小数2〜3桁に、出現の位置を整数に丸める（製品版は丸めない）。結果の細部は一致しなくてよいが、仕様書の規則と難易度の傾向は一致させる。ノードを出すときに、ほかのノードの見た目やラインとの重なりを避ける規則（仕様 6.1）は、製品版だけにある。
+プロトタイプでは 5 と 6 をノードごとに続けて行い、カイゼンの倍率と仕入れの間隔を小数2〜3桁に、出現の位置を整数に丸める（製品版は丸めない）。結果の細部は一致しなくてよいが、仕様書の規則と難易度の傾向は一致させる。ノードを出すときに、ほかのノードの見た目やラインとの重なりを避ける規則（仕様 6.1）と、難易度の「難」は、製品版だけにある。
 
 ## 4. ゲームループ
 - 固定刻み 1/30 秒。速く進めるときは、1回あたりの刻みを増やす（刻み幅は変えない）
@@ -79,7 +81,8 @@ SimpleFactoryFlow/
 
 ### 画面の切り替え
 - 週末カイゼン、クリア、ゲームオーバーの画面は、届いたスナップショットの `phase` が変わったときだけ開閉する。何を出すかは `contents.ts` が決め、`panel.ts` は `<dialog>` に組み立てるだけにする
-- カイゼンの効果の数値は、`offers` に含めて Rust から渡す。画面には書かない
+- カイゼンの効果の数値と、工程スピードUPで速くなる工程は、`offers` に含めて Rust から渡す。画面には書かない
+- 難易度は、ステージの一覧とスナップショットの `StageSummary`（`difficulty` と `flow`）で渡す。画面は、ステージの選択で難易度ごとに分けて並べる
 - ステージの選択をプレイ中に開くと、速度を 0 にして止め、閉じるときに元の速度へ戻す。入れ違いで週末などに進んでいたら、その画面に替えて速度を戻す
 - 初回の案内も、同じ方法で止めて開く。閉じたときに `mark_tutorial_seen` を呼ぶ。保存できなくても、起動している間は出し直さない
 - 画面が見えなくなったことは、`document` の `visibilitychange` で知る。プレイ中で、何も開いていなければ速度を 0 にする。見えない間に次の週が始まったときも止める
@@ -98,7 +101,7 @@ SimpleFactoryFlow/
 | `start_game` | `stageId`, `seed?`, `onSnapshot`（Channel） | なし。既存のゲームとループは終了させる |
 | `connect_nodes` | `fromId`, `toId` | ラインの ID |
 | `connection_candidates` | `fromId` | 接続できる相手と必要な残量の一覧（ドラッグ中の表示用） |
-| `list_stages` | なし | ステージの一覧（ID、名前、目標出荷数） |
+| `list_stages` | なし | すべての難易度のステージの一覧（ID、名前、目標出荷数、難易度、通る工程）。難易度は ID で決まるため、`start_game` には渡さない |
 | `remove_line` | `lineId` | 即完了か撤去中か |
 | `choose_upgrade` | `upgradeId` | なし |
 | `set_speed` | `speed`（`0` / `1` / `2`） | なし |
@@ -130,6 +133,7 @@ SimpleFactoryFlow/
   "stages": { "stage-1": { "clearCount": 2, "bestTimeSeconds": 176.4 } }
 }
 ```
+難のステージは、`stage-1-hard` のように別の ID を持つ。形式は変わらないため、`version` は 1 のまま
 
 ## 7. アプリ設定
 - 表示名 `Simple Factory Flow`、識別子 `com.toshiaki0315.simplefactoryflow`

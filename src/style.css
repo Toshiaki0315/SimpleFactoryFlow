@@ -112,24 +112,26 @@ dd {
   font-size: 13px;
 }
 
-#hud .speeds {
+/* どれか1つを選ぶ、つながったボタン */
+.speeds,
+.options {
   display: flex;
 }
 
-#hud .speeds button {
+:is(.speeds, .options) button {
   margin-left: -1px;
   border-radius: 0;
 }
 
-#hud .speeds button:first-child {
+:is(.speeds, .options) button:first-child {
   border-radius: 8px 0 0 8px;
 }
 
-#hud .speeds button:last-child {
+:is(.speeds, .options) button:last-child {
   border-radius: 0 8px 8px 0;
 }
 
-#hud .speeds [aria-pressed="true"] {
+:is(.speeds, .options) [aria-pressed="true"] {
   border-color: var(--ink);
   background: var(--ink);
   color: var(--surface);
@@ -299,6 +301,25 @@ main:has(~ #panel[open]) #paused {
   color: var(--label);
   font-size: 14px;
   line-height: 1.6;
+}
+
+#panel .toggle {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+#panel .options button {
+  width: 52px;
+  height: 36px;
+  font-size: 15px;
+}
+
+#panel .toggle p {
+  margin: 0;
+  color: var(--label);
+  font-size: 14px;
 }
 
 #panel .cards {

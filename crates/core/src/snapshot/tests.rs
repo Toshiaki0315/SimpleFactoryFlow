@@ -2,6 +2,7 @@ use serde_json::json;
 
 use super::{LineView, Snapshot};
 use crate::config::GameConfig;
+use crate::difficulty::Difficulty;
 use crate::item::{InTransit, ItemKind};
 use crate::line::LineId;
 use crate::node::NodeKind::{Process, Supply};
@@ -9,7 +10,8 @@ use crate::removal::Removal;
 use crate::state::{Game, GameError, Phase};
 use crate::step::TICK_SECONDS;
 use crate::tests::{
-    CAP, FULL, SEED, SPEED, branching, game_with, id, item, node, node_mut, run, send_from, store,
+    CAP, FULL, SEED, SPEED, branching, game_of, game_with, id, item, node, node_mut, run,
+    send_from, store,
 };
 use crate::upgrade::Upgrade;
 
@@ -25,7 +27,7 @@ fn next_lines(game: &Game) -> Vec<String> {
 
 #[test]
 fn 開始時の盤面とステージを写す() {
-    let config = GameConfig::embedded().unwrap();
+    let config = GameConfig::embedded(Difficulty::Easy).unwrap();
     let stage = &config.stages[1];
     let game = Game::new(&config, &stage.id, SEED).unwrap();
     let snapshot = game.snapshot();
@@ -58,6 +60,34 @@ fn 開始時の盤面とステージを写す() {
         .map(|c| (&c.from, &c.to))
         .collect();
     assert_eq!(lines, expected);
+}
+
+#[test]
+fn 難易度と_通る工程の順番を写す() {
+    for (difficulty, name, flow) in [
+        (
+            Difficulty::Easy,
+            "EASY",
+            json!(["SUPPLY", "PROCESS", "PACKING", "SHIPPING"]),
+        ),
+        (
+            Difficulty::Hard,
+            "HARD",
+            json!(["SUPPLY", "PROCESS", "ASSEMBLY", "PACKING", "SHIPPING"]),
+        ),
+    ] {
+        let mut game = game_of(difficulty, &[]);
+        game.offers = vec![Upgrade::ProcessBoost];
+        let snapshot = serde_json::to_value(game.snapshot()).unwrap();
+        assert_eq!(snapshot["stage"]["difficulty"], name);
+        assert_eq!(snapshot["stage"]["flow"], flow);
+        // 速くなるのは、仕入れと出荷のほか
+        let kinds = snapshot["offers"][0]["kinds"].as_array().unwrap();
+        assert_eq!(
+            kinds,
+            &flow.as_array().unwrap()[1..flow.as_array().unwrap().len() - 1]
+        );
+    }
 }
 
 #[test]
@@ -124,7 +154,11 @@ fn カイゼンの効果の大きさを_設定から写す() {
         json!([
             { "id": "extra_truck", "factor": balance.upgrade_shipping_speed_multiplier },
             { "id": "buffer_expand", "cap": balance.upgrade_max_cap },
-            { "id": "process_boost", "factor": balance.upgrade_process_speed_multiplier },
+            {
+                "id": "process_boost",
+                "factor": balance.upgrade_process_speed_multiplier,
+                "kinds": ["PROCESS", "PACKING"],
+            },
             { "id": "express_belt", "factor": balance.upgrade_belt_speed_multiplier },
             {
                 "id": "conveyor_stock",
@@ -274,6 +308,8 @@ fn 画面に渡す名前は仕様書と同じ() {
                 "id": stage.id.0,
                 "name": stage.name,
                 "targetShipped": stage.target_shipped,
+                "difficulty": "EASY",
+                "flow": ["SUPPLY", "PROCESS", "PACKING", "SHIPPING"],
             },
             "board": { "width": game.balance.world_width, "height": game.balance.world_height },
             "phase": "PLAYING",

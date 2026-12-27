@@ -1,7 +1,7 @@
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { FakeElement } from "../../tests/dom";
-import { lineOf, snapshotOf } from "../../tests/snapshot";
+import { hardStageOf, lineOf, snapshotOf, stageOf } from "../../tests/snapshot";
 import type { Speed } from "../generated/Speed";
 import { Hud, type HudParts } from "./hud";
 
@@ -23,7 +23,7 @@ function fakeParts() {
 }
 
 const board = snapshotOf({
-  stage: { id: "stage-2", name: "量産ライン", targetShipped: 250 },
+  stage: stageOf({ id: "stage-2", name: "量産ライン", targetShipped: 250 }),
   week: 2,
   day: 3,
   shippedCount: 12,
@@ -46,12 +46,17 @@ beforeEach(() => {
 
 test("ステージ名、週と日、出荷数、残量、接続数を示す", () => {
   hud.show(board);
-  expect(parts.stage.textContent).toBe("量産ライン");
+  expect(parts.stage.textContent).toBe("量産ライン（易）");
   expect(parts.calendar.textContent).toBe("2週目 3日目");
   expect(parts.shipped.textContent).toBe("12 / 250");
   expect(parts.stock.textContent).toBe("65");
   // 撤去中のラインも接続数に数える
   expect(parts.lines.textContent).toBe("2 / 16");
+});
+
+test("ステージ名に、難易度を添える", () => {
+  hud.show({ ...board, stage: hardStageOf() });
+  expect(parts.stage.textContent).toBe("町工場（難）");
 });
 
 test("変わった項目だけを書き直す", () => {

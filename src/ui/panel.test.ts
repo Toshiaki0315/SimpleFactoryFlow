@@ -106,6 +106,60 @@ test("押したボタンの動作を伝える", () => {
   expect(act.mock.calls).toEqual([[{ type: "upgrade", id: "express_belt" }], [{ type: "stages" }]]);
 });
 
+describe("切り替えるボタン", () => {
+  /** `selected` を選んでいる画面。 */
+  const switched = (selected: "EASY" | "HARD"): PanelContent => ({
+    ...content,
+    toggle: {
+      label: "難易度",
+      detail: `${selected}の説明`,
+      options: (["EASY", "HARD"] as const).map((difficulty) => ({
+        label: difficulty === "EASY" ? "易" : "難",
+        reading: difficulty === "EASY" ? "易しい" : "難しい",
+        pressed: difficulty === selected,
+        action: { type: "difficulty", difficulty },
+      })),
+    },
+  });
+
+  test("まとまりの名前と、選んでいるボタンを読み上げ、説明を添える", () => {
+    panel.show(switched("EASY"));
+    const group = dialog.all("div").find((each) => each.attributes.get("role") === "group");
+    expect(group?.attributes.get("aria-label")).toBe("難易度");
+    expect(
+      group
+        ?.all("button")
+        .map((button) => [
+          button.textContent,
+          button.attributes.get("aria-label"),
+          button.attributes.get("aria-pressed"),
+        ]),
+    ).toEqual([
+      ["易", "易しい", "true"],
+      ["難", "難しい", "false"],
+    ]);
+    expect(dialog.textContent).toContain("EASYの説明");
+  });
+
+  test("切り替えたら、選んだボタンに焦点を戻し、続けて操作できる", () => {
+    act.mockImplementation((action) => {
+      if (action.type === "difficulty") panel.show(switched(action.difficulty));
+    });
+    panel.show(switched("EASY"));
+    expect(focusedElement()?.tagName).toBe("h2");
+    dialog.press("難");
+    expect(act.mock.calls).toEqual([[{ type: "difficulty", difficulty: "HARD" }]]);
+    expect(dialog.textContent).toContain("HARDの説明");
+    expect(focusedElement()?.textContent).toBe("難");
+    expect(dialog.all("button")).toContain(focusedElement());
+  });
+
+  test("なければ、置かない", () => {
+    panel.show(content);
+    expect(dialog.all("div").some((each) => each.attributes.has("role"))).toBe(false);
+  });
+});
+
 test("開いたまま、内容を差し替える", () => {
   panel.show(content);
   panel.show({ ...content, title: "パンクしました", side: "left", facts: [], cards: [] });

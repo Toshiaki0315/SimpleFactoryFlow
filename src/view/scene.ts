@@ -45,6 +45,7 @@ const LINE_COLORS = ["#2f80ed", "#f2994a", "#27ae60", "#9b51e0", "#eb5757", "#16
 export const NODE_NAMES: Record<NodeKind, string> = {
   SUPPLY: "仕入れ",
   PROCESS: "生産",
+  ASSEMBLY: "組立",
   PACKING: "梱包",
   SHIPPING: "出荷",
 };

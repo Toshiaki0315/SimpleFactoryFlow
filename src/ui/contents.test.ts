@@ -1,16 +1,23 @@
 import { describe, expect, test } from "vitest";
 
-import { nodeOf, snapshotOf } from "../../tests/snapshot";
+import { hardStageOf, nodeOf, snapshotOf, stageOf } from "../../tests/snapshot";
 import type { NodeKind } from "../generated/NodeKind";
 import type { Offer } from "../generated/Offer";
 import type { StageSummary } from "../generated/StageSummary";
 import { guidePanel, openFailedPanel, phasePanel, stagePanel } from "./contents";
 
 const stages: StageSummary[] = [
-  { id: "stage-1", name: "町工場", targetShipped: 100 },
-  { id: "stage-2", name: "量産ライン", targetShipped: 250 },
+  stageOf(),
+  stageOf({ id: "stage-2", name: "量産ライン", targetShipped: 250 }),
+  hardStageOf(),
+  hardStageOf({ id: "stage-2-hard", name: "量産ライン", targetShipped: 250 }),
 ];
-const [first, last] = stages as [StageSummary, StageSummary];
+const [first, last, hardFirst, hardLast] = stages as [
+  StageSummary,
+  StageSummary,
+  StageSummary,
+  StageSummary,
+];
 
 test("プレイ中は、何も出さない", () => {
   expect(phasePanel(snapshotOf(), stages)).toBeUndefined();
@@ -49,13 +56,23 @@ describe("週末カイゼン", () => {
   test("ほかの種類にも、名称と効果がある", () => {
     const others: Offer[] = [
       { id: "express_belt", factor: 1.4 },
-      { id: "process_boost", factor: 1.25 },
+      { id: "process_boost", factor: 1.25, kinds: ["PROCESS", "PACKING"] },
     ];
     const panel = phasePanel(snapshotOf({ phase: "UPGRADE", offers: others }), stages);
     expect(panel?.cards).toMatchObject([
       { label: "高速コンベア", detail: "搬送の速さ ×1.4" },
       { label: "工程スピードUP", detail: "生産と梱包の速さ ×1.25" },
     ]);
+  });
+
+  test("工程スピードUPには、その難易度で速くなる工程を並べる", () => {
+    const boost: Offer = {
+      id: "process_boost",
+      factor: 1.25,
+      kinds: ["PROCESS", "ASSEMBLY", "PACKING"],
+    };
+    const panel = phasePanel(snapshotOf({ phase: "UPGRADE", offers: [boost] }), stages);
+    expect(panel?.cards[0]?.detail).toBe("生産と組立と梱包の速さ ×1.25");
   });
 });
 
@@ -69,7 +86,7 @@ describe("クリア", () => {
     );
     expect(panel).toMatchObject({
       tone: "good",
-      kicker: "ステージ1 町工場",
+      kicker: "ステージ1 町工場（易）",
       facts: [
         { label: "クリアタイム", value: "2分56秒" },
         { label: "出荷数", value: "101 / 100" },
@@ -137,6 +154,15 @@ describe("クリア", () => {
     ]);
   });
 
+  test("番号と次のステージは、同じ難易度の中で数える", () => {
+    const panel = phasePanel(snapshotOf({ ...cleared, stage: hardFirst }), stages);
+    expect(panel?.kicker).toBe("ステージ1 町工場（難）");
+    expect(panel?.buttons[0]?.action).toEqual({ type: "start", stageId: "stage-2-hard" });
+    const end = phasePanel(snapshotOf({ ...cleared, stage: hardLast }), stages);
+    expect(end?.kicker).toBe("ステージ2 量産ライン（難）");
+    expect(end?.buttons[0]?.label).toBe("もう一度");
+  });
+
   test("最後のステージでは、もう一度を先頭にし、次は出さない", () => {
     const panel = phasePanel(snapshotOf({ ...cleared, stage: last }), stages);
     expect(panel?.buttons.map((button) => button.label)).toEqual(["もう一度", "ステージを選ぶ"]);
@@ -159,7 +185,7 @@ describe("ゲームオーバー", () => {
   test("原因の工程と、出荷数／目標を示し、もう一度遊べる", () => {
     expect(over("PACKING", 700)).toMatchObject({
       tone: "bad",
-      kicker: "ステージ2 量産ライン",
+      kicker: "ステージ2 量産ライン（易）",
       facts: [
         { label: "原因の工程", value: "梱包" },
         { label: "出荷数", value: "85 / 250" },
@@ -179,7 +205,7 @@ describe("ゲームオーバー", () => {
 
 describe("初回の案内", () => {
   test("接続、分岐、撤去を順に示し、閉じるボタンだけを置く", () => {
-    const { title, notes, cards, buttons } = guidePanel();
+    const { title, notes, cards, buttons } = guidePanel(first);
     expect(title).toBe("遊び方");
     expect(notes?.map((note) => note.label)).toEqual(["線をつなぐ", "分岐する", "撤去する"]);
     expect(cards).toEqual([]);
@@ -187,12 +213,21 @@ describe("初回の案内", () => {
   });
 
   test("操作の方法を、短く書く", () => {
-    const details = guidePanel().notes?.map((note) => note.detail) ?? [];
-    expect(details[0]).toContain("ドラッグ");
-    expect(details[1]).toContain("2本以上");
-    expect(details[2]).toContain("右クリック");
-    expect(details[2]).toContain("Shift+クリック");
-    for (const detail of details) expect(detail.length).toBeLessThanOrEqual(60);
+    for (const stage of [first, hardFirst]) {
+      const details = guidePanel(stage).notes?.map((note) => note.detail) ?? [];
+      expect(details[0]).toContain("ドラッグ");
+      expect(details[1]).toContain("2本以上");
+      expect(details[2]).toContain("右クリック");
+      expect(details[2]).toContain("Shift+クリック");
+      for (const detail of details) expect(detail.length).toBeLessThanOrEqual(60);
+    }
+  });
+
+  test("つなぐ順番は、始めたステージの工程にする", () => {
+    expect(guidePanel(first).notes?.[0]?.detail).toContain("仕入れ → 生産 → 梱包 → 出荷の順");
+    expect(guidePanel(hardFirst).notes?.[0]?.detail).toContain(
+      "仕入れ → 生産 → 組立 → 梱包 → 出荷の順",
+    );
   });
 });
 
@@ -205,7 +240,7 @@ test("ステージを読めなければ、もう一度読むボタンだけを�
 
 describe("ステージの選択", () => {
   test("番号と名前、目標を並べ、選ぶと始める", () => {
-    const panel = stagePanel(stages);
+    const panel = stagePanel(stages, "EASY");
     expect(panel.title).toContain("ステージ");
     expect(panel.cards).toEqual([
       {
@@ -223,11 +258,48 @@ describe("ステージの選択", () => {
   });
 
   test("プレイ中に開いたら、ゲームに戻れ、今のステージはやり直しになると示す", () => {
-    const panel = stagePanel(stages, "stage-2");
+    const panel = stagePanel(stages, "EASY", "stage-2");
     expect(panel.buttons).toEqual([{ label: "ゲームに戻る", action: { type: "resume" } }]);
     expect(panel.cards.map((card) => card.detail)).toEqual([
       "目標 100個",
       "目標 250個（やり直す）",
     ]);
+  });
+
+  test("難を選ぶと、難のステージを、1から番号を付けて並べる", () => {
+    expect(stagePanel(stages, "HARD").cards).toMatchObject([
+      { label: "1 町工場", action: { type: "start", stageId: "stage-1-hard" } },
+      { label: "2 量産ライン", action: { type: "start", stageId: "stage-2-hard" } },
+    ]);
+  });
+
+  test("易と難を切り替えられ、選んでいるほうと、通る工程を示す", () => {
+    expect(stagePanel(stages, "EASY").toggle).toEqual({
+      label: "難易度",
+      detail: "仕入れ → 生産 → 梱包 → 出荷",
+      options: [
+        {
+          label: "易",
+          reading: "易しい",
+          pressed: true,
+          action: { type: "difficulty", difficulty: "EASY" },
+        },
+        {
+          label: "難",
+          reading: "難しい",
+          pressed: false,
+          action: { type: "difficulty", difficulty: "HARD" },
+        },
+      ],
+    });
+    const hard = stagePanel(stages, "HARD").toggle;
+    expect(hard?.detail).toBe("仕入れ → 生産 → 組立 → 梱包 → 出荷");
+    expect(hard?.options.map((option) => option.pressed)).toEqual([false, true]);
+  });
+
+  test("プレイ中に難易度を切り替えても、ゲームに戻れる", () => {
+    const panel = stagePanel(stages, "HARD", "stage-2");
+    expect(panel.buttons).toEqual([{ label: "ゲームに戻る", action: { type: "resume" } }]);
+    for (const card of panel.cards) expect(card.detail).not.toContain("やり直す");
   });
 });

@@ -1,10 +1,11 @@
 use super::{Game, GameError, Phase};
 use crate::config::{GameConfig, StageId};
+use crate::difficulty::Difficulty;
 use crate::tests::SEED;
 
 #[test]
 fn 開始時は初期ラインが引かれ_その分の残量が減っている() {
-    let config = GameConfig::embedded().unwrap();
+    let config = GameConfig::embedded(Difficulty::Easy).unwrap();
     let game = Game::new(&config, &config.stages[1].id, SEED).unwrap();
 
     assert_eq!(game.phase(), Phase::Playing);
@@ -32,7 +33,7 @@ fn 開始時は初期ラインが引かれ_その分の残量が減っている(
 
 #[test]
 fn 存在しないステージでは開始できない() {
-    let config = GameConfig::embedded().unwrap();
+    let config = GameConfig::embedded(Difficulty::Easy).unwrap();
     let unknown = StageId("stage-99".to_owned());
     assert_eq!(
         Game::new(&config, &unknown, SEED),
@@ -43,7 +44,7 @@ fn 存在しないステージでは開始できない() {
 #[test]
 fn 初期ラインが接続の規則に反していたら開始できない() {
     let start = |change: fn(&mut GameConfig)| {
-        let mut config = GameConfig::embedded().unwrap();
+        let mut config = GameConfig::embedded(Difficulty::Easy).unwrap();
         change(&mut config);
         let stage = config.stages[0].id.clone();
         Game::new(&config, &stage, SEED).map(|_| ())

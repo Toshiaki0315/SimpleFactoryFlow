@@ -1,4 +1,5 @@
 use crate::config::GameConfig;
+use crate::difficulty::Difficulty;
 use crate::item::{InTransit, ItemKind};
 use crate::node::NodeKind;
 use crate::state::{Game, GameError, Phase};
@@ -269,7 +270,10 @@ fn 終了したあとは進めても操作しても状態が変わらない() {
 
 #[test]
 fn 本番の数値で_過密がちょうどの刻みで満了する() {
-    let duration = GameConfig::embedded().unwrap().balance.overflow_duration;
+    let duration = GameConfig::embedded(Difficulty::Easy)
+        .unwrap()
+        .balance
+        .overflow_duration;
     let mut game = idle(&[("a", NodeKind::Process)]);
     game.balance.overflow_duration = duration;
     store(&mut game, "a", FULL);

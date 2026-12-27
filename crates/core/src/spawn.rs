@@ -43,6 +43,7 @@ impl Game {
                     .max(balance.supply_interval_min)
             }
             NodeKind::Process => balance.spawn_process_interval,
+            NodeKind::Assembly => balance.spawn_assembly_interval?,
             NodeKind::Packing => balance.spawn_packing_interval,
             NodeKind::Shipping => balance.shipping_interval,
         };
@@ -66,25 +67,34 @@ impl Game {
             return Some(kind);
         }
         let after_supply = self.nodes.last().map(|node| node.kind) == Some(NodeKind::Supply);
-        let candidates: Vec<_> = NodeKind::ALL
-            .into_iter()
-            .filter(|&kind| !(after_supply && kind == NodeKind::Supply))
+        let candidates: Vec<_> = self
+            .balance
+            .spawn_weights
+            .iter()
+            .filter(|&(&kind, _)| !(after_supply && kind == NodeKind::Supply))
+            .map(|(&kind, &weight)| (kind, weight as usize))
             .collect();
-        let weight = |&kind: &NodeKind| *self.balance.spawn_weights.get(kind) as usize;
-        let mut roll = self.rng.below(candidates.iter().map(weight).sum());
-        candidates.into_iter().find(|kind| {
-            let chosen = roll < weight(kind);
-            roll = roll.saturating_sub(weight(kind));
-            chosen
-        })
+        let mut roll = self
+            .rng
+            .below(candidates.iter().map(|(_, weight)| weight).sum());
+        candidates
+            .into_iter()
+            .find(|&(_, weight)| {
+                let chosen = roll < weight;
+                roll = roll.saturating_sub(weight);
+                chosen
+            })
+            .map(|(kind, _)| kind)
     }
 
     /// 能力が仕入れの量に対して足りない後工程のうち、最も足りないもの。
     fn lacking_kind(&self) -> Option<NodeKind> {
         let needed = self.capacity(NodeKind::Supply) * self.balance.spawn_min_capacity_ratio;
-        [NodeKind::Process, NodeKind::Packing, NodeKind::Shipping]
-            .into_iter()
-            .map(|kind| (kind, self.capacity(kind)))
+        self.difficulty
+            .flow()
+            .iter()
+            .filter(|&&kind| kind != NodeKind::Supply)
+            .map(|&kind| (kind, self.capacity(kind)))
             .filter(|&(_, capacity)| capacity < needed)
             .min_by(|(_, a), (_, b)| a.total_cmp(b))
             .map(|(kind, _)| kind)
@@ -101,7 +111,7 @@ impl Game {
 
     /// 既存のノードから離れた場所を探す。重ならない場所を優先し、離れた場所もなければ `None`。
     fn draw_position(&mut self, kind: NodeKind) -> Option<(f64, f64)> {
-        let area = *self.balance.spawn_areas.get(kind);
+        let area = *self.balance.spawn_areas.get(&kind)?;
         let gap = self.balance.spawn_min_distance;
         let mut fallback = None;
         for _ in 0..self.balance.spawn_max_attempts {

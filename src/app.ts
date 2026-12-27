@@ -1,4 +1,5 @@
 import * as game from "./bridge/game";
+import type { Difficulty } from "./generated/Difficulty";
 import type { Records } from "./generated/Records";
 import type { Snapshot } from "./generated/Snapshot";
 import type { Speed } from "./generated/Speed";
@@ -21,6 +22,9 @@ import { messageOf } from "./ui/messages";
 import { Notice } from "./ui/notice";
 import { Panel } from "./ui/panel";
 import { BoardScreen } from "./view/screen";
+
+/** 起動したときに選んでおく難易度。 */
+const FIRST_DIFFICULTY: Difficulty = "EASY";
 
 /** 画面の部品。 */
 export interface AppParts {
@@ -74,7 +78,8 @@ export class App {
     listenKeys(window, () => this.#operable, this.#speed, this.#wiring);
     menu.addEventListener("click", () => {
       if (this.#latest && this.#operable) {
-        this.#interrupt(stagePanel(this.#stages, this.#latest.stage.id));
+        const { id, difficulty } = this.#latest.stage;
+        this.#interrupt(stagePanel(this.#stages, difficulty, id));
       }
     });
     document.addEventListener("visibilitychange", this.#pauseIfHidden);
@@ -89,7 +94,7 @@ export class App {
       return;
     }
     await this.#loadRecords();
-    this.#panel.show(stagePanel(this.#stages));
+    this.#panel.show(stagePanel(this.#stages, FIRST_DIFFICULTY));
   }
 
   /** ステージを始める。進行中のゲームがあれば終わらせる。始められなければ、そのゲームの表示に戻す。 */
@@ -139,7 +144,7 @@ export class App {
     if (snapshot.phase === "CLEAR") void this.#showClear(snapshot);
     else this.#showPhase(snapshot);
     if (snapshot.phase !== "PLAYING") return;
-    if (this.#records?.tutorialSeen === false) this.#interrupt(guidePanel());
+    if (this.#records?.tutorialSeen === false) this.#interrupt(guidePanel(snapshot.stage));
     this.#pauseIfHidden();
   };
 
@@ -210,12 +215,21 @@ export class App {
         void this.open();
         break;
       case "stages":
-        this.#panel.show(stagePanel(this.#stages));
+        this.#showStages(this.#latest?.stage.difficulty ?? FIRST_DIFFICULTY);
+        break;
+      case "difficulty":
+        this.#showStages(action.difficulty);
         break;
       case "resume":
         this.#resume();
         break;
     }
+  }
+
+  /** その難易度のステージを並べる。プレイ中なら、ゲームに戻れるようにする。 */
+  #showStages(difficulty: Difficulty): void {
+    const playing = this.#latest?.phase === "PLAYING" ? this.#latest.stage.id : undefined;
+    this.#panel.show(stagePanel(this.#stages, difficulty, playing));
   }
 
   /** 続けて押せないように画面を閉じて待ち、断られたら `reopen` で開き直す。 */

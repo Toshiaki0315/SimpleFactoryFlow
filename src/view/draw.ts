@@ -2,7 +2,7 @@
 import type { NodeKind } from "../generated/NodeKind";
 import { type BoardFit, NODE_RADIUS, type Point, type Size } from "./board";
 import { drawItemIcon, drawNodeIcon } from "./icons";
-import { circle, polygon } from "./path";
+import { circle, type Dot, polygon } from "./path";
 import type {
   ArrowShape,
   FloatShape,
@@ -418,6 +418,16 @@ function outline(context: Context, kind: NodeKind): void {
         [0, r + 1.5],
         [-r - 1.5, 0],
       ]);
+      break;
+    case "ASSEMBLY":
+      // 真上を頂点にした五角形
+      polygon(
+        context,
+        Array.from({ length: 5 }, (_, i): Dot => {
+          const angle = (i / 5) * Math.PI * 2 - Math.PI / 2;
+          return [Math.cos(angle) * (r + 2), Math.sin(angle) * (r + 2)];
+        }),
+      );
       break;
     case "PACKING":
       polygon(context, [

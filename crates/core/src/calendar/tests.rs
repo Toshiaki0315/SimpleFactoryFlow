@@ -1,4 +1,5 @@
 use crate::config::GameConfig;
+use crate::difficulty::Difficulty;
 use crate::item::ItemKind;
 use crate::node::NodeKind;
 use crate::state::{Game, Phase};
@@ -157,7 +158,7 @@ fn 選んだ種類によらず週が変わる() {
 
 #[test]
 fn 本番の数値で_日付と週末がちょうどの刻みで切り替わる() {
-    let mut config = GameConfig::embedded().unwrap();
+    let mut config = GameConfig::embedded(Difficulty::Easy).unwrap();
     config.balance.overflow_duration = f64::INFINITY;
     config.stages[0].target_shipped = u32::MAX;
     let day = ticks(config.balance.day_seconds);

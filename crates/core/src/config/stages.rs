@@ -68,13 +68,17 @@ impl StagesFile {
     /// ステージと初期接続を検証し、初期ノードを返す。
     ///
     /// 初期接続の工程順や残量は、ラインを引くときの規則で確かめる。
-    pub fn validate(&self, balance: &Balance) -> Result<Vec<InitialNode>, ConfigError> {
+    pub fn validate(
+        &self,
+        balance: &Balance,
+        flow: &[NodeKind],
+    ) -> Result<Vec<InitialNode>, ConfigError> {
         self.validate_stages()?;
         let nodes = self
             .initial_nodes
             .iter()
             .enumerate()
-            .map(|(i, node)| node.validate(&format!("initialNodes[{i}]"), balance))
+            .map(|(i, node)| node.validate(&format!("initialNodes[{i}]"), balance, flow))
             .collect::<Result<Vec<_>, _>>()?;
 
         let mut ids = HashSet::new();
@@ -116,12 +120,16 @@ impl StagesFile {
 const DUPLICATE_ID: &str = "ID が重複しています";
 
 impl RawNode {
-    fn validate(&self, field: &str, balance: &Balance) -> Result<InitialNode, ConfigError> {
-        let interval = match (self.kind, self.spawn_interval, self.process_interval) {
-            (NodeKind::Supply, Some(interval), None) => interval,
-            (NodeKind::Process | NodeKind::Packing | NodeKind::Shipping, None, Some(interval)) => {
-                interval
-            }
+    fn validate(
+        &self,
+        field: &str,
+        balance: &Balance,
+        flow: &[NodeKind],
+    ) -> Result<InitialNode, ConfigError> {
+        require(flow.contains(&self.kind), field, "通らない工程です")?;
+        let is_supply = self.kind == NodeKind::Supply;
+        let interval = match (is_supply, self.spawn_interval, self.process_interval) {
+            (true, Some(interval), None) | (false, None, Some(interval)) => interval,
             _ => {
                 return Err(ConfigError::Invalid {
                     field: field.to_owned(),

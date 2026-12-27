@@ -12,7 +12,7 @@ TDD（Red → Green → Refactor）で進める。カバレッジは **Rust・Ty
 cargo llvm-cov --workspace --fail-under-lines 80 --ignore-filename-regex 'src-tauri/src/(main|lib)\.rs'
 ```
 
-GitHub Actions（`.github/workflows/ci.yml`）が、`main` への push と PR の更新のたびに `npm run check`、プロトタイプのテスト（数値が `data/*.json` と同じかを含む）、配布物の作成・検査（`npm run dist`）を macOS で実行する。1つのジョブで順に行い、前の検査に失敗したら、配布物は作らない。
+GitHub Actions（`.github/workflows/ci.yml`）が、`main` への push と PR の更新のたびに `npm run check`、プロトタイプのテスト（易の数値が `data/balance.json`、`data/stages.json` と同じかを含む）、配布物の作成・検査（`npm run dist`）を macOS で実行する。1つのジョブで順に行い、前の検査に失敗したら、配布物は作らない。
 
 同じときに、Linux の別のジョブで、npm と Rust の依存関係に、公開されている脆弱性がないかを確かめる（`npm audit` と `cargo audit`）。開発用の道具と、macOS では使わない部品も対象にする。新しい脆弱性が公開されると、コードを変えていなくても失敗する。そのときは、直った版に上げる。まだなければ、影響を調べて `decisions.md` に書く。手元で確かめるときは `npm audit` を使う（`cargo audit` は、`cargo install cargo-audit` で入れておく）
 
@@ -55,7 +55,7 @@ PROPTEST_RNG_SEED=2 PROPTEST_CASES=2000 cargo test -p factory-core 不変条件
 2. 残量 + 敷設中（撤去中を含む）の消費量 = 初期値 + 週次の支給 + カイゼンの増分
 3. 残量は負にならず、接続数は上限を超えない
 4. 保管数は上限を超えない
-5. 許可された工程順の接続しか存在しない
+5. その難易度で許可された工程順の接続しか存在しない
 6. 同じシードと操作列なら同じ結果になる
 7. `PLAYING` 以外では `step()` もライン操作も状態を変えない
 
@@ -69,6 +69,7 @@ PROPTEST_RNG_SEED=2 PROPTEST_CASES=2000 cargo test -p factory-core 不変条件
 ```bash
 cargo test -p factory-core 難易度 -- --nocapture
 ```
-- 放置は全ステージで必ずゲームオーバー
-- ステージ1は、6秒に1手でクリア率 90% 以上
-- クリア率はステージ1 > 2 > 3
+- 放置は、どの難易度でも、全ステージで必ずゲームオーバー
+- ステージ1は、どの難易度でも、6秒に1手でクリア率 90% 以上
+- クリア率は、どの難易度でも、ステージ1 > 2 > 3
+- ステージ2と3のクリア率は、難のほうが低い。ただし 0% にはならない

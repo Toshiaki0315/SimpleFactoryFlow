@@ -4,6 +4,7 @@ mod difficulty;
 mod invariants;
 
 use crate::config::{GameConfig, InitialNode};
+use crate::difficulty::Difficulty;
 use crate::item::{Item, ItemId, ItemKind};
 use crate::node::{Node, NodeId, NodeKind};
 use crate::state::Game;
@@ -30,7 +31,12 @@ pub fn id(name: &str) -> NodeId {
 /// 指定したノードだけを置き、ラインのないゲームを始める。数値の調整に影響されない。
 /// 長く動かせるように、週末にもクリアにもゲームオーバーにもならず、ノードも増えない設定にする。
 pub fn game_with(nodes: &[(&str, NodeKind, f64)]) -> Game {
-    let mut config = GameConfig::embedded().unwrap();
+    game_of(Difficulty::Easy, nodes)
+}
+
+/// 難易度を選んで、`game_with` と同じゲームを始める。
+pub fn game_of(difficulty: Difficulty, nodes: &[(&str, NodeKind, f64)]) -> Game {
+    let mut config = GameConfig::embedded(difficulty).unwrap();
     config.balance.initial_conveyor_stock = STOCK;
     config.balance.stock_unit_pixels = UNIT;
     config.balance.dispatch_interval = DISPATCH;
