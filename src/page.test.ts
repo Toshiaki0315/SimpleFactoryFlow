@@ -8,6 +8,10 @@ function tagOf(id: string): string {
   return new RegExp(`<[^>]*\\bid="${id}"[^>]*>`).exec(page)?.[0] ?? "";
 }
 
+test("時計の上に「今日」と見出しを付ける", () => {
+  expect(page).toMatch(/<span>今日<\/span>\s*<div id="clock">/);
+});
+
 describe("読み上げ", () => {
   test("盤面に、読み上げる名前がある", () => {
     expect(tagOf("board")).toContain('role="img"');
