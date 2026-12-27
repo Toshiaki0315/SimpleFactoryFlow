@@ -255,11 +255,11 @@ describe("盤面の拡大縮小", () => {
 
   test("キーで拡大縮小し、全体の表示に戻す", async () => {
     const { zoom } = await started();
-    const shown = ["Equal", "Equal", "Minus", "Digit0"].map((code) => {
+    const shown = ["Equal", "Equal", "Digit0", "Minus", "Minus", "Digit0"].map((code) => {
       fire(keys, "keydown", { code });
       return zoom.whole.textContent;
     });
-    expect(shown).toEqual(["150%", "200%", "150%", "100%"]);
+    expect(shown).toEqual(["150%", "200%", "100%", "75%", "50%", "100%"]);
   });
 
   test("ゲームオーバーになったら、原因のノードが見えるように、全体の表示に戻す", async () => {
@@ -269,6 +269,16 @@ describe("盤面の拡大縮小", () => {
     expect(zoom.whole.textContent, "週末は、そのまま").toBe("150%");
     send({ ...board, phase: "GAMEOVER", overflowedNode: "s1" });
     expect(zoom.whole.textContent).toBe("100%");
+  });
+
+  test("縮小した盤面でも、見えている位置でつなげる", async () => {
+    const { pointer, zoom } = await started();
+    zoom.out.click();
+    zoom.out.click();
+    // 半分の大きさにして、中央に置いている
+    pointer("pointerdown", 350, 220);
+    pointer("pointerup", 550, 220);
+    expect(commands().at(-1)?.args).toEqual({ fromId: "s1", toId: "p1" });
   });
 
   test("別のステージを始めたら、全体の表示に戻す", async () => {

@@ -76,7 +76,7 @@ export class BoardScreen {
     });
   }
 
-  /** 盤面の全体を写す。 */
+  /** 盤面の全体を、ちょうど収める。 */
   showAll(): void {
     this.#camera.reset();
     this.moved(this.#camera.zoom);

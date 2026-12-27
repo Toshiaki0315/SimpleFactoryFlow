@@ -138,11 +138,11 @@ describe("操作との橋渡し", () => {
     screen.show(snapshotOf());
     screen.zoomBy(2, { x: 0, y: 0 });
     screen.pan({ x: -10, y: 0 });
-    screen.step(1);
+    screen.step(-1);
     screen.showAll();
-    screen.zoomBy(3, { x: 0, y: 0 });
+    screen.zoomBy(0.5, { x: 0, y: 0 });
     screen.reset();
-    expect(zooms).toEqual([2, 2, 2.5, 1, 3, 1]);
+    expect(zooms).toEqual([2, 2, 1.5, 1, 0.5, 1]);
     screen.show(snapshotOf());
     expect(screen.locate({ x: 1200, y: 680 })).toEqual({ x: 1200, y: 680 });
   });

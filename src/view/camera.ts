@@ -1,10 +1,11 @@
 import { type BoardFit, fitBoard, type Point, type Size, toBoard } from "./board";
 
-/** 倍率の上限。盤面の全体が収まる大きさを1とする。 */
-export const MAX_ZOOM = 3;
+/** 倍率の下限と上限。盤面の全体が、ちょうど収まる大きさを1とする。 */
+export const MIN_ZOOM = 0.5;
+export const MAX_ZOOM = 2;
 
-/** ボタンやキーで、1回に変える倍率。 */
-const ZOOM_STEP = 0.5;
+/** ボタンやキーで選ぶ倍率。小さい順に並べる。 */
+const ZOOM_STEPS = [MIN_ZOOM, 0.75, 1, 1.5, MAX_ZOOM] as const;
 
 /** 盤面のどこを、どの大きさで写しているか。描画と、指した位置の計算の両方で使う。 */
 export class Camera {
@@ -17,7 +18,7 @@ export class Camera {
     return this.#zoom;
   }
 
-  /** 盤面を画面に写すための倍率と、左上のずれを求める。盤面の外は、できるだけ写さない。 */
+  /** 盤面を画面に写すための倍率と、左上のずれを求める。画面より小さい向きは、中央に置く。 */
   fit(view: Size, board: Size): BoardFit {
     const whole = fitBoard(view, board);
     if (this.#zoom === 1 || !this.#center) return whole;
@@ -29,10 +30,10 @@ export class Camera {
     };
   }
 
-  /** 倍率を変える。画面の `at` に写っている位置は動かさない。 */
+  /** 倍率を変える。盤面が画面より大きければ、`at` に写っている位置は動かさない。 */
   zoomTo(zoom: number, at: Point, view: Size, board: Size): void {
     const point = toBoard(this.fit(view, board), at);
-    this.#zoom = Math.min(Math.max(zoom, 1), MAX_ZOOM);
+    this.#zoom = Math.min(Math.max(zoom, MIN_ZOOM), MAX_ZOOM);
     const scale = fitBoard(view, board).scale * this.#zoom;
     this.#center = {
       x: point.x + (view.width / 2 - at.x) / scale,
@@ -40,11 +41,13 @@ export class Camera {
     };
   }
 
-  /** 倍率を、次の切りのよい段へ変える。 */
+  /** 倍率を、次の段へ変える。次がなければ、そのままにする。 */
   step(direction: 1 | -1, at: Point, view: Size, board: Size): void {
-    const steps = this.#zoom / ZOOM_STEP;
-    const next = direction === 1 ? Math.floor(steps) + 1 : Math.ceil(steps) - 1;
-    this.zoomTo(next * ZOOM_STEP, at, view, board);
+    const next =
+      direction === 1
+        ? ZOOM_STEPS.find((zoom) => zoom > this.#zoom)
+        : ZOOM_STEPS.filter((zoom) => zoom < this.#zoom).at(-1);
+    if (next !== undefined) this.zoomTo(next, at, view, board);
   }
 
   /** 写している盤面を、画面の上で `by` だけ動かす。端で止まった分はためないので、すぐ逆へ動かせる。 */
@@ -53,7 +56,7 @@ export class Camera {
     this.#center = toBoard(this.fit(view, board), middle);
   }
 
-  /** 盤面の全体を写す。 */
+  /** 盤面の全体を、ちょうど収める。 */
   reset(): void {
     this.#zoom = 1;
     this.#center = undefined;

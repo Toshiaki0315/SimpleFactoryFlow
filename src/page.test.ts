@@ -29,7 +29,7 @@ describe("読み上げ", () => {
     expect(tagOf("zoom")).toContain('aria-label="盤面の大きさ"');
     expect(tagOf("zoom-out")).toContain('aria-label="縮小"');
     expect(tagOf("zoom-in")).toContain('aria-label="拡大"');
-    expect(tagOf("zoom-all")).toContain('title="全体を表示（0）"');
+    expect(tagOf("zoom-all")).toContain('title="100% に戻す（0）"');
   });
 
   test("すべてのボタンに文字があり、ステージのボタンは画面を開くと伝える", () => {

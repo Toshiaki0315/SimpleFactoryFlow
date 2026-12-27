@@ -353,7 +353,7 @@ main:has(~ #panel[open]) #paused {
 }
 
 #zoom button:disabled {
-  color: color-mix(in srgb, var(--label) 60%, transparent);
+  color: #9fa3a7;
 }
 
 /* ゲージの上に出す */

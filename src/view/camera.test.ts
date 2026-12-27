@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "vitest";
 
 import { fitBoard, type Point, toBoard } from "./board";
-import { Camera, MAX_ZOOM } from "./camera";
+import { Camera, MAX_ZOOM, MIN_ZOOM } from "./camera";
 
 const view = { width: 1200, height: 700 };
 const board = { width: 1200, height: 680 };
@@ -31,7 +31,7 @@ describe("拡大と縮小", () => {
   test("指した位置を動かさずに、拡大し、縮小する", () => {
     const at = { x: 500, y: 300 };
     const point = seen(at);
-    for (const zoom of [2, 3, 1.5]) {
+    for (const zoom of [1.5, 2, 1.8]) {
       camera.zoomTo(zoom, at, view, board);
       expect(camera.zoom).toBe(zoom);
       expect(camera.fit(view, board).scale).toBeCloseTo(zoom);
@@ -39,16 +39,24 @@ describe("拡大と縮小", () => {
     }
   });
 
-  test("全体が収まる大きさより小さく、上限より大きくはしない", () => {
+  test("50% より小さく、200% より大きくはしない", () => {
     camera.zoomTo(99, middle, view, board);
     expect(camera.zoom).toBe(MAX_ZOOM);
     camera.zoomTo(0.1, middle, view, board);
-    expect(camera.zoom).toBe(1);
-    expect(camera.fit(view, board)).toEqual(fitBoard(view, board));
+    expect(camera.zoom).toBe(MIN_ZOOM);
+    expect([MIN_ZOOM, MAX_ZOOM]).toEqual([0.5, 2]);
+  });
+
+  test("全体が収まる大きさより縮めたら、どこを指していても、中央に置く", () => {
+    camera.zoomTo(2, corner, view, board);
+    camera.zoomTo(0.5, corner, view, board);
+    expect(camera.fit(view, board)).toEqual({ scale: 0.5, offsetX: 300, offsetY: 180 });
+    camera.pan({ x: 80, y: -40 }, view, board);
+    expect(camera.fit(view, board)).toEqual({ scale: 0.5, offsetX: 300, offsetY: 180 });
   });
 
   test("端を拡大してから縮めても、盤面の外を写さない", () => {
-    camera.zoomTo(3, corner, view, board);
+    camera.zoomTo(2, corner, view, board);
     camera.zoomTo(1.5, { x: 1200, y: 700 }, view, board);
     const { scale, offsetX, offsetY } = camera.fit(view, board);
     expect(offsetX).toBeLessThanOrEqual(0);
@@ -102,7 +110,7 @@ test("画素の密度が違っても、同じ範囲を写す", () => {
   expect(dense.offsetY).toBeCloseTo(2 * offsetY);
 });
 
-test("1段ずつ、切りのよい倍率に変える", () => {
+test("50%、75%、100%、150%、200% の段で変える", () => {
   const steps = (direction: 1 | -1) => {
     const zooms = [];
     for (let i = 0; i < 5; i += 1) {
@@ -111,8 +119,9 @@ test("1段ずつ、切りのよい倍率に変える", () => {
     }
     return zooms;
   };
-  expect(steps(1)).toEqual([1.5, 2, 2.5, 3, 3]);
-  expect(steps(-1)).toEqual([2.5, 2, 1.5, 1, 1]);
+  expect(steps(-1)).toEqual([0.75, 0.5, 0.5, 0.5, 0.5]);
+  expect(steps(1)).toEqual([0.75, 1, 1.5, 2, 2]);
+  expect(steps(-1)).toEqual([1.5, 1, 0.75, 0.5, 0.5]);
   // ピンチで半端な倍率にしたあとは、近い段へ移る
   camera.zoomTo(1.7, middle, view, board);
   camera.step(1, middle, view, board);
@@ -123,7 +132,7 @@ test("1段ずつ、切りのよい倍率に変える", () => {
 });
 
 test("全体の表示に戻す", () => {
-  camera.zoomTo(3, corner, view, board);
+  camera.zoomTo(2, corner, view, board);
   camera.reset();
   expect(camera.zoom).toBe(1);
   expect(camera.fit(view, board)).toEqual(fitBoard(view, board));
