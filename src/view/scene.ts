@@ -9,21 +9,21 @@ import { NODE_RADIUS, type Point } from "./board";
 import { lineAt, nodeAt } from "./hit";
 
 /** ノードの中心から、根元の矢印までの長さ。 */
-const ARROW_DISTANCE = NODE_RADIUS + 20;
+const ARROW_DISTANCE = NODE_RADIUS + 15;
 
 /** 保管中の物資を並べる間隔と、ノードの中心からの下がり、並べる数の上限。 */
-const STOCK_GAP = 13;
-const STOCK_OFFSET = NODE_RADIUS + 18;
+const STOCK_GAP = 10;
+const STOCK_OFFSET = NODE_RADIUS + 15;
 const STOCK_SHOWN = 10;
 
 /** 「出口なし」の札の大きさと、ノードの中心から見た置き場所。自分のノードとは重ならない。 */
 const NO_EXIT_SIZE = { width: 56, height: 16 };
 const NO_EXIT_PLACES = [
   // 出口がなければ矢印も出ないため、まず矢印の出る右側に置く
-  { x: 74, y: 0 },
+  { x: 65, y: 0 },
   // 保管中の物資の下と、警告アイコンの上
-  { x: 0, y: 66 },
-  { x: 0, y: -66 },
+  { x: 0, y: 58 },
+  { x: 0, y: -58 },
 ] as const;
 /** ほかのノードと重ならないとみなす、中心からの距離。外形の太さを含む。 */
 const NODE_CLEARANCE = NODE_RADIUS + 6;

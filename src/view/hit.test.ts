@@ -19,6 +19,11 @@ describe("ノードの当たり判定", () => {
     expect(nodeAt(board, { x: 500, y: 100 + NODE_RADIUS + 8 })?.id).toBe("n2");
   });
 
+  test("図形を小さくしても、押せる範囲は中心から 38px まで残す", () => {
+    expect(nodeAt(board, { x: 138, y: 100 })?.id).toBe("n1");
+    expect(nodeAt(board, { x: 139, y: 100 })).toBeUndefined();
+  });
+
   test("離れていれば拾わない", () => {
     expect(nodeAt(board, { x: 100 + NODE_RADIUS + 20, y: 100 })).toBeUndefined();
   });

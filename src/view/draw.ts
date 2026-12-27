@@ -34,35 +34,35 @@ const FONT = "system-ui, sans-serif";
 const GRID_STEP = 60;
 
 /** ベルトの幅。両脇の枠を含む。指しているラインは `BELT_HOVER` だけ太くする。 */
-const BELT_WIDTH = 20;
-const BELT_HOVER = 8;
+const BELT_WIDTH = 15;
+const BELT_HOVER = 6;
 /** ベルトの片側の、枠の太さ。 */
-const BELT_FRAME = 3;
+const BELT_FRAME = 2.25;
 
 /** ベルトを横切る桟の、太さと間。撤去中は、ベルトを `DRAINING_DASH` で途切れさせる。 */
-const SLAT_DASH = [2, 12] as const;
-const DRAINING_DASH = [10, 8] as const;
+const SLAT_DASH = [1.5, 9] as const;
+const DRAINING_DASH = [7.5, 6] as const;
 
 /** 物資の大きさ。中心から縁までの長さ。 */
-const MOVING_SIZE = 15;
-const STOCK_SIZE = 6;
+const MOVING_SIZE = 11.25;
+const STOCK_SIZE = 4.5;
 
 /** 過密ゲージの半径。ノードの形の外側に置く。 */
-const GAUGE_RADIUS = NODE_RADIUS + 9;
+const GAUGE_RADIUS = NODE_RADIUS + 7;
 
 const LABEL_FONT = `700 11px ${FONT}`;
 /** 名札の右端と、文字の下端。真上は警告、右は送り出しの矢印が使うため、左上に置く。 */
-const LABEL_AT: Point = { x: -20, y: -36 };
+const LABEL_AT: Point = { x: -19, y: -28 };
 
 /** つなげる相手を囲む輪の半径。過密ゲージの外側に置く。 */
 const TARGET_RADIUS = GAUGE_RADIUS + 6;
 
 /** ゲームオーバーの原因のまわりを塗る半径。保管中の物資まで含める。 */
-const CAUSE_RADIUS = NODE_RADIUS + 32;
+const CAUSE_RADIUS = NODE_RADIUS + 27;
 
 /** 線の効果の輪の、広がり始めの半径と、広がる長さ。 */
 const PULSE_RADIUS = GAUGE_RADIUS;
-const PULSE_SPREAD = 24;
+const PULSE_SPREAD = 18;
 
 /** 手応えの文が、浮かび上がる高さ。 */
 const FLOAT_RISE = 18;
@@ -256,14 +256,14 @@ function drawArrow(context: Context, arrow: ArrowShape, seconds: number | undefi
     context.globalAlpha = 0.8 + 0.2 * wave;
   }
   polygon(context, [
-    [9, 0],
-    [-7, -8],
-    [-7, 8],
+    [6.75, 0],
+    [-5.25, -6],
+    [-5.25, 6],
   ]);
   // 強調しない矢印も、同じ色のラインに埋もれないように縁取る
   context.fillStyle = arrow.emphasized ? WHITE : arrow.color;
   context.strokeStyle = arrow.emphasized ? arrow.color : PAPER;
-  context.lineWidth = 2;
+  context.lineWidth = 1.5;
   context.fill();
   context.stroke();
   context.restore();
@@ -281,13 +281,13 @@ function drawNode(context: Context, node: NodeShape): void {
   context.translate(node.x, node.y);
   // 赤は黒より明るいため、色が分からないと薄く見える。その分を太さで補う
   context.strokeStyle = node.warned ? ALERT : INK;
-  context.lineWidth = node.warned ? 6 : 4;
+  context.lineWidth = node.warned ? 4.5 : 3;
   context.lineJoin = "round";
   context.fillStyle = WHITE;
   outline(context, node.kind);
   context.fill();
   context.stroke();
-  drawNodeIcon(context, node.kind);
+  drawNodeIcon(context, node.kind, NODE_RADIUS);
 
   drawLabel(context, node);
   if (node.overflow > 0) drawGauge(context, node);
@@ -346,22 +346,22 @@ function outline(context: Context, kind: NodeKind): void {
       break;
     case "PROCESS":
       polygon(context, [
-        [0, -r - 2],
-        [r + 2, 0],
-        [0, r + 2],
-        [-r - 2, 0],
+        [0, -r - 1.5],
+        [r + 1.5, 0],
+        [0, r + 1.5],
+        [-r - 1.5, 0],
       ]);
       break;
     case "PACKING":
       polygon(context, [
-        [0, -r - 2],
-        [r + 2, r - 6],
-        [-r - 2, r - 6],
+        [0, -r - 1.5],
+        [r + 1.5, r - 4.5],
+        [-r - 1.5, r - 4.5],
       ]);
       break;
     case "SHIPPING":
       context.beginPath();
-      context.rect(-r + 3, -r + 3, (r - 3) * 2, (r - 3) * 2);
+      context.rect(-r + 2.25, -r + 2.25, (r - 2.25) * 2, (r - 2.25) * 2);
       break;
   }
 }
@@ -378,7 +378,7 @@ function drawGauge(context: Context, { overflow, warned }: NodeShape): void {
 
 /** 警告アイコンを、過密ゲージの上に描く。 */
 function drawWarning(context: Context): void {
-  context.translate(0, -GAUGE_RADIUS - 5);
+  context.translate(0, -GAUGE_RADIUS - 6);
   polygon(context, [
     [0, -9],
     [9, 7],

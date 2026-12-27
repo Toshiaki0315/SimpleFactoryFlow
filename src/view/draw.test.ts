@@ -144,6 +144,12 @@ function stockOf(item: ItemShape): Call[] {
   return draw({ nodes: [nodeShape({ stock: [item] })] }).slice(plain.length);
 }
 
+/** ノードの中心が (200, 300) のときの、保管中の物資の高さ。 */
+function stockHeight(): number {
+  const board = snapshotOf({ nodes: [nodeOf({ x: 200, y: 300, items: ["raw"] })] });
+  return sceneOf(board).nodes[0]?.stock[0]?.y ?? NaN;
+}
+
 /** 点から、右回りの凸多角形の一番近い辺までの長さ。外側なら負になる。 */
 function depthIn(outline: { x: number; y: number }[], point: { x: number; y: number }): number {
   const depths = outline.flatMap((from, i) => {
@@ -323,8 +329,8 @@ describe("ノードと物資", () => {
     expect(new Set(NODE_KINDS.map((kind) => shapeOf(iconOf(kind)))).size).toBe(4);
     for (const kind of NODE_KINDS) {
       const { left, right, top, bottom } = boxOf(iconOf(kind));
-      expect(right - left, kind).toBeGreaterThanOrEqual(24);
-      expect(bottom - top, kind).toBeGreaterThanOrEqual(20);
+      expect(right - left, kind).toBeGreaterThanOrEqual(18);
+      expect(bottom - top, kind).toBeGreaterThanOrEqual(15);
     }
   });
 
@@ -332,7 +338,31 @@ describe("ノードと物資", () => {
     for (const kind of NODE_KINDS) {
       const outline = tracedPoints(silhouette(draw({ nodes: [nodeShape({ x: 0, y: 0, kind })] })));
       const depths = tracedPoints(iconOf(kind)).map((point) => depthIn(outline, point));
-      expect(Math.min(...depths), kind).toBeGreaterThanOrEqual(4);
+      expect(Math.min(...depths), kind).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  test("盤面が混み合わないように、工程の図形は 42px、ベルトは 15px、流れる物資は 23px までにする", () => {
+    const node = boxOf(silhouette(draw({ nodes: [nodeShape({ kind: "SUPPLY" })] })));
+    expect(node.right - node.left).toBeCloseTo(42);
+    const line = { from: { x: 0, y: 0 }, to: { x: 9, y: 9 }, color: "#2f80ed" };
+    const [belt] = named(draw({ lines: [{ ...line, draining: false, hovered: false }] }), "stroke");
+    expect(belt?.style.lineWidth).toBe(15);
+    for (const kind of ITEM_KINDS) {
+      const { left, right, top, bottom } = boxOf(draw({ items: [{ x: 100, y: 200, kind }] }));
+      expect(Math.max(right - left, bottom - top), kind).toBeLessThanOrEqual(23);
+    }
+  });
+
+  test("一番近い 90px に並んでも、上のノードの物資は、下のノードの名札に重ならない", () => {
+    const calls = draw({ nodes: [nodeShape({ y: 390, full: true })] });
+    // 塗った名札は、四隅が最後にたどった点になる
+    const badge = calls.findIndex((call) => call.name === "roundRect");
+    const corners = tracedPoints(calls.slice(0, badge + 1)).slice(-4);
+    const top = Math.min(...corners.map(({ y }) => y));
+    for (const kind of ITEM_KINDS) {
+      const stock = boxOf(stockOf({ x: 200, y: stockHeight(), kind }));
+      expect(top, kind).toBeGreaterThan(stock.bottom + 2);
     }
   });
 
@@ -443,7 +473,7 @@ describe("ノードと物資", () => {
       const away = [x - 200, 300 - (y + height), y - 300];
       expect(Math.max(...away)).toBeGreaterThan(reach);
       // 下に置いても、保管中の物資を隠さない
-      const stock = boxOf(stockOf({ x: 200, y: 346, kind: "packed" }));
+      const stock = boxOf(stockOf({ x: 200, y: stockHeight(), kind: "packed" }));
       if (y > 300) expect(y).toBeGreaterThan(stock.bottom);
     }
   });
@@ -549,7 +579,7 @@ describe("ドラッグ中の表示", () => {
       draw({ targets: [{ x: 300, y: 400, hovered: value }] }),
     );
     expect(named(plain ?? [], "arc")[0]?.args.slice(0, 2)).toEqual([300, 400]);
-    expect(named(plain ?? [], "arc")[0]?.args[2]).toBeGreaterThan(28);
+    expect(named(plain ?? [], "arc")[0]?.args[2]).toBeGreaterThan(NODE_RADIUS);
     expect(named(hovered ?? [], "stroke")[0]?.style.lineWidth).toBeGreaterThan(
       named(plain ?? [], "stroke")[0]?.style.lineWidth ?? Infinity,
     );
@@ -575,7 +605,7 @@ describe("ドラッグ中の表示", () => {
     const note = named(calls, "fillText").at(-1);
     expect(note?.args[0]).toBe("必要な残量 5");
     expect(note?.args[1]).toBe(300);
-    expect(note?.args[2]).toBeLessThan(400 - 28);
+    expect(note?.args[2]).toBeLessThan(400 - NODE_RADIUS);
     expect(named(draw({ nodes: [node], preview }), "fillText")).toHaveLength(1);
   });
 
@@ -603,13 +633,14 @@ describe("ゲームオーバーの原因", () => {
   });
 
   test("名札を読めるように、まわりは線で囲まず、文字は保管中の物資の下に置く", () => {
-    const node = nodeShape({ stock: [{ x: 200, y: 346, kind: "raw" }] });
+    const stock: ItemShape = { x: 200, y: stockHeight(), kind: "packed" };
+    const node = nodeShape({ stock: [stock] });
     const [plain, cause] = [false, true].map((value) =>
       draw({ nodes: [{ ...node, cause: value }] }),
     ) as [Call[], Call[]];
     expect(named(cause, "stroke")).toHaveLength(named(plain, "stroke").length);
     const top = named(cause, "roundRect")[0]?.args[1] as number;
-    expect(top).toBeGreaterThan(boxOf(stockOf({ x: 200, y: 346, kind: "packed" })).bottom);
+    expect(top).toBeGreaterThan(boxOf(stockOf(stock)).bottom);
   });
 
   test("文字は、ほかのノードに隠れないように、最後に描く", () => {

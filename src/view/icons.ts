@@ -13,6 +13,9 @@ const CARDBOARD = { top: "#f4dcb4", front: "#e5c08a", side: "#c99a5b" };
 /** 物資の絵を描いた枠の、中心から縁までの長さ。 */
 const ITEM_FRAME = 12;
 
+/** 工程の絵を描いた枠の、中心から縁までの長さ。 */
+const NODE_FRAME = 28;
+
 /** 原材料は、角ばった岩。 */
 const ROCK: readonly Dot[] = [
   [-11, 4],
@@ -131,9 +134,10 @@ function stroke(context: Context, width: number, dots: readonly Dot[]): void {
   context.stroke();
 }
 
-/** ノードの中に置く、工程の絵を描く。 */
-export function drawNodeIcon(context: Context, kind: NodeKind): void {
+/** ノードの中に置く、工程の絵を描く。`size` はノードの中心から縁までの長さ。 */
+export function drawNodeIcon(context: Context, kind: NodeKind, size: number): void {
   context.save();
+  context.scale(size / NODE_FRAME, size / NODE_FRAME);
   context.fillStyle = INK;
   context.strokeStyle = INK;
   context.lineJoin = "round";

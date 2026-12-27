@@ -245,7 +245,9 @@ test("「視差効果を減らす」の間は点滅を止め、設定を戻す�
   const sizes = (start: number) => {
     calls.length = 0;
     for (const now of [0, 100, 200]) nextFrame(start + now);
-    return calls.filter((call) => call.name === "scale").map((call) => call.args[0]);
+    const scales = calls.filter((call) => call.name === "scale").map((call) => call.args[0]);
+    // 工程の絵は、いつも縮めて描く
+    return (scales as number[]).filter((scale) => scale > 1);
   };
   expect(new Set(sizes(0)).size).toBe(3);
   motion.matches = true;

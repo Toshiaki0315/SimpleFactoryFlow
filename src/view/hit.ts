@@ -4,7 +4,7 @@ import type { Snapshot } from "../generated/Snapshot";
 import { NODE_RADIUS, type Point } from "./board";
 
 /** ノードを拾う、中心からの距離（盤面の px）。押しやすいように縁より外まで広げる。 */
-const NODE_REACH = NODE_RADIUS + 10;
+const NODE_REACH = NODE_RADIUS + 17;
 
 /** ラインを拾う、帯の中心からの距離（盤面の px）。 */
 const LINE_REACH = 14;
