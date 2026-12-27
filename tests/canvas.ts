@@ -129,6 +129,11 @@ export class FakeCanvas extends EventTarget {
     return this.#context;
   }
 
+  /** 上の帯の下に置いたことにする。 */
+  getBoundingClientRect(): { left: number; top: number } {
+    return { left: 0, top: 76 };
+  }
+
   setPointerCapture(pointerId: number): void {
     this.captured.push(pointerId);
   }

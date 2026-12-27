@@ -100,6 +100,53 @@ describe("操作との橋渡し", () => {
     expect(screen.locate({ x: 100, y: 73 })).toEqual({ x: 200, y: 100 });
   });
 
+  test("拡大したら、描く位置と、指した位置の計算を、一緒に変える", () => {
+    const { element, calls } = fakeCanvas(1200, 680);
+    const screen = new BoardScreen(element);
+    screen.show(snapshotOf());
+    screen.zoomBy(2, { x: 300, y: 170 });
+    expect(screen.locate({ x: 300, y: 170 })).toEqual({ x: 300, y: 170 });
+    expect(screen.locate({ x: 500, y: 170 })).toEqual({ x: 400, y: 170 });
+    screen.pan({ x: -100, y: 0 });
+    expect(screen.locate({ x: 200, y: 170 })).toEqual({ x: 300, y: 170 });
+    nextFrame(0);
+    // 画素の密度は 2
+    expect(calls.filter((call) => call.name === "setTransform").at(-1)?.args).toEqual([
+      4, 0, 0, 4, -800, -340,
+    ]);
+  });
+
+  test("1段ずつの拡大は、画面の中央を動かさない", () => {
+    const { element } = fakeCanvas(1200, 680);
+    const screen = new BoardScreen(element);
+    screen.show(snapshotOf());
+    screen.step(1);
+    screen.step(1);
+    expect(screen.locate({ x: 600, y: 340 })).toEqual({ x: 600, y: 340 });
+    expect(screen.locate({ x: 0, y: 0 })).toEqual({ x: 300, y: 170 });
+    screen.step(-1);
+    expect(screen.locate({ x: 600, y: 340 })).toEqual({ x: 600, y: 340 });
+  });
+
+  test("倍率や位置が変わるたびに伝え、やり直すと全体の表示に戻す", () => {
+    const { element } = fakeCanvas(1200, 680);
+    const screen = new BoardScreen(element);
+    const zooms: number[] = [];
+    screen.moved = (zoom) => zooms.push(zoom);
+    screen.zoomBy(2, { x: 0, y: 0 });
+    expect(zooms, "まだ盤面がない").toEqual([]);
+    screen.show(snapshotOf());
+    screen.zoomBy(2, { x: 0, y: 0 });
+    screen.pan({ x: -10, y: 0 });
+    screen.step(1);
+    screen.showAll();
+    screen.zoomBy(3, { x: 0, y: 0 });
+    screen.reset();
+    expect(zooms).toEqual([2, 2, 2.5, 1, 3, 1]);
+    screen.show(snapshotOf());
+    expect(screen.locate({ x: 1200, y: 680 })).toEqual({ x: 1200, y: 680 });
+  });
+
   test("操作の途中の様子を、描画のたびに読んで反映する", () => {
     const { element, calls } = fakeCanvas(1200, 772);
     const screen = new BoardScreen(element);

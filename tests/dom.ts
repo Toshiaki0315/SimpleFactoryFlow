@@ -9,6 +9,7 @@ export class FakeElement extends EventTarget {
   type = "";
   open = false;
   hidden = false;
+  disabled = false;
   /** 文字を書いた回数。 */
   writes = 0;
   /** モーダルとして開いた回数。 */

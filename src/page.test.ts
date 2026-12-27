@@ -25,6 +25,13 @@ describe("読み上げ", () => {
     expect(belt).toContain('aria-valuemin="0"');
   });
 
+  test("盤面の拡大縮小のボタンは、記号ではなく働きを読み上げる", () => {
+    expect(tagOf("zoom")).toContain('aria-label="盤面の大きさ"');
+    expect(tagOf("zoom-out")).toContain('aria-label="縮小"');
+    expect(tagOf("zoom-in")).toContain('aria-label="拡大"');
+    expect(tagOf("zoom-all")).toContain('title="全体を表示（0）"');
+  });
+
   test("すべてのボタンに文字があり、ステージのボタンは画面を開くと伝える", () => {
     const buttons = [...page.matchAll(/<button[^>]*>([^<]*)<\/button>/g)];
     expect(buttons).toHaveLength(page.split("<button").length - 1);
