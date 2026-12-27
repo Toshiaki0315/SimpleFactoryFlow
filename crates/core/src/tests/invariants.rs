@@ -11,6 +11,7 @@ use proptest::sample::{Index, select};
 use proptest::test_runner::{RngSeed, TestCaseResult, TestRunner};
 
 use crate::config::GameConfig;
+use crate::difficulty::Difficulty;
 use crate::node::{Node, NodeId};
 use crate::removal::Removal;
 use crate::state::{Game, GameError, Phase};
@@ -33,6 +34,7 @@ enum Op {
 #[derive(Debug, Clone)]
 struct Case {
     seed: u64,
+    difficulty: Difficulty,
     stage: usize,
     day_seconds: f64,
     spawn_seconds: f64,
@@ -62,6 +64,7 @@ fn op() -> impl Strategy<Value = Op> {
 fn case() -> impl Strategy<Value = Case> {
     (
         any::<u64>(),
+        select(Difficulty::ALL.to_vec()),
         0..3_usize,
         0.5..6.0,
         1.0..24.0,
@@ -73,6 +76,7 @@ fn case() -> impl Strategy<Value = Case> {
         .prop_map(
             |(
                 seed,
+                difficulty,
                 stage,
                 day_seconds,
                 spawn_seconds,
@@ -83,6 +87,7 @@ fn case() -> impl Strategy<Value = Case> {
             )| {
                 Case {
                     seed,
+                    difficulty,
                     stage,
                     day_seconds,
                     spawn_seconds,
@@ -121,12 +126,14 @@ struct Play<'a> {
 
 impl<'a> Play<'a> {
     fn start(case: &Case, seen: &'a Seen) -> Self {
-        let mut config = GameConfig::embedded().unwrap();
+        let mut config = GameConfig::embedded(case.difficulty).unwrap();
         config.balance.day_seconds = case.day_seconds;
         config.balance.node_spawn_interval_seconds = case.spawn_seconds;
         config.balance.node_spawn_interval_min = case.spawn_seconds;
         config.balance.overflow_duration = case.overflow_duration;
-        config.balance.initial_max_connections = case.max_connections;
+        // 初期ラインを引ける数までは残す
+        let initial = config.initial_connections.len() as u32;
+        config.balance.initial_max_connections = case.max_connections.max(initial);
         let stage = &mut config.stages[case.stage];
         stage.target_shipped = case.target_shipped;
         let stage = stage.id.clone();
@@ -277,7 +284,11 @@ impl<'a> Play<'a> {
         let mut sections = HashSet::new();
         for line in game.lines() {
             let (from, to) = (game.node(&line.from).unwrap(), game.node(&line.to).unwrap());
-            prop_assert_eq!(from.kind.next(), Some(to.kind), "5: 許可されない接続");
+            prop_assert_eq!(
+                game.difficulty.next(from.kind),
+                Some(to.kind),
+                "5: 許可されない接続"
+            );
             prop_assert!(sections.insert((&line.from, &line.to)), "5: 重複した接続");
         }
 

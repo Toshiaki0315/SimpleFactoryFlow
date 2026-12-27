@@ -3,4 +3,4 @@
 /**
  * 物資の種類。
  */
-export type ItemKind = "raw" | "processed" | "packed";
+export type ItemKind = "raw" | "processed" | "assembled" | "packed";

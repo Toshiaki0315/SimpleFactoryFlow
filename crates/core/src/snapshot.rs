@@ -4,13 +4,14 @@
 
 use serde::Serialize;
 
-use crate::config::{Balance, Stage, StageId};
+use crate::config::{Balance, GameConfig, Stage, StageId};
+use crate::difficulty::Difficulty;
 use crate::item::{InTransit, ItemId, ItemKind};
 use crate::line::{Line, LineId};
 use crate::node::{Node, NodeId, NodeKind};
 use crate::state::{Game, Phase};
 use crate::step::TICK_SECONDS;
-use crate::upgrade::Upgrade;
+use crate::upgrade::{BOOSTED, Upgrade};
 
 /// ある時点のゲームの状態。
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -45,7 +46,7 @@ pub struct Snapshot {
     pub overflowed_node: Option<NodeId>,
 }
 
-/// ステージの ID、名前、目標。
+/// ステージの ID、名前、目標、難易度。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
@@ -54,10 +55,13 @@ pub struct StageSummary {
     pub name: String,
     /// 目標の出荷数。
     pub target_shipped: u32,
+    pub difficulty: Difficulty,
+    /// 物資の通る工程の順番。
+    pub flow: Vec<NodeKind>,
 }
 
 /// 週末に提示するカイゼンと、効果の大きさ。
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(tag = "id", rename_all = "snake_case")]
 pub enum Offer {
@@ -65,8 +69,8 @@ pub enum Offer {
     ConveyorStock { stock: u32, connections: u32 },
     /// 搬送の速さに掛ける倍率。
     ExpressBelt { factor: f64 },
-    /// 生産と梱包の速さに掛ける倍率。
-    ProcessBoost { factor: f64 },
+    /// `kinds` の工程の速さに掛ける倍率。
+    ProcessBoost { factor: f64, kinds: Vec<NodeKind> },
     /// すべてのノードの保管上限に足す数。
     BufferExpand { cap: u32 },
     /// 出荷の速さに掛ける倍率。
@@ -132,18 +136,29 @@ pub struct ItemView {
     pub progress: f64,
 }
 
-impl From<&Stage> for StageSummary {
-    fn from(stage: &Stage) -> Self {
+impl StageSummary {
+    fn new(stage: &Stage, difficulty: Difficulty) -> Self {
         Self {
             id: stage.id.clone(),
             name: stage.name.clone(),
             target_shipped: stage.target_shipped,
+            difficulty,
+            flow: difficulty.flow().to_vec(),
         }
     }
 }
 
+impl GameConfig {
+    /// 選べるステージの一覧。
+    pub fn summaries(&self) -> impl Iterator<Item = StageSummary> {
+        self.stages
+            .iter()
+            .map(|stage| StageSummary::new(stage, self.difficulty))
+    }
+}
+
 impl Offer {
-    fn new(upgrade: Upgrade, balance: &Balance) -> Self {
+    fn new(upgrade: Upgrade, balance: &Balance, difficulty: Difficulty) -> Self {
         match upgrade {
             Upgrade::ConveyorStock => Self::ConveyorStock {
                 stock: balance.upgrade_conveyor_stock,
@@ -154,6 +169,12 @@ impl Offer {
             },
             Upgrade::ProcessBoost => Self::ProcessBoost {
                 factor: balance.upgrade_process_speed_multiplier,
+                kinds: difficulty
+                    .flow()
+                    .iter()
+                    .copied()
+                    .filter(|kind| BOOSTED.contains(kind))
+                    .collect(),
             },
             Upgrade::BufferExpand => Self::BufferExpand {
                 cap: balance.upgrade_max_cap,
@@ -218,7 +239,7 @@ impl Game {
             .map(|line| line.id)
             .collect();
         Snapshot {
-            stage: StageSummary::from(&self.stage),
+            stage: StageSummary::new(&self.stage, self.difficulty),
             board: Board {
                 width: self.balance.world_width,
                 height: self.balance.world_height,
@@ -245,7 +266,7 @@ impl Game {
             offers: self
                 .offers
                 .iter()
-                .map(|upgrade| Offer::new(*upgrade, &self.balance))
+                .map(|upgrade| Offer::new(*upgrade, &self.balance, self.difficulty))
                 .collect(),
             overflowed_node: self.overflowed_node().map(|node| node.id.clone()),
         }

@@ -1,0 +1,18 @@
+{
+  "initialMaxConnections": 15,
+  "spawnWeights": {
+    "SUPPLY": 45,
+    "PROCESS": 20,
+    "ASSEMBLY": 20,
+    "PACKING": 20,
+    "SHIPPING": 10
+  },
+  "spawnAreas": {
+    "SUPPLY": { "minX": 110, "maxX": 210, "minY": 120, "maxY": 560 },
+    "PROCESS": { "minX": 320, "maxX": 450, "minY": 120, "maxY": 560 },
+    "ASSEMBLY": { "minX": 540, "maxX": 670, "minY": 120, "maxY": 560 },
+    "PACKING": { "minX": 760, "maxX": 880, "minY": 120, "maxY": 560 },
+    "SHIPPING": { "minX": 980, "maxX": 1090, "minY": 120, "maxY": 560 }
+  },
+  "spawnAssemblyInterval": 2.4
+}

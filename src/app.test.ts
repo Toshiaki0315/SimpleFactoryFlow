@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { fakeCanvas } from "../tests/canvas";
 import { FakeDocument, FakeElement } from "../tests/dom";
 import { fire } from "../tests/events";
-import { itemOf, lineOf, nodeOf, snapshotOf } from "../tests/snapshot";
+import { hardStageOf, itemOf, lineOf, nodeOf, snapshotOf, stageOf } from "../tests/snapshot";
 import { App, type AppParts } from "./app";
 import type { Records } from "./generated/Records";
 import type { Snapshot } from "./generated/Snapshot";
@@ -35,8 +35,10 @@ const board = snapshotOf({
 });
 
 const stages = [
-  { id: "stage-1", name: "町工場", targetShipped: 100 },
-  { id: "stage-2", name: "量産ライン", targetShipped: 250 },
+  stageOf(),
+  stageOf({ id: "stage-2", name: "量産ライン", targetShipped: 250 }),
+  hardStageOf(),
+  hardStageOf({ id: "stage-2-hard", name: "量産ライン", targetShipped: 250 }),
 ];
 
 /** 最初のゲームを始めたあとに呼ばれたコマンド。やり直しは含まない。 */
@@ -257,6 +259,31 @@ describe("ステージの選択", () => {
     await settled();
     send(board);
     expect(dialog.open).toBe(false);
+  });
+
+  test("起動すると易を示し、難に切り替えて始められる", async () => {
+    const { dialog } = await opened();
+    expect(dialog.textContent).not.toContain("組立");
+    dialog.press("難");
+    expect(dialog.textContent).toContain("組立");
+    dialog.press("2 量産ライン");
+    expect(startedStages()).toEqual(["stage-2-hard"]);
+  });
+
+  test("遊んでいる難易度で開き、切り替えても、ゲームに戻れる", async () => {
+    const { menu, dialog } = await started();
+    send({ ...board, stage: hardStageOf() });
+    menu.click();
+    expect(dialog.textContent).toContain("組立");
+    expect(dialog.textContent).toContain("やり直す");
+    dialog.press("易");
+    expect(dialog.textContent).not.toContain("組立");
+    expect(dialog.textContent).not.toContain("やり直す");
+    dialog.press("難");
+    expect(dialog.textContent).toContain("やり直す");
+    dialog.press("ゲームに戻る");
+    expect(dialog.open).toBe(false);
+    expect(startedStages()).toHaveLength(1);
   });
 
   test("プレイ中に開くと止まり、戻ると元の速度に戻る", async () => {
@@ -577,6 +604,17 @@ describe("クリアとゲームオーバー", () => {
     dialog.press("ステージを選ぶ");
     expect(dialog.textContent).toContain("2 量産ライン");
     expect(dialog.textContent).not.toContain("ゲームに戻る");
+    dialog.press("難");
+    expect(dialog.textContent).not.toContain("ゲームに戻る");
+  });
+
+  test("難の結果からは、難のステージを選ぶ画面に進む", async () => {
+    const { dialog } = await started();
+    send({ ...board, stage: hardStageOf(), phase: "GAMEOVER", overflowedNode: "p1" });
+    expect(dialog.textContent).toContain("町工場（難）");
+    dialog.press("ステージを選ぶ");
+    dialog.press("1 町工場");
+    expect(startedStages()).toEqual(["stage-1", "stage-1-hard"]);
   });
 });
 
@@ -584,7 +622,7 @@ describe("HUD", () => {
   test("届いた盤面の値を示す", async () => {
     const { hud } = await started();
     send({ ...board, shippedCount: 3 });
-    expect(hud.stage.textContent).toBe("町工場");
+    expect(hud.stage.textContent).toBe("町工場（易）");
     expect(hud.shipped.textContent).toBe("3 / 100");
   });
 
@@ -667,6 +705,7 @@ describe("初回の案内", () => {
   test("初めて始めると、止めて案内を出し、閉じると始まって、見たことを残す", async () => {
     const { dialog } = await started();
     expect(dialog.textContent).toContain("遊び方");
+    expect(dialog.textContent).toContain("仕入れ → 生産 → 梱包 → 出荷");
     expect(speeds()).toEqual([{ speed: 0 }]);
     expect(marks()).toEqual([]);
     dialog.press("はじめる");

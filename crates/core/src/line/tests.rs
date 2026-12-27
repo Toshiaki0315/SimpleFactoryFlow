@@ -1,9 +1,10 @@
 use super::{Candidate, LineId};
+use crate::difficulty::Difficulty;
 use crate::item::{InTransit, ItemKind};
 use crate::node::NodeKind;
 use crate::removal::Removal;
 use crate::state::{Game, GameError, Phase};
-use crate::tests::{STOCK, UNIT, game_with, id, item};
+use crate::tests::{STOCK, UNIT, game_of, game_with, id, item};
 
 /// 各工程のノードを2つずつ置く。
 fn two_of_each() -> Game {
@@ -38,6 +39,27 @@ fn 次の工程への接続ができる() {
     let line_ids: Vec<LineId> = game.lines().iter().map(|line| line.id).collect();
     assert_eq!(ids, line_ids);
     assert!(ids[0] != ids[1] && ids[1] != ids[2] && ids[0] != ids[2]);
+}
+
+#[test]
+fn 難では_組立を通さずに_梱包へつなげない() {
+    let nodes = [
+        ("s", NodeKind::Supply, 0.0),
+        ("p", NodeKind::Process, 100.0),
+        ("a", NodeKind::Assembly, 200.0),
+        ("k", NodeKind::Packing, 300.0),
+        ("t", NodeKind::Shipping, 400.0),
+    ];
+    let mut game = game_of(Difficulty::Hard, &nodes);
+    assert_eq!(game.connect(&id("p"), &id("k")), Err(GameError::WrongOrder));
+    for (from, to) in [("s", "p"), ("p", "a"), ("a", "k"), ("k", "t")] {
+        let only: Vec<_> = game.connection_candidates(&id(from));
+        assert_eq!(
+            only.iter().map(|c| c.to.0.as_str()).collect::<Vec<_>>(),
+            [to]
+        );
+        game.connect(&id(from), &id(to)).unwrap();
+    }
 }
 
 #[test]

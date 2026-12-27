@@ -1,11 +1,12 @@
 use crate::config::GameConfig;
+use crate::difficulty::Difficulty;
 use crate::item::{InTransit, ItemId, ItemKind};
 use crate::node::{Node, NodeKind};
 use crate::state::{Game, Phase};
 use crate::step::TICK_SECONDS;
 use crate::tests::{
-    CAP, DISPATCH, INTERVAL, SPEED, game_with, id, in_transit, item, node, node_mut, run, store,
-    ticks,
+    CAP, DISPATCH, INTERVAL, SPEED, game_of, game_with, id, in_transit, item, node, node_mut, run,
+    store, ticks,
 };
 
 /// 間隔ちょうどの前後を見分けるための、わずかな時間（秒）。
@@ -50,10 +51,12 @@ fn 上限の間は作成タイマーも止まり_空くと続きから再開す�
 }
 
 #[test]
-fn 生産は原材料を加工品に_梱包は加工品を箱にする() {
+fn 生産_組立_梱包は_それぞれの物資を作る() {
     for (kind, before, after) in [
         (NodeKind::Process, ItemKind::Raw, ItemKind::Processed),
+        (NodeKind::Assembly, ItemKind::Processed, ItemKind::Assembled),
         (NodeKind::Packing, ItemKind::Processed, ItemKind::Packed),
+        (NodeKind::Packing, ItemKind::Assembled, ItemKind::Packed),
     ] {
         let mut game = game_with(&[("a", kind, 0.0)]);
         node_mut(&mut game, "a").input.push_back(item(7, before));
@@ -306,6 +309,36 @@ fn 仕入れた数は常に出荷と保管と搬送中の合計に等しい() {
 }
 
 #[test]
+fn 難では_組立を通った物資が_出荷まで流れる() {
+    let mut game = game_of(
+        Difficulty::Hard,
+        &[
+            ("s", NodeKind::Supply, 0.0),
+            ("p", NodeKind::Process, SPEED),
+            ("a", NodeKind::Assembly, SPEED * 2.0),
+            ("k", NodeKind::Packing, SPEED * 3.0),
+            ("t", NodeKind::Shipping, SPEED * 4.0),
+        ],
+    );
+    for (from, to) in [("s", "p"), ("p", "a"), ("a", "k"), ("k", "t")] {
+        game.connect(&id(from), &id(to)).unwrap();
+    }
+    run(&mut game, LONG);
+    assert!(game.shipped_count() > 10, "{}", game.shipped_count());
+    let moving = |index: usize| game.lines()[index].items.front().map(|m| m.item.kind);
+    let kinds: Vec<_> = (0..4).filter_map(moving).collect();
+    assert_eq!(
+        kinds,
+        [
+            ItemKind::Raw,
+            ItemKind::Processed,
+            ItemKind::Assembled,
+            ItemKind::Packed
+        ]
+    );
+}
+
+#[test]
 fn プレイ中以外は時間が進まない() {
     for phase in [Phase::Upgrade, Phase::Clear, Phase::GameOver] {
         let mut game = chain();
@@ -319,7 +352,7 @@ fn プレイ中以外は時間が進まない() {
 
 #[test]
 fn 本番の数値で_作業と送り出しがちょうどの刻みで終わる() {
-    let balance = GameConfig::embedded().unwrap().balance;
+    let balance = GameConfig::embedded(Difficulty::Easy).unwrap().balance;
     // どちらの間隔も、20回分は刻みで割り切れる
     let times = 20;
 

@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::Upgrade;
 use crate::config::GameConfig;
+use crate::difficulty::Difficulty;
 use crate::item::{InTransit, ItemKind};
 use crate::node::NodeKind;
 use crate::state::{Game, GameError, Phase};
@@ -20,7 +21,7 @@ fn finish_week(game: &mut Game) {
 
 /// 実際の数値で、長く続けられるゲームを始める。
 fn long_game(seed: u64) -> Game {
-    let config = GameConfig::embedded().unwrap();
+    let config = GameConfig::embedded(Difficulty::Easy).unwrap();
     let mut game = Game::new(&config, &config.stages[0].id, seed).unwrap();
     game.balance.overflow_duration = f64::INFINITY;
     game.stage.target_shipped = u32::MAX;
@@ -156,11 +157,11 @@ fn 高速コンベアは搬送を速くする() {
 }
 
 #[test]
-fn 工程スピードupは生産と梱包だけを速くする() {
+fn 工程スピードupは生産と組立と梱包だけを速くする() {
     for (times, fast) in [(0, 4), (1, 8), (2, 16)] {
         let upgrades = vec![Upgrade::ProcessBoost; times];
         let made = NodeKind::ALL.map(|kind| throughput(kind, &upgrades));
-        assert_eq!(made, [4, fast, fast, 4], "{times}回");
+        assert_eq!(made, [4, fast, fast, fast, 4], "{times}回");
     }
 }
 
@@ -169,7 +170,7 @@ fn 追加出荷トラックは出荷だけを速くする() {
     for (times, fast) in [(0, 4), (1, 12), (2, 36)] {
         let upgrades = vec![Upgrade::ExtraTruck; times];
         let made = NodeKind::ALL.map(|kind| throughput(kind, &upgrades));
-        assert_eq!(made, [4, 4, 4, fast], "{times}回");
+        assert_eq!(made, [4, 4, 4, 4, fast], "{times}回");
     }
 }
 
@@ -178,7 +179,7 @@ fn バッファ増設は全ノードの上限を増やす() {
     let nodes = NodeKind::ALL.map(|kind| ("a", kind, 0.0));
     for times in 0..3 {
         let game = upgraded(&nodes, &vec![Upgrade::BufferExpand; times as usize]);
-        assert_eq!(game.nodes().len(), 4);
+        assert_eq!(game.nodes().len(), nodes.len());
         for node in game.nodes() {
             assert_eq!(node.max_cap, CAP + 4 * times, "{:?}", node.kind);
         }

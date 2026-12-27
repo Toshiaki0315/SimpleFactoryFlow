@@ -8,6 +8,8 @@ export class Panel {
   readonly #notice: HTMLElement;
   readonly #act: (action: Action) => void;
   #content: PanelContent | undefined;
+  /** 切り替えるボタンのうち、選んでいるもの。 */
+  #pressed: HTMLButtonElement | undefined;
 
   /**
    * 押したボタンの動作を `act` で伝える。
@@ -45,6 +47,7 @@ export class Panel {
       title,
       facts(content),
       ...notes(content),
+      ...this.#toggle(content),
       this.#choices("cards", content.cards),
       this.#choices("buttons", content.buttons),
       this.#notice,
@@ -63,6 +66,32 @@ export class Panel {
     if (!this.open) return;
     this.#dialog.close();
     this.#dialog.after(this.#notice);
+  }
+
+  #toggle({ toggle }: PanelContent): HTMLElement[] {
+    this.#pressed = undefined;
+    if (!toggle) return [];
+    const group = element("div", "options");
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", toggle.label);
+    group.append(
+      ...toggle.options.map(({ label, reading, pressed, action }) => {
+        const button = element("button", "", label);
+        button.type = "button";
+        button.setAttribute("aria-label", reading);
+        button.setAttribute("aria-pressed", String(pressed));
+        if (pressed) this.#pressed = button;
+        button.addEventListener("click", () => {
+          this.#act(action);
+          // 内容を差し替えると、押したボタンがなくなり、焦点が見出しに移っている
+          this.#pressed?.focus();
+        });
+        return button;
+      }),
+    );
+    const row = element("div", "toggle");
+    row.append(group, element("p", "", toggle.detail));
+    return [row];
   }
 
   #choices(className: string, choices: readonly Choice[]): HTMLElement {

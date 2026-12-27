@@ -1,5 +1,6 @@
 import type { Snapshot } from "../generated/Snapshot";
 import type { Speed } from "../generated/Speed";
+import { stageTitle } from "./difficulty";
 
 /** 画面の上に並べる項目。 */
 export interface HudParts {
@@ -35,7 +36,7 @@ export class Hud {
   show(snapshot: Snapshot): void {
     const { stage, week, day, shippedCount, conveyorStock, lines, maxConnections } = snapshot;
     const parts = this.#parts;
-    this.#write(parts.stage, stage.name);
+    this.#write(parts.stage, stageTitle(stage));
     this.#write(parts.calendar, `${week.toString()}週目 ${day.toString()}日目`);
     this.#write(parts.shipped, `${shippedCount.toString()} / ${stage.targetShipped.toString()}`);
     this.#write(parts.stock, conveyorStock.toString());

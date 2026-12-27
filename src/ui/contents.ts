@@ -1,5 +1,7 @@
 /** 選択や結果の画面に、何を出すかを決める。 */
+import type { Difficulty } from "../generated/Difficulty";
 import type { NodeId } from "../generated/NodeId";
+import type { NodeKind } from "../generated/NodeKind";
 import type { Offer } from "../generated/Offer";
 import type { Snapshot } from "../generated/Snapshot";
 import type { StageId } from "../generated/StageId";
@@ -7,12 +9,14 @@ import type { StageRecord } from "../generated/StageRecord";
 import type { StageSummary } from "../generated/StageSummary";
 import type { Upgrade } from "../generated/Upgrade";
 import { NODE_NAMES } from "../view/scene";
+import { DIFFICULTIES, stageTitle } from "./difficulty";
 
 /** 画面のボタンで行うこと。 */
 export type Action =
   | { readonly type: "upgrade"; readonly id: Upgrade }
   | { readonly type: "start"; readonly stageId: StageId }
   | { readonly type: "stages" }
+  | { readonly type: "difficulty"; readonly difficulty: Difficulty }
   | { readonly type: "open" }
   | { readonly type: "resume" };
 
@@ -34,6 +38,20 @@ interface Note {
   readonly detail: string;
 }
 
+/** 押したほうに切り替わる、ボタンの並び。 */
+interface Toggle {
+  readonly label: string;
+  /** 選んでいるほうの説明。 */
+  readonly detail: string;
+  readonly options: readonly {
+    readonly label: string;
+    /** 読み上げる名前。 */
+    readonly reading: string;
+    readonly pressed: boolean;
+    readonly action: Action;
+  }[];
+}
+
 /** ダイアログに出す内容。 */
 export interface PanelContent {
   readonly tone: "plain" | "good" | "bad";
@@ -42,6 +60,7 @@ export interface PanelContent {
   readonly title: string;
   readonly facts: readonly Fact[];
   readonly notes?: readonly Note[];
+  readonly toggle?: Toggle;
   /** 説明つきの大きな選択肢。 */
   readonly cards: readonly Choice[];
   /** 下に並べるボタン。先頭を目立たせる。 */
@@ -80,8 +99,8 @@ export function phasePanel(
   }
 }
 
-/** 初めて遊ぶときの案内。 */
-export function guidePanel(): PanelContent {
+/** 初めて遊ぶときの案内。`stage` は、始めたステージ。 */
+export function guidePanel({ flow }: StageSummary): PanelContent {
   return {
     tone: "plain",
     kicker: "はじめての方へ",
@@ -90,7 +109,7 @@ export function guidePanel(): PanelContent {
     notes: [
       {
         label: "線をつなぐ",
-        detail: "工程から次の工程へドラッグします。仕入れ → 生産 → 梱包 → 出荷の順につなげます。",
+        detail: `工程から次の工程へドラッグします。${flowText(flow)}の順です。`,
       },
       { label: "分岐する", detail: "1つの工程から2本以上つなぐと、物資を順番に振り分けます。" },
       {
@@ -116,13 +135,27 @@ export function openFailedPanel(): PanelContent {
 }
 
 /** ステージの選択。`playing` は、プレイ中に開いたときの今のステージ。 */
-export function stagePanel(stages: readonly StageSummary[], playing?: StageId): PanelContent {
+export function stagePanel(
+  stages: readonly StageSummary[],
+  difficulty: Difficulty,
+  playing?: StageId,
+): PanelContent {
+  const choices = stages.filter((stage) => stage.difficulty === difficulty);
   return {
     tone: "plain",
     kicker: "Simple Factory Flow",
     title: "ステージを選んでください",
     facts: [],
-    cards: stages.map((stage, index) => ({
+    toggle: {
+      label: "難易度",
+      detail: flowText(choices[0]?.flow ?? []),
+      options: [...new Set(stages.map((stage) => stage.difficulty))].map((each) => ({
+        ...DIFFICULTIES[each],
+        pressed: each === difficulty,
+        action: { type: "difficulty", difficulty: each },
+      })),
+    },
+    cards: choices.map((stage, index) => ({
       label: `${(index + 1).toString()} ${stage.name}`,
       detail:
         `目標 ${stage.targetShipped.toString()}個` + (stage.id === playing ? "（やり直す）" : ""),
@@ -130,6 +163,11 @@ export function stagePanel(stages: readonly StageSummary[], playing?: StageId): 
     })),
     buttons: playing === undefined ? [] : [{ label: "ゲームに戻る", action: { type: "resume" } }],
   };
+}
+
+/** 物資の通る工程を、順に書く。 */
+function flowText(flow: readonly NodeKind[]): string {
+  return flow.map((kind) => NODE_NAMES[kind]).join(" → ");
 }
 
 function upgradePanel({ week, offers }: Snapshot): PanelContent {
@@ -157,7 +195,10 @@ function describe(offer: Offer): { label: string; detail: string } {
     case "express_belt":
       return { label: "高速コンベア", detail: `搬送の速さ ×${offer.factor.toString()}` };
     case "process_boost":
-      return { label: "工程スピードUP", detail: `生産と梱包の速さ ×${offer.factor.toString()}` };
+      return {
+        label: "工程スピードUP",
+        detail: `${offer.kinds.map((kind) => NODE_NAMES[kind]).join("と")}の速さ ×${offer.factor.toString()}`,
+      };
     case "buffer_expand":
       return {
         label: "一時保管バッファ増設",
@@ -173,7 +214,7 @@ function clearPanel(
   stages: readonly StageSummary[],
   change: RecordChange | undefined,
 ): PanelContent {
-  const next = stages[indexOf(snapshot, stages) + 1];
+  const next = siblings(snapshot, stages)[indexOf(snapshot, stages) + 1];
   return {
     tone: "good",
     kicker: stageName(snapshot, stages),
@@ -218,12 +259,17 @@ function retry({ stage }: Snapshot): Choice {
   return { label: "もう一度", action: { type: "start", stageId: stage.id } };
 }
 
-function indexOf({ stage }: Snapshot, stages: readonly StageSummary[]): number {
-  return stages.findIndex(({ id }) => id === stage.id);
+/** 今のステージと同じ難易度のステージ。 */
+function siblings({ stage }: Snapshot, stages: readonly StageSummary[]): readonly StageSummary[] {
+  return stages.filter(({ difficulty }) => difficulty === stage.difficulty);
+}
+
+function indexOf(snapshot: Snapshot, stages: readonly StageSummary[]): number {
+  return siblings(snapshot, stages).findIndex(({ id }) => id === snapshot.stage.id);
 }
 
 function stageName(snapshot: Snapshot, stages: readonly StageSummary[]): string {
-  return `ステージ${(indexOf(snapshot, stages) + 1).toString()} ${snapshot.stage.name}`;
+  return `ステージ${(indexOf(snapshot, stages) + 1).toString()} ${stageTitle(snapshot.stage)}`;
 }
 
 function shippedFact({ shippedCount, stage }: Snapshot): Fact {

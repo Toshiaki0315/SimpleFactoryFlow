@@ -11,6 +11,8 @@ pub enum ItemKind {
     Raw,
     /// 加工品。
     Processed,
+    /// 製品。難だけで流れる。
+    Assembled,
     /// 箱。
     Packed,
 }

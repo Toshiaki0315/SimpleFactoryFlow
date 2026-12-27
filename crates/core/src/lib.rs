@@ -4,6 +4,7 @@
 
 mod calendar;
 pub mod config;
+pub mod difficulty;
 mod dispatch;
 mod ending;
 pub mod item;

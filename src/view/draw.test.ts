@@ -162,8 +162,8 @@ function depthIn(outline: { x: number; y: number }[], point: { x: number; y: num
   return Math.min(...depths);
 }
 
-const NODE_KINDS: NodeKind[] = ["SUPPLY", "PROCESS", "PACKING", "SHIPPING"];
-const ITEM_KINDS: ItemKind[] = ["raw", "processed", "packed"];
+const NODE_KINDS: NodeKind[] = ["SUPPLY", "PROCESS", "ASSEMBLY", "PACKING", "SHIPPING"];
+const ITEM_KINDS: ItemKind[] = ["raw", "processed", "assembled", "packed"];
 
 describe("背景", () => {
   test("Canvas 全体を塗り直してから、盤面を画素に直す変換をかける", () => {
@@ -433,11 +433,11 @@ describe("ノードと物資", () => {
     const shapes = NODE_KINDS.map((kind) =>
       shapeOf(silhouette(draw({ nodes: [nodeShape({ kind })] }))),
     );
-    expect(new Set(shapes).size).toBe(4);
+    expect(new Set(shapes).size).toBe(5);
   });
 
   test("工程の絵は、工程ごとに違い、小さくても見分けられる大きさにする", () => {
-    expect(new Set(NODE_KINDS.map((kind) => shapeOf(iconOf(kind)))).size).toBe(4);
+    expect(new Set(NODE_KINDS.map((kind) => shapeOf(iconOf(kind)))).size).toBe(5);
     for (const kind of NODE_KINDS) {
       const { left, right, top, bottom } = boxOf(iconOf(kind));
       expect(right - left, kind).toBeGreaterThanOrEqual(18);
@@ -508,7 +508,7 @@ describe("ノードと物資", () => {
     const shapes = ITEM_KINDS.map((kind) =>
       shapeOf(silhouette(draw({ items: [{ x: 10, y: 20, kind }] }))),
     );
-    expect(new Set(shapes).size).toBe(3);
+    expect(new Set(shapes).size).toBe(4);
   });
 
   test("搬送中の物資は、ベルトの幅より大きく、中心を位置に合わせる", () => {

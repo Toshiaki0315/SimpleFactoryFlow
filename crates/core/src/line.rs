@@ -74,7 +74,7 @@ impl Game {
         }
         let from_node = self.node(from)?;
         let to_node = self.node(to)?;
-        if from_node.kind.next() != Some(to_node.kind) {
+        if self.difficulty.next(from_node.kind) != Some(to_node.kind) {
             return Err(GameError::WrongOrder);
         }
         let existing = self

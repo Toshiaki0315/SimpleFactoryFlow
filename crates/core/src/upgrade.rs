@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::node::NodeKind;
 use crate::state::{Game, GameError, Phase};
 
 /// 週末カイゼンの種類。
@@ -28,6 +29,9 @@ const DRAWN: [Upgrade; 4] = [
     Upgrade::BufferExpand,
     Upgrade::ExtraTruck,
 ];
+/// 工程スピードUPで速くなる工程。
+pub(crate) const BOOSTED: [NodeKind; 3] =
+    [NodeKind::Process, NodeKind::Assembly, NodeKind::Packing];
 /// 抽選で提示する数。
 const DRAWN_COUNT: usize = 2;
 
@@ -71,8 +75,9 @@ impl Game {
             }
             Upgrade::ExpressBelt => self.belt_speed *= balance.upgrade_belt_speed_multiplier,
             Upgrade::ProcessBoost => {
-                self.work_speed.process *= balance.upgrade_process_speed_multiplier;
-                self.work_speed.packing *= balance.upgrade_process_speed_multiplier;
+                for kind in BOOSTED {
+                    *self.work_speed.get_mut(kind) *= balance.upgrade_process_speed_multiplier;
+                }
             }
             Upgrade::BufferExpand => {
                 self.bonus_cap += balance.upgrade_max_cap;
