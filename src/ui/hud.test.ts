@@ -115,6 +115,7 @@ describe("カレンダーと時計", () => {
 
 describe("コンベア残量のゲージ", () => {
   const filled = () => Number(parts.belt.styles.get("--left"));
+  const spacing = () => Number(parts.belt.styles.get("--line"));
 
   test("持っているコンベアのうち、残っている割合を、ベルトの長さで示す", () => {
     for (const [conveyorStock, conveyorTotal, share] of [
@@ -138,6 +139,30 @@ describe("コンベア残量のゲージ", () => {
   test("コンベアを1つも持っていなければ、空にする", () => {
     hud.show({ ...board, conveyorStock: 0, conveyorTotal: 0 });
     expect(filled()).toBe(0);
+  });
+
+  test("目印の間隔を、線1本の平均の残量に合わせる", () => {
+    for (const [averageLineCost, conveyorTotal, share] of [
+      [9, 90, 0.1],
+      [9, 180, 0.05],
+      [7.5, 60, 0.125],
+    ] as const) {
+      hud.show({ ...board, averageLineCost, conveyorTotal });
+      expect(spacing()).toBe(share);
+    }
+  });
+
+  test("残量が減っても、目印の間隔は変えない", () => {
+    hud.show({ ...board, averageLineCost: 9, conveyorStock: 90, conveyorTotal: 90 });
+    hud.show({ ...board, averageLineCost: 9, conveyorStock: 20, conveyorTotal: 90 });
+    expect(spacing()).toBe(0.1);
+  });
+
+  test("平均が分からないときと、コンベアを持っていないときは、目印をベルトの外に出す", () => {
+    hud.show({ ...board, averageLineCost: null, conveyorTotal: 90 });
+    expect(spacing()).toBeGreaterThan(1);
+    hud.show({ ...board, averageLineCost: 9, conveyorTotal: 0 });
+    expect(spacing()).toBeGreaterThan(1);
   });
 
   test("残量と全量を、数でも読み上げる", () => {

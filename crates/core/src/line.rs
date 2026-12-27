@@ -135,6 +135,22 @@ impl Game {
         }
     }
 
+    /// 線1本の平均の残量。今あるノードのうち、工程の順につなげる組をすべて平均する。
+    ///
+    /// 残量の目安に使う。引いたラインや残量では変わらず、ノードが増えたときだけ変わる。
+    pub fn average_line_cost(&self) -> Option<f64> {
+        let costs: Vec<u32> = self
+            .nodes
+            .iter()
+            .flat_map(|from| {
+                let next = self.difficulty.next(from.kind);
+                let followers = self.nodes.iter().filter(move |to| Some(to.kind) == next);
+                followers.map(|to| self.connection_cost(from, to))
+            })
+            .collect();
+        (!costs.is_empty()).then(|| f64::from(costs.iter().sum::<u32>()) / costs.len() as f64)
+    }
+
     fn connection_cost(&self, from: &Node, to: &Node) -> u32 {
         (from.distance_to(to) / self.balance.stock_unit_pixels)
             .ceil()

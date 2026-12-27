@@ -23,6 +23,9 @@ export interface HudParts {
 
 const SPEEDS: readonly Speed[] = [0, 1, 2];
 
+/** 目印の間隔。全量の2倍にして、ベルトの外に出す。 */
+const NO_MARKS = 2;
+
 /** ゲームの状況と再生速度を示し、速度のボタンを受け取る。 */
 export class Hud {
   readonly #parts: HudParts;
@@ -71,14 +74,21 @@ export class Hud {
     );
   }
 
-  /** 持っているコンベアのうち、残っている分を、数とベルトの長さで示す。 */
-  #showStock({ conveyorStock, conveyorTotal }: Snapshot): void {
+  /** 持っているコンベアのうち、残っている分を、数とベルトの長さで示す。ベルトの桟は、線1本分ごとに入れる。 */
+  #showStock({ conveyorStock, conveyorTotal, averageLineCost }: Snapshot): void {
     const { stock, belt } = this.#parts;
     const [left, total] = [conveyorStock.toString(), conveyorTotal.toString()];
     this.#write(stock, left);
     belt.style.setProperty(
       "--left",
       (conveyorTotal === 0 ? 0 : conveyorStock / conveyorTotal).toString(),
+    );
+    belt.style.setProperty(
+      "--line",
+      (averageLineCost === null || conveyorTotal === 0
+        ? NO_MARKS
+        : averageLineCost / conveyorTotal
+      ).toString(),
     );
     belt.setAttribute("aria-valuenow", left);
     belt.setAttribute("aria-valuemax", total);

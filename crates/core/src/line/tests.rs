@@ -256,3 +256,37 @@ fn プレイ中以外は_接続の候補がない() {
         assert_eq!(candidates(&game, "s1"), []);
     }
 }
+
+#[test]
+fn 線1本の平均の残量は_工程の順につなげる組をすべて平均した数になる() {
+    let game = game_with(&[
+        ("s1", NodeKind::Supply, 0.0),
+        ("p1", NodeKind::Process, UNIT * 2.0),
+        ("p2", NodeKind::Process, UNIT * 5.0),
+        ("k1", NodeKind::Packing, UNIT * 9.0),
+    ]);
+    // s1→p1 が 2、s1→p2 が 5、p1→k1 が 7、p2→k1 が 4
+    assert_eq!(game.average_line_cost(), Some(4.5));
+}
+
+#[test]
+fn 線1本の平均の残量は_ラインを引いても_残量や接続数が足りなくても_変わらない() {
+    let mut game = two_of_each();
+    let average = game.average_line_cost();
+    assert!(average.is_some());
+    game.connect(&id("s1"), &id("p1")).unwrap();
+    assert_eq!(game.average_line_cost(), average, "引いたあと");
+    (game.conveyor_stock, game.max_connections) = (0, 0);
+    assert_eq!(game.average_line_cost(), average, "もう引けないとき");
+    game.phase = Phase::Upgrade;
+    assert_eq!(game.average_line_cost(), average, "週末");
+}
+
+#[test]
+fn つなげる組がなければ_線1本の平均の残量はない() {
+    let game = game_with(&[
+        ("s1", NodeKind::Supply, 0.0),
+        ("k1", NodeKind::Packing, 100.0),
+    ]);
+    assert_eq!(game.average_line_cost(), None);
+}
