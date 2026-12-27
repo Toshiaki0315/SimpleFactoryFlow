@@ -27,13 +27,14 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 24.24.0
       - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
-          tool: cargo-audit
+          tool: cargo-audit@0.23.0
       - run: npm audit --package-lock-only
       # 片方で見つかっても、もう片方の結果も分かるようにする
-      - run: cargo audit
+      # cargo を通すと、使わない Rust 一式（rust-toolchain.toml の版）まで入るので、直に動かす
+      - run: cargo-audit audit
         if: ${{ !cancelled() }}
   check:
     name: 検査と配布物の作成
@@ -45,18 +46,18 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 24.24.0
           cache: npm
+      # 版と部品は rust-toolchain.toml で決める
       - name: Rust を用意する
-        run: |
-          rustup toolchain install stable --profile minimal --component clippy,rustfmt,llvm-tools
-          rustup default stable
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
-          tool: cargo-llvm-cov
+          tool: cargo-llvm-cov@0.9.4
       - run: npm ci
       - run: npm run check
+      - run: npm run test:scripts
       # 数値がプロトタイプにも反映されているかを含む
       - run: npm test --prefix prototype
       # テストのたびに書き出されるので、Rust の型を変えてコミットし忘れると差が出る
@@ -66,3 +67,5 @@ jobs:
           git diff --exit-code -- src/generated
       - name: 配布物を作って検査する
         run: npm run dist
+      - name: できたアプリを起動して確かめる
+        run: scripts/verify-launch.sh

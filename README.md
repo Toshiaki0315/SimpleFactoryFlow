@@ -33,11 +33,11 @@
 
 ## 開発に必要なもの
 - macOS 13 以降、Xcode Command Line Tools（`xcode-select --install`）
-- Rust stable（rustup）、`llvm-tools-preview`、`cargo-llvm-cov`
+- rustup。Rust は `rust-toolchain.toml` に書いた版が、初めて使うときに自動で入る
+- `cargo-llvm-cov`
 - Node.js 24（25 は Vitest 5 の対応範囲外）
 
 ```bash
-rustup component add llvm-tools-preview
 cargo install cargo-llvm-cov
 ```
 
@@ -58,7 +58,7 @@ npm run check
 | `make app` | `.app` だけ | `target/release/bundle/macos/` |
 | `make dmg` | 配布用の `.dmg` と `.app` | `target/release/bundle/dmg/` |
 
-どちらも、作ったあとに署名、必要な macOS、部品のライセンス表示などを検査します。検査だけをやり直すときは `scripts/verify-bundle.sh` を使います（`.app` だけなら `--app` を付ける）。
+どちらも、作ったあとに署名、必要な macOS、部品のライセンス表示などを検査します。検査だけをやり直すときは `scripts/verify-bundle.sh` を使います（`.app` だけなら `--app` を付ける）。`scripts/verify-launch.sh` を使うと、できた `.app` を数秒だけ起動して、ウィンドウが出るかも確かめられます。遊んだ記録には触れません。
 
 アイコンの元は `src-tauri/icons/icon.svg` です。変えたら、次のコマンドで作り直し、`src-tauri/icons/` にある5つのファイルだけを置き換えます。
 ```bash
