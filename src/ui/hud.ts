@@ -2,7 +2,7 @@ import type { Snapshot } from "../generated/Snapshot";
 import type { Speed } from "../generated/Speed";
 import { stageTitle } from "./difficulty";
 
-/** 画面の上に並べる項目。 */
+/** ゲームの状況と、再生速度を示す項目。 */
 export interface HudParts {
   readonly stage: HTMLElement;
   /** カレンダーと時計のまとまり。 */
@@ -13,6 +13,8 @@ export interface HudParts {
   readonly clock: HTMLElement;
   readonly shipped: HTMLElement;
   readonly stock: HTMLElement;
+  /** コンベア残量のゲージ。 */
+  readonly belt: HTMLElement;
   readonly lines: HTMLElement;
   /** 一時停止中だけ見せる。 */
   readonly paused: HTMLElement;
@@ -41,13 +43,13 @@ export class Hud {
   }
 
   show(snapshot: Snapshot): void {
-    const { stage, shippedCount, conveyorStock, lines, maxConnections } = snapshot;
+    const { stage, shippedCount, lines, maxConnections } = snapshot;
     const parts = this.#parts;
     this.#write(parts.stage, stageTitle(stage));
     this.#showDate(snapshot);
     this.#write(parts.shipped, `${shippedCount.toString()} / ${stage.targetShipped.toString()}`);
-    this.#write(parts.stock, conveyorStock.toString());
     this.#write(parts.lines, `${lines.length.toString()} / ${maxConnections.toString()}`);
+    this.#showStock(snapshot);
   }
 
   /** カレンダーに今日を、時計に1日の進み具合を示す。 */
@@ -67,6 +69,20 @@ export class Hud {
         return cell;
       }),
     );
+  }
+
+  /** 持っているコンベアのうち、残っている分を、数とベルトの長さで示す。 */
+  #showStock({ conveyorStock, conveyorTotal }: Snapshot): void {
+    const { stock, belt } = this.#parts;
+    const [left, total] = [conveyorStock.toString(), conveyorTotal.toString()];
+    this.#write(stock, left);
+    belt.style.setProperty(
+      "--left",
+      (conveyorTotal === 0 ? 0 : conveyorStock / conveyorTotal).toString(),
+    );
+    belt.setAttribute("aria-valuenow", left);
+    belt.setAttribute("aria-valuemax", total);
+    belt.setAttribute("aria-valuetext", `残り${left}、全部で${total}`);
   }
 
   /** 選んでいる速度を示す。 */

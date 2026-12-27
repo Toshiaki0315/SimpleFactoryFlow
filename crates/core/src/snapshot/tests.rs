@@ -40,6 +40,10 @@ fn 開始時の盤面とステージを写す() {
     assert_eq!(snapshot.phase, Phase::Playing);
     assert_eq!((snapshot.week, snapshot.day), (1, 1));
     assert_eq!(snapshot.conveyor_stock, game.conveyor_stock());
+    assert_eq!(
+        snapshot.conveyor_total,
+        config.balance.initial_conveyor_stock
+    );
     assert_eq!(snapshot.max_connections, game.max_connections());
 
     let nodes: Vec<_> = snapshot
@@ -320,6 +324,7 @@ fn 画面に渡す名前は仕様書と同じ() {
             "dayProgress": 0.0,
             "shippedCount": 0,
             "conveyorStock": game.conveyor_stock(),
+            "conveyorTotal": game.balance.initial_conveyor_stock,
             "maxConnections": game.max_connections(),
             "normalSpeed": game.balance.normal_speed,
             "beltSpeed": SPEED,

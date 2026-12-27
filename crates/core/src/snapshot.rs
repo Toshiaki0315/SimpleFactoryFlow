@@ -35,6 +35,8 @@ pub struct Snapshot {
     pub shipped_count: u32,
     /// コンベアの残量。
     pub conveyor_stock: u32,
+    /// 持っているコンベアの全量。残量と、ラインに使っている分を合わせた数。
+    pub conveyor_total: u32,
     /// 接続数の上限。撤去中のラインも接続数に数える。
     pub max_connections: u32,
     /// 1倍速のとき、実時間に対してゲーム内の時間が進む倍率。
@@ -256,6 +258,7 @@ impl Game {
             day_progress: self.day_progress(),
             shipped_count: self.shipped_count,
             conveyor_stock: self.conveyor_stock,
+            conveyor_total: self.conveyor_total(),
             max_connections: self.max_connections,
             normal_speed: self.balance.normal_speed,
             belt_speed: self.transport_speed(),
