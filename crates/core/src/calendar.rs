@@ -15,6 +15,14 @@ impl Game {
         self.day
     }
 
+    /// 今の日が、どこまで進んだか。0 から 1。週末は、最終日が終わったところなので 1。
+    pub fn day_progress(&self) -> f64 {
+        if self.phase == Phase::Upgrade {
+            return 1.0;
+        }
+        (self.day_timer / self.balance.day_seconds).clamp(0.0, 1.0)
+    }
+
     /// 日付を1刻み進め、週が終わったら週末カイゼンに入る。
     pub(crate) fn advance_day(&mut self) {
         self.day_timer += TICK_SECONDS;

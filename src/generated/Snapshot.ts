@@ -24,6 +24,14 @@ week: number,
  */
 day: number, 
 /**
+ * 1週の日数。
+ */
+daysPerWeek: number, 
+/**
+ * 今の日が、どこまで進んだか。0 から 1。
+ */
+dayProgress: number, 
+/**
  * 出荷数。
  */
 shippedCount: number, 
