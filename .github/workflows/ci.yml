@@ -14,8 +14,27 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
-# macOS の実行環境は空き待ちが長く、15分空かないと打ち切られる。1台で済むように、1つのジョブで順に行う
+# macOS の実行環境は空き待ちが長く、15分空かないと打ち切られる。1台で済むように、macOS での検査は1つのジョブで順に行う
 jobs:
+  audit:
+    name: 依存関係の脆弱性の確認
+    # 版の一覧を照合するだけなので、空き待ちの短い Linux で行う
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
+        with:
+          tool: cargo-audit
+      - run: npm audit --package-lock-only
+      # 片方で見つかっても、もう片方の結果も分かるようにする
+      - run: cargo audit
+        if: ${{ !cancelled() }}
   check:
     name: 検査と配布物の作成
     runs-on: macos-26

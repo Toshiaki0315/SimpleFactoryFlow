@@ -1,5 +1,6 @@
 use std::fs::{self, File, Permissions};
-use std::os::unix::fs::PermissionsExt;
+use std::io;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
@@ -34,6 +35,10 @@ impl TempFolder {
 
     fn backup(&self) -> PathBuf {
         self.0.join("records.json.bak")
+    }
+
+    fn draft(&self) -> PathBuf {
+        self.0.join("records.json.tmp")
     }
 
     fn open(&self) -> Storage {
@@ -208,7 +213,7 @@ fn 書けなければ知らせ_前の記録を残し_書けるようになった
     let storage = folder.open();
     storage.add_clear(&stage(1), 200.0).unwrap();
     // 書きかけと同じ名前のフォルダがあると、書けない
-    let blocker = folder.path().join("records.json.tmp");
+    let blocker = folder.draft();
     fs::create_dir(&blocker).unwrap();
 
     assert_eq!(
@@ -227,6 +232,62 @@ fn 書けなければ知らせ_前の記録を残し_書けるようになった
     assert_eq!(first_stage(&after), Some((2, 150.0)));
     assert!(after.tutorial_seen);
     assert_eq!(folder.open().records(), Ok(after));
+}
+
+#[test]
+fn 書きかけの名前にリンクがあっても_リンク先を書き換えずに残す() {
+    let links: [fn(&Path, &Path) -> io::Result<()>; 2] = [
+        |target, link| symlink(target, link),
+        |target, link| fs::hard_link(target, link),
+    ];
+    for link in links {
+        let (folder, outside) = (TempFolder::new(), TempFolder::new());
+        let target = outside.path().join("大事なファイル");
+        fs::write(&target, "大事な中身").unwrap();
+        link(&target, &folder.draft()).unwrap();
+
+        folder.open().add_clear(&stage(1), 176.4).unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "大事な中身");
+        assert_eq!(folder.names(), ["records.json"]);
+        assert!(fs::symlink_metadata(folder.file()).unwrap().is_file());
+        let records = folder.open().records().unwrap();
+        assert_eq!(first_stage(&records), Some((1, 176.4)));
+    }
+}
+
+#[test]
+fn 書きかけの名前に_行き先のないリンクがあっても_行き先を作らない() {
+    let (folder, outside) = (TempFolder::new(), TempFolder::new());
+    symlink(outside.path().join("新しいファイル"), folder.draft()).unwrap();
+    folder.open().add_clear(&stage(1), 176.4).unwrap();
+    assert_eq!(outside.names(), Vec::<String>::new());
+    assert_eq!(folder.names(), ["records.json"]);
+}
+
+#[test]
+fn 記録と控えの名前にリンクがあっても_リンク先を書き換えない() {
+    let (folder, outside) = (TempFolder::new(), TempFolder::new());
+    let targets = ["a", "b"].map(|name| outside.path().join(name));
+    for (target, link) in targets.iter().zip([folder.file(), folder.backup()]) {
+        fs::write(target, "大事な中身").unwrap();
+        symlink(target, link).unwrap();
+    }
+    folder.open().add_clear(&stage(1), 176.4).unwrap();
+    for target in &targets {
+        assert_eq!(fs::read_to_string(target).unwrap(), "大事な中身");
+    }
+    let records = folder.open().records().unwrap();
+    assert_eq!(first_stage(&records), Some((1, 176.4)));
+}
+
+#[test]
+fn 途中で終了したときの書きかけが残っていても_書ける() {
+    let folder = TempFolder::new();
+    fs::write(folder.draft(), r#"{ "version": 1, "tutorial"#).unwrap();
+    folder.open().add_clear(&stage(1), 176.4).unwrap();
+    assert_eq!(folder.names(), ["records.json"]);
+    let records = folder.open().records().unwrap();
+    assert_eq!(first_stage(&records), Some((1, 176.4)));
 }
 
 #[test]
