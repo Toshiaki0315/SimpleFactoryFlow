@@ -122,16 +122,25 @@ dd {
   font-weight: 700;
 }
 
+/* 見出しと時計を合わせて、カレンダーと同じ高さにする */
+#date .today {
+  display: grid;
+  justify-items: center;
+  color: var(--label);
+  font-size: calc(14 * var(--u));
+  line-height: calc(15 * var(--u));
+}
+
 /* 1周が1日。針の通ったところを塗り、12時、3時、6時、9時に目盛りを付ける */
 #clock {
   --progress: 0;
   --tick: linear-gradient(var(--label), var(--label)) no-repeat;
-  --long: calc(6 * var(--u));
-  --thick: calc(3 * var(--u));
+  --long: calc(4.5 * var(--u));
+  --thick: calc(2.5 * var(--u));
 
   position: relative;
-  width: calc(48 * var(--u));
-  height: calc(48 * var(--u));
+  width: calc(34 * var(--u));
+  height: calc(34 * var(--u));
   border: var(--thick) solid var(--ink);
   border-radius: 50%;
   background:
@@ -147,7 +156,7 @@ dd {
   bottom: 50%;
   left: calc(50% - var(--thick) / 2);
   width: var(--thick);
-  height: calc(17 * var(--u));
+  height: calc(11.5 * var(--u));
   border-radius: var(--thick);
   background: var(--ink);
   transform: rotate(calc(var(--progress) * 1turn));
