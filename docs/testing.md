@@ -92,6 +92,7 @@ scripts/verify-launch.sh
 |---|---|---|
 | Rust（clippy、rustfmt、llvm-tools を含む） | `rust-toolchain.toml` | rustup が、この版を選ぶ。なければダウンロードする（約122MB、展開後は約610MB） |
 | `cargo-llvm-cov` | `.github/workflows/ci.yml` | 固定しない。結果が CI と違うときは、版をそろえて比べる |
-| Node.js | `.github/workflows/ci.yml` | 固定しない。24 を使う |
+| `cargo-audit` | `.github/workflows/ci.yml` | 固定しない |
+| Node.js | `.github/workflows/ci.yml`（2つのジョブとも） | 固定しない。24 を使う |
 
-上げるときは、版だけを変えるブランチを作り、`npm run check` と `npm run dist` が通ることを確かめる。`cargo-llvm-cov` は、同じファイルで使う `taiki-e/install-action` が新しい版を知らないことがあるので、一緒に上げる。
+上げるときは、版だけを変えるブランチを作り、`npm run check` と `npm run dist` が通ることを確かめる。`cargo-llvm-cov` と `cargo-audit` は、同じファイルで使う `taiki-e/install-action` が新しい版を知らないことがあるので、一緒に上げる。

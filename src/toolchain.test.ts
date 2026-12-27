@@ -20,7 +20,17 @@ test("CI は、別の Rust を選ばず、固定した版を使う", () => {
   expect(ci).not.toMatch(/rustup (default|override)|cargo \+|RUSTUP_TOOLCHAIN/);
 });
 
-test("CI で使う cargo-llvm-cov と Node の版を固定する", () => {
-  expect(ci).toMatch(new RegExp(`^ +tool: cargo-llvm-cov@${EXACT}$`, "m"));
-  expect(ci).toMatch(new RegExp(`^ +node-version: ${EXACT}$`, "m"));
+test("CI のどのジョブでも、使う道具と Node の版を固定する", () => {
+  const valuesOf = (key: string) =>
+    [...ci.matchAll(new RegExp(`^ +${key}: (.+)$`, "gm"))].map((found) => found[1]);
+  const tools = valuesOf("tool");
+  expect(tools.map((tool) => tool?.split("@")[0]).sort()).toEqual([
+    "cargo-audit",
+    "cargo-llvm-cov",
+  ]);
+  for (const tool of tools) expect(tool).toMatch(new RegExp(`^[a-z-]+@${EXACT}$`));
+
+  const nodes = valuesOf("node-version");
+  expect(nodes[0]).toMatch(new RegExp(`^${EXACT}$`));
+  expect(new Set(nodes).size).toBe(1);
 });
