@@ -121,6 +121,11 @@ pub struct NodeView {
     pub stranded: bool,
     /// 出荷した数。
     pub shipped: u32,
+    /// 出荷して、保管数が 0 になった回数。
+    pub emptied: u32,
+    /// 最後の1個を出荷する作業の進み具合。1 で出荷し、保管数が 0 になる。
+    /// 出荷しても 0 にならなければ `None`。
+    pub last_shipment: Option<f64>,
     /// 引いたラインが効いて、滞留が減った回数。
     pub relieved: u32,
 }
@@ -203,7 +208,7 @@ impl Offer {
 }
 
 impl NodeView {
-    fn new(node: &Node, stranded: bool) -> Self {
+    fn new(node: &Node, stranded: bool, speed: f64) -> Self {
         let items = node.input.iter().chain(&node.output);
         Self {
             id: node.id.clone(),
@@ -216,6 +221,8 @@ impl NodeView {
             warned: node.warned,
             stranded,
             shipped: node.shipped,
+            emptied: node.emptied,
+            last_shipment: node.last_shipment(speed),
             relieved: node.relieved,
         }
     }
@@ -277,7 +284,10 @@ impl Game {
             nodes: self
                 .nodes
                 .iter()
-                .map(|node| NodeView::new(node, self.is_stranded(node)))
+                .map(|node| {
+                    let speed = *self.work_speed.get(node.kind);
+                    NodeView::new(node, self.is_stranded(node), speed)
+                })
                 .collect(),
             upcoming: self.upcoming().copied(),
             lines: self

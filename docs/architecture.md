@@ -23,7 +23,7 @@ SimpleFactoryFlow/
 │   ├── app.ts              # 表示と操作を Rust 側のゲームにつなぐ
 │   ├── bridge/             # invoke / Channel の窓口
 │   ├── input/              # listen（ポインタ・キーの受け取り）、wiring（接続と撤去）、speed（再生速度）
-│   ├── view/               # board（座標変換）、camera（盤面の拡大と移動）、playback（補間）、scene（描く内容）、draw（Canvas）、icons（物資と工程の絵）、path（形をたどる部品）、screen（描画の繰り返し）、effects（手応えの表示）、hit（当たり判定）
+│   ├── view/               # board（座標変換）、camera（盤面の拡大と移動）、playback（補間）、scene（描く内容）、draw（Canvas）、icons（物資と工程の絵）、path（形をたどる部品）、screen（描画の繰り返し）、effects（手応えの表示）、trucks（集荷のトラック）、hit（当たり判定）
 │   ├── ui/                 # hud（上の帯）、difficulty（難易度の名前）、contents（各画面に出す内容）、panel（ダイアログ）、zoom（拡大縮小のボタン）、notice（お知らせ）、messages（エラーの文言）
 │   └── generated/          # Rust から生成した型（手で編集しない）
 ├── tests/                  # TypeScript のテストで使う部品
@@ -48,6 +48,7 @@ SimpleFactoryFlow/
 - ステージの個性（仕様 7）は、`stage-layouts.json` に、共通の値と違うところだけを書く。`GameConfig::with_layouts` が読んで `Stage::layout` に持たせ、`Game::new` が、そのゲームの数値と最初のノードに重ねる。重ねた結果も、共通の値と同じ条件で検証する。`stages.json` に入れないのは、プロトタイプと同じ値に保つため
 - 次に出るノード（仕様 6.1）は、予告の時刻に `Game::next_spawn` へ決めておき、出るまで変えない。スナップショットでは、`nodes` に混ぜず `upcoming` で渡す。混ぜると、つなぐ相手や残量の目安に数えてしまうため
 - 手応え（仕様 5.5）は、起きた回数を Rust で数える（`NodeView` の `shipped` と `relieved`）。画面は、前に描いた状態から増えた分だけを短く見せる。回数は減らないため、途中の状態が届かなくても見落とさない。返る残量は、消える前のラインの `refund` で分かる
+- 集荷のトラック（仕様 5.5）は、空になる前に着く必要がある。次の出荷で空になるかは Rust で決め、最後の1個の作業の進み具合を `NodeView` の `last_shipment` で渡す。画面は、それに合わせて近づけ、箱を移す。去る合図は、空になった回数の `emptied` にする。続けて届くと、保管数が 0 の状態は 1〜2 刻みしかなく、画面に届かないことがあるため
 - 操作の失敗は `Result<_, GameError>`。画面の日本語文言は TypeScript 側でエラー種別から決める
 - 乱数はシード付きの自前（`rng.rs` の SplitMix64）。プロトタイプと同じ乱数列にする必要はない
 - ID は型で区別する（`NodeId`、`LineId`）

@@ -36,11 +36,12 @@ function withLines(left: number[], draining = false): Snapshot {
 }
 
 describe("出荷の「+1」", () => {
-  test("出荷したノードの右に出す", () => {
+  test("出荷したノードの右上に出す", () => {
     const { floats } = after(shipped(4), shipped(5)).shapes;
     expect(floats).toHaveLength(1);
-    expect(floats[0]).toMatchObject({ text: "+1", y: 300, progress: 0 });
+    expect(floats[0]).toMatchObject({ text: "+1", progress: 0 });
     expect(floats[0]?.x).toBeGreaterThan(200 + NODE_RADIUS);
+    expect(floats[0]?.y).toBeLessThan(300);
   });
 
   test("数が変わらなければ、出さない", () => {
@@ -96,6 +97,17 @@ describe("線の効果の輪", () => {
   });
 });
 
+describe("集荷のトラック", () => {
+  test("出荷して空になったノードから去り、見せ終えたら消える", () => {
+    const emptied = (count: number) =>
+      snapshotOf({ nodes: [nodeOf({ id: "t1", kind: "SHIPPING", emptied: count })] });
+    const effects = after(emptied(0), emptied(1));
+    expect(effects.shapes.trucks).toMatchObject([{ node: "t1", loaded: true }]);
+    effects.advance(1);
+    expect(effects.shapes.trucks).toEqual([]);
+  });
+});
+
 describe("手応えの長さ", () => {
   test("1秒の間だけ見せる", () => {
     const effects = after(shipped(0), shipped(1));
@@ -108,12 +120,12 @@ describe("手応えの長さ", () => {
     expect(effects.shapes.floats).toHaveLength(1);
     expect(effects.shapes.pulses).toHaveLength(1);
     effects.advance(0.1);
-    expect(effects.shapes).toEqual({ floats: [], pulses: [] });
+    expect(effects.shapes).toEqual({ floats: [], pulses: [], trucks: [] });
   });
 
   test("最初に届いた状態と、新しく出たノードでは、何も出さない", () => {
     const first = snapshotOf({ nodes: [nodeOf({ shipped: 3, relieved: 2 })] });
-    expect(after(first).shapes).toEqual({ floats: [], pulses: [] });
-    expect(after(snapshotOf(), first).shapes).toEqual({ floats: [], pulses: [] });
+    expect(after(first).shapes).toEqual({ floats: [], pulses: [], trucks: [] });
+    expect(after(snapshotOf(), first).shapes).toEqual({ floats: [], pulses: [], trucks: [] });
   });
 });

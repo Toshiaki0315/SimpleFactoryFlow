@@ -14,6 +14,9 @@ const CARDBOARD = { top: "#f4dcb4", front: "#e5c08a", side: "#c99a5b" };
 /** 物資の絵を描いた枠の、中心から縁までの長さ。 */
 const ITEM_FRAME = 12;
 
+/** トラックの絵を描いた枠の、中心から縁までの長さ。 */
+const TRUCK_FRAME = 18;
+
 /** 工程の絵を描いた枠の、中心から縁までの長さ。 */
 const NODE_FRAME = 28;
 
@@ -284,6 +287,27 @@ function drawPacking(context: Context): void {
   ]);
 }
 
+/** 平らな荷台の外形。輪郭だけで、何も載っていないと分かるようにする。 */
+const FLATBED: readonly Dot[] = [
+  [-18, 3],
+  [2, 3],
+  [2, -6],
+  [11, -6],
+  [18, 0.5],
+  [18, 8],
+  [-18, 8],
+];
+
+/** 右を向いた、平らな荷台のトラックを描く。`size` は中心から縁までの長さ。 */
+export function drawFlatbed(context: Context, size: number): void {
+  context.save();
+  context.scale(size / TRUCK_FRAME, size / TRUCK_FRAME);
+  context.lineJoin = "round";
+  drawBody(context, FLATBED, INK);
+  drawCab(context);
+  context.restore();
+}
+
 /** 右を向いたトラック。 */
 function drawTruck(context: Context): void {
   solid(context, [
@@ -299,6 +323,11 @@ function drawTruck(context: Context): void {
     [18, 7],
     [5.5, 7],
   ]);
+  drawCab(context);
+}
+
+/** トラックの窓と車輪。 */
+function drawCab(context: Context): void {
   face(context, WHITE, [
     [8, -3.8],
     [11.2, -3.8],

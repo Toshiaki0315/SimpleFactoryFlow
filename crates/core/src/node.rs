@@ -76,6 +76,8 @@ pub struct Node {
     pub warned: bool,
     /// 出荷した数。
     pub shipped: u32,
+    /// 出荷して、保管数が 0 になった回数。
+    pub emptied: u32,
     /// 引いたラインが効いて、滞留が減った回数。
     pub relieved: u32,
     pub(crate) relief: Option<ReliefWatch>,
@@ -121,6 +123,7 @@ impl From<&InitialNode> for Node {
             overflow: 0.0,
             warned: false,
             shipped: 0,
+            emptied: 0,
             relieved: 0,
             relief: None,
             work_timer: 0.0,

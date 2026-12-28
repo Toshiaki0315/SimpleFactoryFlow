@@ -237,6 +237,25 @@ describe("手応え", () => {
     expect(floating(calls, 2100)).toBe(false);
   });
 
+  test("集荷のトラックは、再生速度に合わせて速く去る", () => {
+    const emptied = (count: number) =>
+      snapshotOf({ nodes: [nodeOf({ kind: "SHIPPING", emptied: count })] });
+    const [slow, fast] = ([1, 2] as const).map((speed) => {
+      const { element, calls } = fakeCanvas(1200, 772);
+      const screen = new BoardScreen(element);
+      screen.speed = speed;
+      screen.show(emptied(0));
+      nextFrame(1000);
+      screen.show(emptied(1));
+      nextFrame(1016);
+      calls.length = 0;
+      nextFrame(1200);
+      const moved = calls.filter(({ name }) => name === "translate");
+      return Math.max(...moved.map(({ args }) => args[0] as number));
+    });
+    expect(fast).toBeGreaterThan(slow ?? NaN);
+  });
+
   test("しばらく描いていなくても、見せ始めから見せる", () => {
     const { element, calls } = fakeCanvas(1200, 772);
     const screen = new BoardScreen(element);

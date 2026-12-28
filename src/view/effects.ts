@@ -1,12 +1,14 @@
 import type { Snapshot } from "../generated/Snapshot";
+import type { Speed } from "../generated/Speed";
 import { NODE_RADIUS, type Point } from "./board";
 import type { EffectShapes } from "./scene";
+import { Trucks } from "./trucks";
 
 /** 手応えを見せる長さ（実時間の秒）。 */
 const EFFECT_SECONDS = 1;
 
-/** 出荷の「+1」を置く、ノードの中心から右への長さ。出荷からはラインが出ないため、いつも空いている。 */
-const SHIPPED_OFFSET = NODE_RADIUS + 24;
+/** 出荷の「+1」を置く、ノードの中心からのずれ。右には、集荷のトラックが来るため、その上に置く。 */
+const SHIPPED_OFFSET: Point = { x: NODE_RADIUS + 24, y: -16 };
 
 interface Shown {
   readonly at: Point;
@@ -24,6 +26,7 @@ export class Effects {
   readonly #floats = new Map<string, Shown & { readonly text: string }>();
   /** 広げる輪。ノードごとに1つにする。 */
   readonly #pulses = new Map<string, Shown>();
+  readonly #trucks = new Trucks();
   /** 前に見た状態。 */
   #before: Snapshot | undefined;
 
@@ -39,11 +42,13 @@ export class Effects {
         ...at,
         progress: age / EFFECT_SECONDS,
       })),
+      trucks: this.#trucks.shapes,
     };
   }
 
   /** 今の状態を前に見たものと比べ、起きたことを見せ始める。 */
   push(snapshot: Snapshot): void {
+    this.#trucks.push(snapshot);
     const before = this.#before;
     this.#before = snapshot;
     if (!before) return;
@@ -54,7 +59,8 @@ export class Effects {
       if (!old) continue;
       if (shipped > old.shipped) {
         const text = `+${(shipped - old.shipped).toString()}`;
-        this.#floats.set(`node ${id}`, { at: { x: x + SHIPPED_OFFSET, y }, text, age: 0 });
+        const at = { x: x + SHIPPED_OFFSET.x, y: y + SHIPPED_OFFSET.y };
+        this.#floats.set(`node ${id}`, { at, text, age: 0 });
       }
       if (relieved > old.relieved) this.#pulses.set(id, { at: { x, y }, age: 0 });
     }
@@ -68,8 +74,9 @@ export class Effects {
     }
   }
 
-  /** 表示を実時間で `seconds` 秒だけ進め、見せ終えたものを消す。 */
-  advance(seconds: number): void {
+  /** 表示を実時間で `seconds` 秒だけ進め、見せ終えたものを消す。トラックだけは、再生速度に合わせる。 */
+  advance(seconds: number, speed: Speed = 1): void {
+    this.#trucks.advance(seconds, speed);
     for (const shown of [this.#floats, this.#pulses]) {
       for (const [key, effect] of shown) {
         effect.age += seconds;

@@ -1,7 +1,7 @@
 /** 盤面を Canvas に描く。何をどこに描くかは `scene.ts` が決める。 */
 import type { NodeKind } from "../generated/NodeKind";
 import { type BoardFit, NODE_RADIUS, type Point, type Size } from "./board";
-import { drawItemIcon, drawNodeIcon } from "./icons";
+import { drawFlatbed, drawItemIcon, drawNodeIcon } from "./icons";
 import { circle, type Dot, polygon } from "./path";
 import type {
   ArrowShape,
@@ -15,6 +15,7 @@ import type {
   Scene,
   Segment,
   TargetShape,
+  TruckShape,
   UpcomingShape,
 } from "./scene";
 
@@ -80,6 +81,13 @@ const PULSE_SPREAD = 18;
 /** 手応えの文が、浮かび上がる高さ。 */
 const FLOAT_RISE = 18;
 
+/** 集荷のトラックの、中心から縁までの長さと、消えるまでに走る長さ。 */
+const TRUCK_SIZE = 16;
+const TRUCK_DRIVE = 80;
+/** 荷台に載せた箱の、トラックの中心からのずれと、大きさ。 */
+const CARGO_AT: Point = { x: -7, y: -4 };
+const CARGO_SIZE = 7;
+
 /** 強調した矢印が点滅する速さ（ラジアン／秒）。 */
 const BLINK_SPEED = 8;
 
@@ -121,6 +129,7 @@ export function drawScene(
   for (const node of scene.nodes) drawNode(context, node);
   // 近くのノードに隠れないようにする
   for (const { noExit } of scene.nodes) if (noExit) drawNoExit(context, noExit);
+  for (const truck of scene.trucks) drawTruck(context, truck, moving);
   for (const float of scene.floats) drawFloat(context, float, moving);
   if (scene.preview?.note !== undefined) {
     const { to, note } = scene.preview;
@@ -246,6 +255,36 @@ function drawPulse(context: Context, { x, y, progress }: PulseShape, moving: boo
   context.lineWidth = 5;
   context.stroke();
   context.restore();
+}
+
+/** 集荷のトラックと、荷台の箱を描く。動かさないときは、着く場所に描き、移す途中の箱も荷台に置く。 */
+function drawTruck(context: Context, truck: TruckShape, moving: boolean): void {
+  const away = moving ? truck.away : 0;
+  const at = { x: truck.x + TRUCK_DRIVE * away, y: truck.y };
+  const cargo = { x: at.x + CARGO_AT.x, y: at.y + CARGO_AT.y };
+  context.save();
+  // 前半は、はっきり見せる
+  context.globalAlpha = Math.min(1, 2 * (1 - away));
+  context.save();
+  context.translate(at.x, at.y);
+  drawFlatbed(context, TRUCK_SIZE);
+  context.restore();
+  if (truck.loaded) drawItem(context, { ...cargo, kind: "packed" }, CARGO_SIZE);
+  if (truck.loading !== undefined) {
+    const ratio = moving ? truck.loading : 1;
+    const box: ItemShape = {
+      kind: "packed",
+      x: between(truck.from.x, cargo.x, ratio),
+      // 荷台の下から潜り込まないように、先に高さを合わせる
+      y: between(truck.from.y, cargo.y, 1 - (1 - ratio) ** 2),
+    };
+    drawItem(context, box, between(STOCK_SIZE, CARGO_SIZE, ratio));
+  }
+  context.restore();
+}
+
+function between(from: number, to: number, ratio: number): number {
+  return from + (to - from) * ratio;
 }
 
 /** 手応えの文を、浮かび上がらせながら消す。 */

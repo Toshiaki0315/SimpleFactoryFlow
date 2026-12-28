@@ -33,6 +33,15 @@ stranded: boolean,
  */
 shipped: number, 
 /**
+ * 出荷して、保管数が 0 になった回数。
+ */
+emptied: number, 
+/**
+ * 最後の1個を出荷する作業の進み具合。1 で出荷し、保管数が 0 になる。
+ * 出荷しても 0 にならなければ `None`。
+ */
+lastShipment: number | null, 
+/**
  * 引いたラインが効いて、滞留が減った回数。
  */
 relieved: number, };

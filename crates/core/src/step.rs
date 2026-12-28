@@ -98,9 +98,16 @@ impl Node {
             }
             None => {
                 self.shipped += 1;
+                self.emptied += u32::from(self.input.is_empty());
                 true
             }
         }
+    }
+
+    /// 最後の1個を出荷する作業の進み具合。出荷しても保管数が 0 にならなければ `None`。
+    pub(crate) fn last_shipment(&self, speed: f64) -> Option<f64> {
+        let last = self.kind == NodeKind::Shipping && self.input.len() == 1;
+        last.then_some(self.work_timer * speed / self.interval)
     }
 
     /// 作業の時間を1刻み進め、1個分が終わったら `true` を返す。

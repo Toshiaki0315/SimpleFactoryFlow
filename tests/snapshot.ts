@@ -66,6 +66,8 @@ export function nodeOf(changes: Partial<NodeView> = {}): NodeView {
     warned: false,
     stranded: false,
     shipped: 0,
+    emptied: 0,
+    lastShipment: null,
     relieved: 0,
     ...changes,
   };

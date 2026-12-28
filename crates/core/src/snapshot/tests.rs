@@ -5,12 +5,12 @@ use crate::config::GameConfig;
 use crate::difficulty::Difficulty;
 use crate::item::{InTransit, ItemKind};
 use crate::line::LineId;
-use crate::node::NodeKind::{Process, Supply};
+use crate::node::NodeKind::{Packing, Process, Shipping, Supply};
 use crate::removal::Removal;
 use crate::state::{Game, GameError, Phase};
 use crate::step::TICK_SECONDS;
 use crate::tests::{
-    CAP, FULL, SEED, SPEED, branching, game_of, game_with, id, item, node, node_mut, run,
+    CAP, FULL, INTERVAL, SEED, SPEED, branching, game_of, game_with, id, item, node, node_mut, run,
     send_from, store,
 };
 use crate::upgrade::Upgrade;
@@ -254,11 +254,37 @@ fn 手応えを示すための数を写す() {
     let paid = stock - game.conveyor_stock();
     node_mut(&mut game, "s1").relieved = 2;
     node_mut(&mut game, "p1").shipped = 3;
+    node_mut(&mut game, "p1").emptied = 4;
     let snapshot = game.snapshot();
     let nodes = snapshot.nodes.iter();
-    let counts: Vec<_> = nodes.map(|n| (n.shipped, n.relieved)).collect();
-    assert_eq!(counts, [(0, 2), (3, 0)]);
+    let counts: Vec<_> = nodes.map(|n| (n.shipped, n.emptied, n.relieved)).collect();
+    assert_eq!(counts, [(0, 0, 2), (3, 4, 0)]);
     assert_eq!(line(&snapshot, "p1").refund, paid, "消費した分を全額返す");
+}
+
+#[test]
+fn 出荷すると空になるときだけ_最後の1個の作業の進み具合を写す() {
+    let mut game = game_with(&[("t1", Shipping, 0.0), ("k1", Packing, 100.0)]);
+    let shown = |game: &Game| game.snapshot().nodes[0].last_shipment;
+    assert_eq!(shown(&game), None, "出荷するものがない");
+    store(&mut game, "t1", 1);
+    store(&mut game, "k1", 1);
+    assert_eq!(shown(&game), Some(0.0));
+    run(&mut game, INTERVAL / 2.0);
+    assert!((shown(&game).unwrap() - 0.5).abs() < 1e-6);
+    assert_eq!(game.snapshot().nodes[1].last_shipment, None, "出荷ではない");
+    store(&mut game, "t1", 2);
+    assert_eq!(shown(&game), None, "次の1個を出荷しても、まだ残る");
+}
+
+#[test]
+fn 最後の1個の進み具合は_出荷の速さに合わせる() {
+    let mut game = game_with(&[("t1", Shipping, 0.0)]);
+    *game.work_speed.get_mut(Shipping) = 1.5;
+    store(&mut game, "t1", 1);
+    run(&mut game, INTERVAL / 2.0);
+    let shown = game.snapshot().nodes[0].last_shipment.unwrap();
+    assert!((shown - 0.75).abs() < 1e-6, "{shown}");
 }
 
 #[test]
@@ -334,8 +360,8 @@ fn 画面に渡す名前は仕様書と同じ() {
             "normalSpeed": game.balance.normal_speed,
             "beltSpeed": SPEED,
             "nodes": [
-                { "id": "s1", "kind": "SUPPLY", "x": 0.0, "y": 0.0, "items": [], "maxCap": CAP, "overflow": 0.0, "warned": false, "stranded": false, "shipped": 0, "relieved": 0 },
-                { "id": "p1", "kind": "PROCESS", "x": 200.0, "y": 0.0, "items": ["raw"], "maxCap": CAP, "overflow": 0.0, "warned": false, "stranded": false, "shipped": 0, "relieved": 0 },
+                { "id": "s1", "kind": "SUPPLY", "x": 0.0, "y": 0.0, "items": [], "maxCap": CAP, "overflow": 0.0, "warned": false, "stranded": false, "shipped": 0, "emptied": 0, "lastShipment": null, "relieved": 0 },
+                { "id": "p1", "kind": "PROCESS", "x": 200.0, "y": 0.0, "items": ["raw"], "maxCap": CAP, "overflow": 0.0, "warned": false, "stranded": false, "shipped": 0, "emptied": 0, "lastShipment": null, "relieved": 0 },
             ],
             "upcoming": null,
             "lines": [{

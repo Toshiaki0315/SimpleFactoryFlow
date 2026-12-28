@@ -103,7 +103,7 @@ export class BoardScreen {
     const frame = this.#playback.frame();
     if (!frame) return;
     // 描いていなかった間に起きたことも、見せ始めから見せる
-    this.#effects.advance(seconds);
+    this.#effects.advance(seconds, this.speed);
     this.#effects.push(frame);
 
     this.#fitPixels();

@@ -128,6 +128,26 @@ fn 出荷した数を_ノードごとに数える() {
 }
 
 #[test]
+fn 出荷して空になった回数を数える() {
+    let mut game = game_with(&[
+        ("t1", NodeKind::Shipping, 0.0),
+        ("k1", NodeKind::Packing, 100.0),
+    ]);
+    store(&mut game, "t1", 2);
+    store(&mut game, "k1", 1);
+    run(&mut game, INTERVAL);
+    assert_eq!(node(&game, "t1").emptied, 0, "まだ1個残っている");
+    run(&mut game, INTERVAL);
+    assert_eq!(node(&game, "t1").emptied, 1);
+    run(&mut game, INTERVAL);
+    assert_eq!(node(&game, "t1").emptied, 1, "空の間は数えない");
+    store(&mut game, "t1", 1);
+    run(&mut game, INTERVAL);
+    assert_eq!(node(&game, "t1").emptied, 2);
+    assert_eq!(node(&game, "k1").emptied, 0, "出荷だけを数える");
+}
+
+#[test]
 fn 物資は速さどおりにラインを進んで届く() {
     let mut game = game_with(&[
         ("p", NodeKind::Process, 0.0),

@@ -14,6 +14,7 @@ import {
   type PreviewShape,
   type Scene,
   sceneOf,
+  type TruckShape,
 } from "./scene";
 
 const pixels = { width: 2400, height: 1544 };
@@ -29,6 +30,7 @@ const empty: Scene = {
   preview: undefined,
   floats: [],
   pulses: [],
+  trucks: [],
 };
 
 /** 描き始めの時刻の、動きの進み具合。 */
@@ -44,6 +46,14 @@ function draw(parts: Partial<Scene>, seconds = 0, travel = 0): Call[] {
   const [target, base] = [fakeContext(), fakeContext()];
   drawScene(target.context, pixels, fit, { ...empty, ...parts }, { seconds, travel });
   drawScene(base.context, pixels, fit, empty, { seconds, travel });
+  return target.calls.slice(base.calls.length);
+}
+
+/** 「視差効果を減らす」の間の盤面を描く。 */
+function drawStill(parts: Partial<Scene>): Call[] {
+  const [target, base] = [fakeContext(), fakeContext()];
+  drawScene(target.context, pixels, fit, { ...empty, ...parts }, undefined);
+  drawScene(base.context, pixels, fit, empty, undefined);
   return target.calls.slice(base.calls.length);
 }
 
@@ -848,13 +858,6 @@ describe("ゲームオーバーの原因", () => {
 });
 
 describe("手応え", () => {
-  /** 「視差効果を減らす」の間の盤面を描く。 */
-  function drawStill(parts: Partial<Scene>): Call[] {
-    const [target, base] = [fakeContext(), fakeContext()];
-    drawScene(target.context, pixels, fit, { ...empty, ...parts }, undefined);
-    drawScene(base.context, pixels, fit, empty, undefined);
-    return target.calls.slice(base.calls.length);
-  }
   const float = (progress: number) => ({ floats: [{ x: 200, y: 300, text: "+1", progress }] });
   const pulse = (progress: number) => ({ pulses: [{ x: 200, y: 300, progress }] });
   const textOf = (calls: Call[]) => named(calls, "fillText")[0];
@@ -908,6 +911,91 @@ describe("手応え", () => {
   });
 });
 
+describe("集荷のトラック", () => {
+  const truckShape = (changes: Partial<TruckShape> = {}): TruckShape => ({
+    node: "t1",
+    x: 250,
+    y: 306,
+    away: 0,
+    loaded: false,
+    loading: undefined,
+    from: { x: 200, y: 336 },
+    ...changes,
+  });
+  const drawn = (changes: Partial<TruckShape> = {}) => draw({ trucks: [truckShape(changes)] });
+  const still = (changes: Partial<TruckShape> = {}) => drawStill({ trucks: [truckShape(changes)] });
+  /** 車体を描いた分を除いた、箱の命令。 */
+  const boxCalls = (calls: Call[]) => calls.slice(drawn().length - 1, -1);
+  const opaque = (calls: Call[]) =>
+    named(calls, "fill", "stroke").every(({ style }) => style.globalAlpha === 1);
+
+  test("着く場所を中心に描き、出荷の図形とは重ならない", () => {
+    const { left, right, top, bottom } = boxOf(drawn());
+    expect((left + right) / 2).toBeCloseTo(250, 0);
+    expect(left).toBeGreaterThan(200 + NODE_RADIUS);
+    expect(right - left).toBeGreaterThan(24);
+    expect(top).toBeLessThan(306);
+    expect(bottom).toBeGreaterThan(306);
+  });
+
+  test("離れるほど右に描き、薄くして消す", () => {
+    const [near, far, gone] = [0, 0.5, 0.98].map((away) => drawn({ away })) as [
+      Call[],
+      Call[],
+      Call[],
+    ];
+    expect(boxOf(far).left).toBeGreaterThan(boxOf(near).left + 20);
+    expect(boxOf(gone).left).toBeGreaterThan(boxOf(far).left + 20);
+    expect(boxOf(gone).top).toBeCloseTo(boxOf(near).top);
+    expect(opaque(near)).toBe(true);
+    for (const { style } of named(gone, "fill", "stroke")) {
+      expect(style.globalAlpha).toBeLessThan(0.2);
+    }
+  });
+
+  test("空のときは荷台に何もなく、積むと、見分けられる大きさの箱が載る", () => {
+    const [bare, loaded] = [drawn(), drawn({ loaded: true })];
+    expect(loaded.length).toBeGreaterThan(bare.length);
+    expect(shapeOf(loaded.slice(0, bare.length - 1))).toBe(shapeOf(bare.slice(0, -1)));
+    const box = boxOf(named(loaded, "translate", "scale", "moveTo", "lineTo", "save", "restore"));
+    expect(box.top, "箱の分だけ高くなる").toBeLessThan(boxOf(bare).top);
+    expect(boxCalls(loaded).length).toBeGreaterThan(0);
+  });
+
+  test("積む箱は、保管していた場所から、荷台へ動く", () => {
+    const centerOf = (changes: Partial<TruckShape>) => {
+      const translated = named(boxCalls(drawn(changes)), "translate")[0]?.args as number[];
+      return { x: translated[0] ?? NaN, y: translated[1] ?? NaN };
+    };
+    const [start, middle, end] = [0, 0.5, 1].map((loading) => centerOf({ loading }));
+    const bed = centerOf({ loaded: true });
+    expect(start).toEqual({ x: 200, y: 336 });
+    expect(middle?.x).toBeGreaterThan(200);
+    expect(middle?.x).toBeLessThan(bed.x);
+    // 荷台の下から潜り込まないように、先に高さを合わせる
+    expect(middle?.y).toBeLessThan((336 + bed.y) / 2 - 5);
+    expect(end?.x).toBeCloseTo(bed.x);
+    expect(end?.y).toBeCloseTo(bed.y);
+  });
+
+  test("「視差効果を減らす」の間は、着く場所に、薄くせずに描く", () => {
+    for (const loaded of [false, true]) {
+      const [near, far] = [still({ loaded }), still({ loaded, away: 0.9 })];
+      expect(near.length).toBeGreaterThan(0);
+      expect(far).toEqual(near);
+      expect(opaque(near)).toBe(true);
+    }
+    expect(still({ loading: 0.2 })).toEqual(still({ loaded: true }));
+  });
+
+  test("危険と見間違えないように、赤を使わない", () => {
+    const styles = named(drawn({ loaded: true }), "fill", "stroke").map(({ name, style }) =>
+      name === "stroke" ? style.strokeStyle : style.fillStyle,
+    );
+    expect(styles.filter(isRed)).toEqual([]);
+  });
+});
+
 describe("重ね方", () => {
   const scene: Scene = {
     lines: [
@@ -934,9 +1022,12 @@ describe("重ね方", () => {
     preview: undefined,
     floats: [{ x: 8, y: 8, text: "+1", progress: 0.5 }],
     pulses: [{ x: 6, y: 6, progress: 0.5 }],
+    trucks: [
+      { node: "t1", x: 9, y: 9, away: 0, loaded: true, loading: undefined, from: { x: 1, y: 2 } },
+    ],
   };
 
-  test("強調、ライン、矢印、物資、次に出るノード、輪、ノード、浮かぶ文の順に重ねる", () => {
+  test("強調、ライン、矢印、物資、次に出るノード、輪、ノード、トラック、浮かぶ文の順に重ねる", () => {
     const order = [
       draw({ targets: scene.targets }),
       draw({ lines: scene.lines }),
@@ -945,6 +1036,7 @@ describe("重ね方", () => {
       draw({ upcoming: scene.upcoming }),
       draw({ pulses: scene.pulses }),
       draw({ nodes: scene.nodes }),
+      draw({ trucks: scene.trucks }),
       draw({ floats: scene.floats }),
     ];
     for (const layer of order) expect(layer.length).toBeGreaterThan(0);
