@@ -54,11 +54,29 @@ function refuse(reason: unknown): () => never {
   };
 }
 
+/** ブラウザの排他の仕組みの代わり。`hold` で、別のタブが使っていることにする。 */
+class FakeLock {
+  #free = Promise.resolve();
+  hold(): () => void {
+    let release = () => {};
+    this.#free = new Promise((resolve) => {
+      release = resolve;
+    });
+    return () => {
+      release();
+    };
+  }
+  run = async (work: () => void) => {
+    await this.#free;
+    work();
+  };
+}
+
 function setup() {
-  const [core, storage] = [new FakeCore(), new FakeStorage()];
+  const [core, storage, lock] = [new FakeCore(), new FakeStorage(), new FakeLock()];
   const open = vi.fn(() => Promise.resolve<Core>(core));
-  const host = new WebHost(open, () => storage);
-  return { core, storage, open, host };
+  const host = new WebHost(open, () => storage, lock.run);
+  return { core, storage, lock, open, host };
 }
 
 beforeEach(() => {
@@ -186,7 +204,7 @@ describe("記録", () => {
     await host.start({ stageId: "stage-1" }, () => saved.push(storage.items.get(KEY)));
     core.merge = { backup: false, write: "新しい記録" };
     core.next = { snapshot: snapshotOf({ phase: "CLEAR" }), recorded: true };
-    vi.advanceTimersByTime(34);
+    await vi.advanceTimersByTimeAsync(34);
     expect(saved).toEqual(["新しい記録"]);
     expect(core.written).toBe(1);
   });
@@ -198,7 +216,7 @@ describe("記録", () => {
     await host.start({ stageId: "stage-1" }, onSnapshot);
     core.merge = { backup: false, write: "新しい記録" };
     core.next = { snapshot: snapshotOf({ phase: "CLEAR" }), recorded: true };
-    vi.advanceTimersByTime(34);
+    await vi.advanceTimersByTimeAsync(34);
     expect(onSnapshot).toHaveBeenCalledTimes(1);
     expect(core.written).toBe(0);
     await expect(host.invoke("load_records")).rejects.toMatchObject({ kind: "save_failed" });
@@ -225,10 +243,58 @@ describe("記録", () => {
       () => {
         throw new DOMException("使えない", "SecurityError");
       },
+      new FakeLock().run,
     );
     await expect(host.invoke("load_records")).rejects.toMatchObject({ kind: "read_failed" });
     await expect(host.invoke("mark_tutorial_seen")).rejects.toMatchObject({ kind: "save_failed" });
     await expect(host.start({ stageId: "stage-1" }, vi.fn())).resolves.toBeUndefined();
+  });
+
+  test("別のタブが保存している間は待ち、その記録に足して書く", async () => {
+    const { core, host, storage, lock } = setup();
+    storage.items.set(KEY, "前の記録");
+    const release = lock.hold();
+    const loading = host.invoke("load_records");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(core.merged, "待つ間は読まない").toEqual([]);
+
+    storage.items.set(KEY, "別のタブの記録");
+    core.merge = { backup: false, write: "両方の記録" };
+    release();
+    await loading;
+    expect(core.merged).toEqual(["別のタブの記録"]);
+    expect(storage.items.get(KEY)).toBe("両方の記録");
+  });
+
+  test("決着の保存を待つ間は進めず、待つ間に始めたゲームに、前の結果を伝えない", async () => {
+    const { core, host, lock } = setup();
+    const [previous, current] = [vi.fn(), vi.fn()];
+    const clear = snapshotOf({ phase: "CLEAR" });
+    await host.start({ stageId: "stage-1" }, previous);
+    const release = lock.hold();
+    core.next = { snapshot: clear, recorded: true };
+    await vi.advanceTimersByTimeAsync(200);
+    expect(core.advanced).toHaveLength(1);
+    expect(previous, "保存するまで伝えない").not.toHaveBeenCalled();
+
+    await host.start({ stageId: "stage-2" }, current);
+    core.next = { snapshot: snapshotOf({ phase: "PLAYING" }), recorded: false };
+    release();
+    await vi.advanceTimersByTimeAsync(40);
+    expect(previous.mock.calls).toEqual([[clear]]);
+    expect(current).toHaveBeenCalledWith(snapshotOf({ phase: "PLAYING" }));
+    expect(current).not.toHaveBeenCalledWith(clear);
+  });
+
+  test("排他の仕組みを使えなければ、記録を触らずに理由を伝える", async () => {
+    const [core, storage] = [new FakeCore(), new FakeStorage()];
+    const host = new WebHost(
+      () => Promise.resolve(core),
+      () => storage,
+      () => Promise.reject(new DOMException("使えない", "SecurityError")),
+    );
+    await expect(host.invoke("load_records")).rejects.toMatchObject({ kind: "read_failed" });
+    expect(core.merged).toEqual([]);
   });
 
   test("案内を見たことは、変更を加えてから書く", async () => {

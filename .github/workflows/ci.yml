@@ -69,3 +69,46 @@ jobs:
         run: npm run dist
       - name: できたアプリを起動して確かめる
         run: scripts/verify-launch.sh
+  web:
+    name: Web 版の作成と検査
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          cache: npm
+      - name: Rust を用意する
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # Cargo.lock の wasm-bindgen と同じ版でなければ、変換できない
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
+        with:
+          tool: wasm-bindgen@0.2.131
+      - run: npm ci
+      - run: npm run test:web
+      # PR では公開しないが、公開用のファイルを作れることまでは確かめてある
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          path: dist-web
+  publish:
+    name: Web 版の公開
+    # ほかのジョブが1つでも失敗したら、公開しない
+    needs: [audit, check, web]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # GitHub Pages に置くための権限。リポジトリの中身は書き換えられない
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: publish

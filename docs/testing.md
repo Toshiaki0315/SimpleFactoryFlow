@@ -14,6 +14,8 @@ cargo llvm-cov --workspace --fail-under-lines 80 --ignore-filename-regex 'src-ta
 
 GitHub Actions（`.github/workflows/ci.yml`）が、`main` への push と PR の更新のたびに `npm run check`、起動の確認そのもののテスト（`npm run test:scripts`）、プロトタイプのテスト（易の数値が `data/balance.json`、`data/stages.json` と同じかを含む）、配布物の作成・検査（`npm run dist`）、できた `.app` の起動の確認（`scripts/verify-launch.sh`）を macOS で実行する。1つのジョブで順に行い、前の検査に失敗したら、配布物は作らない。
 
+Web 版は、Linux の別のジョブで公開用のファイルを作り、`npm run test:web` で確かめる。`main` への push では、ほかのジョブもすべて成功したときだけ、そのファイルを GitHub Pages に公開する。PR では公開しない。
+
 同じときに、Linux の別のジョブで、npm と Rust の依存関係に、公開されている脆弱性がないかを確かめる（`npm audit` と `cargo audit`）。開発用の道具と、macOS では使わない部品も対象にする。新しい脆弱性が公開されると、コードを変えていなくても失敗する。そのときは、直った版に上げる。まだなければ、影響を調べて `decisions.md` に書く。手元で確かめるときは `npm audit` を使う（`cargo audit` は、`cargo install cargo-audit` で入れておく）
 
 80% は下限であり目標ではない。`crates/core` はルールの中心なので 90% 以上を目安にする。
@@ -44,7 +46,7 @@ TypeScript のテストで使う部品（スナップショット、描画の命
 | `index.html`、`src/style.css` | 読み上げに必要な属性と指定が残っているかを、`src/page.test.ts` で文字として確認 |
 | `src/bridge` | アプリの分は `@tauri-apps/api/mocks` で invoke を模擬。Web 版の分は、WebAssembly と保存先の代わりを使う |
 | 配布物 | `scripts/verify-bundle.sh` で、`.app` と `.dmg` の署名、必要な macOS、使うライブラリ、ライセンス表示などを確認。起動は `scripts/verify-launch.sh`（7 を参照）。版と権限は `src/distribution.test.ts` |
-| Web 版 | `npm run test:web` で、変換した WebAssembly を Node で動かし、開始、進行、配線、記録を確認。画面とブラウザごとの違いは手動で確認。CI ではまだ行わない（4-21） |
+| Web 版 | `npm run test:web` で、公開用のファイルを作り、読むものがそろっているか、CSP、ライセンス表示を確認。変換した WebAssembly は Node で動かし、開始、進行、配線、記録を確認。画面とブラウザごとの違いは手動で確認 |
 | 実機 | 見た目、操作感、トラックパッド、VoiceOver での読み上げ、`.dmg` からのインストールと初回の警告は手動で確認 |
 
 macOS の Tauri では公式の WebDriver による自動操作が使えない前提で、E2E は必須にしない。
@@ -99,7 +101,7 @@ scripts/verify-launch.sh
 | Rust（clippy、rustfmt、llvm-tools を含む） | `rust-toolchain.toml` | rustup が、この版を選ぶ。なければダウンロードする（約122MB、展開後は約610MB） |
 | `cargo-llvm-cov` | `.github/workflows/ci.yml` | 固定しない。結果が CI と違うときは、版をそろえて比べる |
 | `cargo-audit` | `.github/workflows/ci.yml` | 固定しない |
-| `wasm-bindgen`（Web 版への変換） | `Cargo.lock` | 同じ版を入れる（README）。違えば変換が失敗する |
-| Node.js | `.github/workflows/ci.yml`（2つのジョブとも） | 固定しない。24 を使う |
+| `wasm-bindgen`（Web 版への変換） | `Cargo.lock` と `.github/workflows/ci.yml` | 同じ版を入れる（README）。違えば変換が失敗する |
+| Node.js | `.github/workflows/ci.yml`（使うジョブすべて） | 固定しない。24 を使う |
 
 上げるときは、版だけを変えるブランチを作り、`npm run check` と `npm run dist` が通ることを確かめる。`cargo-llvm-cov` と `cargo-audit` は、同じファイルで使う `taiki-e/install-action` が新しい版を知らないことがあるので、一緒に上げる。

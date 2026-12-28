@@ -29,6 +29,7 @@ test("CI のどのジョブでも、使う道具と Node の版を固定する",
   expect(tools.map((tool) => tool?.split("@")[0]).sort()).toEqual([
     "cargo-audit",
     "cargo-llvm-cov",
+    "wasm-bindgen",
   ]);
   for (const tool of tools) expect(tool).toMatch(new RegExp(`^[a-z-]+@${EXACT}$`));
 
@@ -44,4 +45,22 @@ test("Web 版への変換に使うものを、版をそろえて入れる", () =
   expect(version).toMatch(new RegExp(`^${EXACT}$`));
   const install = /cargo install wasm-bindgen-cli --version (\S+) --locked/.exec(readme);
   expect(install?.[1]).toBe(version);
+  expect(/^ +tool: wasm-bindgen@(.+)$/m.exec(ci)?.[1]).toBe(version);
+});
+
+test("Web 版は、main への push で、ほかのジョブがすべて成功したときだけ公開する", () => {
+  const jobs = ci
+    .slice(ci.indexOf("\njobs:\n"))
+    .split(/^ {2}(?=[a-z]+:$)/m)
+    .slice(1);
+  const names = jobs.map((job) => job.slice(0, job.indexOf(":")));
+  const publish = jobs[names.indexOf("publish")] ?? "";
+  const needs = /^ {4}needs: \[(.*)\]$/m.exec(publish)?.[1]?.split(", ") ?? [];
+  expect(needs.sort()).toEqual(names.filter((name) => name !== "publish").sort());
+  expect(publish).toMatch(
+    /^ {4}if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'$/m,
+  );
+  // 書き換える権限は、公開のジョブだけに渡す
+  expect(publish.match(/: write$/gm)).toHaveLength(2);
+  expect(ci.match(/: write$/gm)).toHaveLength(2);
 });

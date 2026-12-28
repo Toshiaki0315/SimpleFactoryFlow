@@ -5,9 +5,14 @@
 > **状態：開発中。** 3つのステージを最後まで遊べます。
 
 ## 遊ぶ
+### ブラウザで遊ぶ
+**[https://toshiaki0315.github.io/SimpleFactoryFlow/](https://toshiaki0315.github.io/SimpleFactoryFlow/)**
+
+パソコンの新しい Safari、Chrome、Edge、Firefox で開くと、すぐに遊べます。スマートフォンとタブレットには対応していません。遊んだ内容や記録は、どこにも送りません。
+
+### Mac のアプリで遊ぶ
 必要なもの：macOS 13 以降、Apple シリコン（M1 以降）の Mac。通信はしません。
 
-### インストール
 1. `.dmg` を開き、`Simple Factory Flow` を「アプリケーション」フォルダへドラッグする
 2. アプリを開く。初回は「開発元を検証できない」などの警告が出るので、開かずに閉じる
 3. 「システム設定」→「プライバシーとセキュリティ」を下へスクロールし、「このまま開く」を押す
@@ -125,7 +130,7 @@
 | 盤面を100% に戻す | 0 キー、または倍率のボタン |
 
 #### 記録
-クリアの回数と最短タイム、限界に挑戦の最多出荷数は `~/Library/Application Support/com.toshiaki0315.simplefactoryflow/records.json` に残ります。消すと、記録と初回の案内が最初の状態に戻ります。
+クリアの回数と最短タイム、限界に挑戦の最多出荷数は `~/Library/Application Support/com.toshiaki0315.simplefactoryflow/records.json` に残ります。消すと、記録と初回の案内が最初の状態に戻ります。ブラウザで遊んだ分は、そのブラウザの中に別に残り、閲覧データを消すと消えます。
 
 ## 開発に必要なもの
 - macOS 13 以降、Xcode Command Line Tools（`xcode-select --install`）
@@ -149,11 +154,13 @@ npm run check
 ```
 
 ## Web 版
-同じゲームを、手元のブラウザで動かします。まだ公開はしていません。
+公開する前のものを、手元のブラウザで動かします。
 ```bash
 make web
 ```
-ブラウザで `http://localhost:1421/` が開きます。対象は、パソコンの新しい Safari、Chrome、Edge、Firefox です。記録はブラウザの中に残り、アプリの記録とは分かれます。
+ブラウザで `http://localhost:1421/` が開きます。もう動いていれば、Rust の部分を変換し直してから、同じページを開きます。
+
+`main` に push すると、CI のすべての検査が通ったあとで、公開中のページが自動で新しくなります。
 
 初めてのときは、Rust のルールをブラウザで動く形（WebAssembly）に変換する道具を入れます。版は `Cargo.lock` の `wasm-bindgen` と同じでなければ動きません。
 ```bash
@@ -163,7 +170,7 @@ cargo install wasm-bindgen-cli --version 0.2.131 --locked
 | コマンド | 内容 |
 |---|---|
 | `npm run build:web` | 公開できる形のファイルを `dist-web/` に作る |
-| `npm run test:web` | 変換したものを、画面なしで動かして確かめる |
+| `npm run test:web` | 上のファイルを作り、画面なしで動かして確かめる |
 
 ## 配布用のアプリを作る
 | コマンド | できるもの | 場所 |
@@ -196,4 +203,4 @@ npm run tauri icon src-tauri/icons/icon.svg -- -o target/icons
 `prototype/index.html` をブラウザで開くと、挙動を確かめるための JavaScript 版で遊べます。インストールは不要です。
 
 ## ライセンス
-[MIT](LICENSE)。アプリに入っている部品のライセンスは、アプリの中の `Contents/Resources/THIRD_PARTY_LICENSES.txt` と `RUST_LIBRARY_LICENSES.html` にあります。
+[MIT](LICENSE)。アプリに入っている部品のライセンスは、アプリの中の `Contents/Resources/THIRD_PARTY_LICENSES.txt` と `RUST_LIBRARY_LICENSES.html` にあります。Web 版の分は、盤面の左下の「ライセンス」から開けます。
