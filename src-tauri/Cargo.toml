@@ -15,15 +15,13 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 factory-core = { path = "../crates/core" }
-serde = { version = "1", features = ["derive"] }
-# 保存したタイムを、読み直しても変わらないようにする
-serde_json = { version = "1", features = ["float_roundtrip"] }
+factory-play = { path = "../crates/play" }
 tauri = { version = "2", features = [] }
 
 [dev-dependencies]
 # 模擬の画面からコマンドを呼ぶために使う
 tauri = { version = "2", features = ["test"] }
-ts-rs.workspace = true
+serde_json = "1"
 
 [lints]
 workspace = true

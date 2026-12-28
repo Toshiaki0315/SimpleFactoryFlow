@@ -1,13 +1,16 @@
 .DEFAULT_GOAL := help
 # npm が部品を入れ終えたときに書くファイル
 PACKAGES := node_modules/.package-lock.json
-.PHONY: help dev app dmg
+.PHONY: help dev web app dmg
 
 help: ## コマンドの一覧を出す
 	@awk -F ':.*## ' '/^[a-z]+:.*## / { printf "make %-5s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
 dev: $(PACKAGES) ## 開発版を起動する（終わるときは Ctrl+C）
 	npm run tauri dev
+
+web: $(PACKAGES) ## Web 版をブラウザで開く（終わるときは Ctrl+C）
+	npm run dev:web -- --open
 
 app: $(PACKAGES) ## .app を作って検査する
 	scripts/dist.sh app

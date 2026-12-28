@@ -1,5 +1,6 @@
 # 生成物
 dist/
+dist-web/
 coverage/
 target/
 src/generated/

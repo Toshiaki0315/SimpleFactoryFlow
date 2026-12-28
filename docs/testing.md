@@ -35,13 +35,16 @@ TypeScript のテストで使う部品（スナップショット、描画の命
 | 層 | 主なテスト |
 |---|---|
 | `crates/core` | ルールの単体テスト、不変条件、長時間シミュレーション |
-| `src-tauri` | `clock`、`session`、`storage` を Tauri なしで検証。保存は一時フォルダを使う。`commands` は `tauri::test` の模擬の画面から呼ぶ |
+| `crates/play` | 時計、進行、記録の足し合わせを、時刻やファイルを使わずに検証 |
+| `crates/web` | JSON の窓口を、変換する前の Rust のまま検証。変換したものは `npm run test:web` で動かす |
+| `src-tauri` | `session`、`storage` を Tauri なしで検証。保存は一時フォルダを使う。`commands` は `tauri::test` の模擬の画面から呼ぶ |
 | `src/view`、`src/input` | 座標変換、当たり判定、補間、操作の変換を純粋関数として検証 |
 | 描画 | 描く内容を決める処理を分けて検証。Canvas は模擬の context で呼び出しを確認 |
 | `src/ui`、`src/app.ts` | 画面に出す内容は純粋関数として検証。組み立てと画面の切り替えは、部品の代わりと模擬の invoke で確認 |
 | `index.html`、`src/style.css` | 読み上げに必要な属性と指定が残っているかを、`src/page.test.ts` で文字として確認 |
-| `src/bridge` | `@tauri-apps/api/mocks` で invoke を模擬 |
+| `src/bridge` | アプリの分は `@tauri-apps/api/mocks` で invoke を模擬。Web 版の分は、WebAssembly と保存先の代わりを使う |
 | 配布物 | `scripts/verify-bundle.sh` で、`.app` と `.dmg` の署名、必要な macOS、使うライブラリ、ライセンス表示などを確認。起動は `scripts/verify-launch.sh`（7 を参照）。版と権限は `src/distribution.test.ts` |
+| Web 版 | `npm run test:web` で、変換した WebAssembly を Node で動かし、開始、進行、配線、記録を確認。画面とブラウザごとの違いは手動で確認。CI ではまだ行わない（4-21） |
 | 実機 | 見た目、操作感、トラックパッド、VoiceOver での読み上げ、`.dmg` からのインストールと初回の警告は手動で確認 |
 
 macOS の Tauri では公式の WebDriver による自動操作が使えない前提で、E2E は必須にしない。
@@ -96,6 +99,7 @@ scripts/verify-launch.sh
 | Rust（clippy、rustfmt、llvm-tools を含む） | `rust-toolchain.toml` | rustup が、この版を選ぶ。なければダウンロードする（約122MB、展開後は約610MB） |
 | `cargo-llvm-cov` | `.github/workflows/ci.yml` | 固定しない。結果が CI と違うときは、版をそろえて比べる |
 | `cargo-audit` | `.github/workflows/ci.yml` | 固定しない |
+| `wasm-bindgen`（Web 版への変換） | `Cargo.lock` | 同じ版を入れる（README）。違えば変換が失敗する |
 | Node.js | `.github/workflows/ci.yml`（2つのジョブとも） | 固定しない。24 を使う |
 
 上げるときは、版だけを変えるブランチを作り、`npm run check` と `npm run dist` が通ることを確かめる。`cargo-llvm-cov` と `cargo-audit` は、同じファイルで使う `taiki-e/install-action` が新しい版を知らないことがあるので、一緒に上げる。

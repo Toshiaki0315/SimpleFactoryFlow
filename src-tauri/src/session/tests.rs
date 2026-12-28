@@ -8,12 +8,14 @@ use factory_core::difficulty::Difficulty;
 use factory_core::node::NodeId;
 use factory_core::records::Records;
 use factory_core::snapshot::Snapshot;
-use factory_core::state::{Game, GameError, Phase};
+use factory_core::state::{GameError, Phase};
+use factory_play::clock::Speed;
+use factory_play::ledger::StorageError;
+use factory_play::play::Catalog;
 
-use super::{Play, Session};
-use crate::clock::Speed;
+use super::Session;
+use crate::storage::Storage;
 use crate::storage::tests::TempFolder;
-use crate::storage::{Storage, StorageError};
 
 const SEED: u64 = 1;
 /// 起きるはずのことを待つ時間の上限。混んだ環境でも足りるように長くする。
@@ -25,8 +27,7 @@ const QUIET: Duration = Duration::from_millis(200);
 fn session() -> Session {
     let nowhere = std::env::temp_dir().join("simple-factory-flow-test-unused");
     let storage = Arc::new(Storage::open(&nowhere));
-    let configs = Difficulty::ALL.map(|level| GameConfig::embedded(level).unwrap());
-    Session::new(configs.into(), storage)
+    Session::new(Catalog::embedded().unwrap(), storage)
 }
 
 /// 1秒もかからずに決着する設定。
@@ -124,7 +125,10 @@ fn 難のクリアは_易と分けて記録する() {
     let storage = Arc::new(Storage::open(folder.path()));
     let mut hard = quick(GameConfig::embedded(Difficulty::Hard).unwrap());
     hard.balance.normal_speed = 5.0;
-    let session = Session::new(vec![quick_config(), hard], Arc::clone(&storage));
+    let session = Session::new(
+        Catalog::new(vec![quick_config(), hard]),
+        Arc::clone(&storage),
+    );
     let screen = start_stage(&session, "stage-1-hard");
     wait_for(&screen, |s| s.phase == Phase::Clear);
     let records = storage.records().unwrap();
@@ -133,31 +137,15 @@ fn 難のクリアは_易と分けて記録する() {
 }
 
 #[test]
-fn 過ぎた時間と速度の分だけ_ゲームが進む() {
-    let config = GameConfig::embedded(Difficulty::Easy).unwrap();
-    let normal = 1.5;
-    let mut play = Play::new(Game::new(&config, &stage(1), SEED).unwrap(), normal);
-    let mut run = |speed| {
-        play.speed = speed;
-        let before = play.game.snapshot().elapsed_seconds;
-        for _ in 0..20 {
-            play.advance(Duration::from_millis(100));
-        }
-        play.game.snapshot().elapsed_seconds - before
-    };
-    assert!((run(Speed::Normal) - 2.0 * normal).abs() < 0.05);
-    assert!((run(Speed::Double) - 4.0 * normal).abs() < 0.05);
-    assert_eq!(run(Speed::Paused), 0.0);
-    assert!((run(Speed::Normal) - 2.0 * normal).abs() < 0.05);
-}
-
-#[test]
 fn 設定の倍率の速さで_ゲームが進む() {
     let mut config = GameConfig::embedded(Difficulty::Easy).unwrap();
     // 混んだ環境でも見分けられるように、大きくする
     config.balance.normal_speed = 20.0;
     let nowhere = std::env::temp_dir().join("simple-factory-flow-test-unused");
-    let session = Session::new(vec![config], Arc::new(Storage::open(&nowhere)));
+    let session = Session::new(
+        Catalog::new(vec![config]),
+        Arc::new(Storage::open(&nowhere)),
+    );
     let started = Instant::now();
     let screen = start(&session);
     wait_for(&screen, |s| s.elapsed_seconds > 5.0);
@@ -298,7 +286,7 @@ fn ゲームを始めるまでは_操作を受け付けない() {
 fn クリアすると_画面に届く前に1回だけ記録する() {
     let folder = TempFolder::new();
     let storage = Arc::new(Storage::open(folder.path()));
-    let session = Session::new(vec![quick_config()], Arc::clone(&storage));
+    let session = Session::new(Catalog::new(vec![quick_config()]), Arc::clone(&storage));
     let clears = |records: &Records| records.stages.get(&stage(1)).copied();
     for count in 1..=2 {
         let (sender, screen) = mpsc::channel();
@@ -334,7 +322,7 @@ fn ゲームオーバーでは_記録しない() {
     let mut config = quick_config();
     config.initial_connections.clear();
     config.balance.overflow_duration = 0.1;
-    let session = Session::new(vec![config], Arc::clone(&storage));
+    let session = Session::new(Catalog::new(vec![config]), Arc::clone(&storage));
     let screen = start(&session);
     wait_for(&screen, |s| s.phase == Phase::GameOver);
     thread::sleep(QUIET);
@@ -347,7 +335,7 @@ fn 限界に挑戦してパンクすると_画面に届く前に_出荷数を1�
     let storage = Arc::new(Storage::open(folder.path()));
     let mut config = quick_config();
     config.balance.overflow_duration = 0.5;
-    let session = Session::new(vec![config], Arc::clone(&storage));
+    let session = Session::new(Catalog::new(vec![config]), Arc::clone(&storage));
     let (sender, screen) = mpsc::channel();
     let reader = Arc::clone(&storage);
     session
@@ -393,7 +381,7 @@ fn 記録を残せなくても_クリアを画面に送る() {
     let blocked = folder.path().join("file");
     std::fs::write(&blocked, "").unwrap();
     let storage = Arc::new(Storage::open(&blocked));
-    let session = Session::new(vec![quick_config()], Arc::clone(&storage));
+    let session = Session::new(Catalog::new(vec![quick_config()]), Arc::clone(&storage));
     wait_for(&start(&session), |s| s.phase == Phase::Clear);
     assert_eq!(storage.records(), Err(StorageError::SaveFailed));
 }

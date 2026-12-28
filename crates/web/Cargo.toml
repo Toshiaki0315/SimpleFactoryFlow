@@ -1,0 +1,23 @@
+[package]
+name = "factory-web"
+description = "Web 版の画面から、ゲームを呼ぶ窓口"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+# cdylib は WebAssembly、rlib はテストのため
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+factory-core = { path = "../core" }
+factory-play = { path = "../play" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# 変換の道具 wasm-bindgen と、同じ版でなければならない（scripts/wasm.sh）
+wasm-bindgen = "0.2"
+
+[lints]
+workspace = true

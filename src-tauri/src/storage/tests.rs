@@ -7,10 +7,22 @@ use std::thread;
 
 use factory_core::config::StageId;
 use factory_core::records::Records;
-use factory_core::step::TICK_SECONDS;
+use factory_play::ledger::{Change, StorageError};
 use serde_json::{Value, json};
 
-use super::{LOCK_WAIT, Storage, StorageError, parse, to_json};
+use super::{LOCK_WAIT, Storage};
+
+impl Storage {
+    fn add_clear(&self, stage: &StageId, seconds: f64) -> Result<(), StorageError> {
+        let stage = stage.clone();
+        self.add(Change::Clear { stage, seconds })
+    }
+
+    fn add_challenge(&self, stage: &StageId, shipped: u32) -> Result<(), StorageError> {
+        let stage = stage.clone();
+        self.add(Change::Challenge { stage, shipped })
+    }
+}
 
 /// テストごとの一時フォルダ。使い終わったら消える。
 pub struct TempFolder(PathBuf);
@@ -430,20 +442,6 @@ fn 遊んでいる間に記録のファイルがなくなったら_覚えてい�
 }
 
 #[test]
-fn 書いたタイムは_読み直しても変わらない() {
-    // 画面は、今回のタイムと読み直した最短が同じかを比べる
-    let changed: Vec<_> = (1..=60_000)
-        .map(|ticks| f64::from(ticks) * TICK_SECONDS)
-        .filter(|&seconds| {
-            let mut records = Records::default();
-            records.add_clear(&stage(1), seconds);
-            parse(&to_json(&records).unwrap()) != Some(records)
-        })
-        .collect();
-    assert_eq!(changed, Vec::<f64>::new());
-}
-
-#[test]
 fn 案内を見たことは_一度だけ書く() {
     let folder = TempFolder::new();
     let storage = folder.open();
@@ -452,17 +450,4 @@ fn 案内を見たことは_一度だけ書く() {
     fs::remove_file(folder.file()).unwrap();
     storage.mark_tutorial_seen().unwrap();
     assert_eq!(folder.names(), Vec::<String>::new());
-}
-
-#[test]
-fn 失敗の種類を_決めた形で伝える() {
-    for (error, kind) in [
-        (StorageError::ReadFailed, "read_failed"),
-        (StorageError::SaveFailed, "save_failed"),
-    ] {
-        assert_eq!(
-            serde_json::to_value(error).unwrap(),
-            json!({ "kind": kind })
-        );
-    }
 }

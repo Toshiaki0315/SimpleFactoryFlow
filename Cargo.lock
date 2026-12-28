@@ -727,6 +727,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "factory-play"
+version = "0.1.0"
+dependencies = [
+ "factory-core",
+ "serde",
+ "serde_json",
+ "ts-rs",
+]
+
+[[package]]
+name = "factory-web"
+version = "0.1.0"
+dependencies = [
+ "factory-core",
+ "factory-play",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2578,11 +2599,10 @@ name = "simple-factory-flow"
 version = "0.1.0"
 dependencies = [
  "factory-core",
- "serde",
+ "factory-play",
  "serde_json",
  "tauri",
  "tauri-build",
- "ts-rs",
 ]
 
 [[package]]
