@@ -1,0 +1,44 @@
+{
+  "stage-1": {
+    "feature": "工程の間が近い",
+    "initialPositions": {
+      "n1": { "x": 320, "y": 240 },
+      "n3": { "x": 510, "y": 220 },
+      "n4": { "x": 510, "y": 455 },
+      "n5": { "x": 700, "y": 335 },
+      "n6": { "x": 880, "y": 335 }
+    },
+    "spawnAreas": {
+      "SUPPLY": { "minX": 280, "maxX": 370, "minY": 120, "maxY": 560 },
+      "PROCESS": { "minX": 455, "maxX": 575, "minY": 120, "maxY": 560 },
+      "PACKING": { "minX": 645, "maxX": 755, "minY": 120, "maxY": 560 },
+      "SHIPPING": { "minX": 835, "maxX": 920, "minY": 120, "maxY": 560 }
+    }
+  },
+  "stage-2": {
+    "feature": "生産は上、梱包は下",
+    "initialPositions": {
+      "n1": { "x": 215, "y": 340 },
+      "n3": { "x": 440, "y": 200 },
+      "n4": { "x": 530, "y": 250 },
+      "n5": { "x": 730, "y": 470 },
+      "n6": { "x": 990, "y": 335 }
+    },
+    "spawnAreas": {
+      "SUPPLY": { "minX": 150, "maxX": 280, "minY": 120, "maxY": 560 },
+      "PROCESS": { "minX": 400, "maxX": 570, "minY": 120, "maxY": 300 },
+      "PACKING": { "minX": 650, "maxX": 810, "minY": 380, "maxY": 560 },
+      "SHIPPING": { "minX": 930, "maxX": 1050, "minY": 120, "maxY": 560 }
+    }
+  },
+  "stage-3": {
+    "feature": "梱包が多く、出荷は右下",
+    "initialPositions": {
+      "n6": { "x": 1010, "y": 460 }
+    },
+    "spawnAreas": {
+      "SHIPPING": { "minX": 930, "maxX": 1090, "minY": 360, "maxY": 560 }
+    },
+    "spawnWeights": { "PROCESS": 10, "PACKING": 40, "SHIPPING": 5 }
+  }
+}

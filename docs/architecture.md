@@ -33,7 +33,7 @@ SimpleFactoryFlow/
 │   ├── capabilities/
 │   ├── tauri.conf.json
 │   └── src/                # main, lib, commands, session, clock, storage, lock
-├── data/                   # balance.json, stages.json, hard-balance.json, hard-stages.json（include_str! で埋め込む）
+├── data/                   # balance.json, stages.json, stage-layouts.json と、難の hard-*.json（include_str! で埋め込む）
 ├── docs/
 └── prototype/              # JavaScript 版の参考実装
 ```
@@ -45,6 +45,7 @@ SimpleFactoryFlow/
 - 主な入口：`Game::new(config, stage_id, seed)`、`step()`、`connect(from, to)`、`remove(line_id)`、`choose_upgrade(id)`、`snapshot()`
 - 接続の可否は `check_connection(from, to)` だけで判定し、`connect` と初期ラインも同じ判定を通す。撤去中の区間は必要な残量を 0 とし、`connect` で撤去を取り消す
 - 過密を警告しているか（`warned`）と、出口のラインがないか（`stranded`）も Rust で判定し、スナップショットの `NodeView` に入れる。画面は、ゲージの値から判定し直さない
+- ステージの個性（仕様 7）は、`stage-layouts.json` に、共通の値と違うところだけを書く。`GameConfig::with_layouts` が読んで `Stage::layout` に持たせ、`Game::new` が、そのゲームの数値と最初のノードに重ねる。重ねた結果も、共通の値と同じ条件で検証する。`stages.json` に入れないのは、プロトタイプと同じ値に保つため
 - 次に出るノード（仕様 6.1）は、予告の時刻に `Game::next_spawn` へ決めておき、出るまで変えない。スナップショットでは、`nodes` に混ぜず `upcoming` で渡す。混ぜると、つなぐ相手や残量の目安に数えてしまうため
 - 手応え（仕様 5.5）は、起きた回数を Rust で数える（`NodeView` の `shipped` と `relieved`）。画面は、前に描いた状態から増えた分だけを短く見せる。回数は減らないため、途中の状態が届かなくても見落とさない。返る残量は、消える前のラインの `refund` で分かる
 - 操作の失敗は `Result<_, GameError>`。画面の日本語文言は TypeScript 側でエラー種別から決める
@@ -62,7 +63,7 @@ SimpleFactoryFlow/
 
 経過時間は 1/30 秒を足し合わせるため、小数の誤差がたまる。日付、過密、作業、送り出し、出現の時刻は `has_passed` で判定し、わずかな誤差を許して、1刻み遅れないようにする。
 
-プロトタイプでは 5 と 6 をノードごとに続けて行い、カイゼンの倍率と仕入れの間隔を小数2〜3桁に、出現の位置を整数に丸める（製品版は丸めない）。結果の細部は一致しなくてよいが、仕様書の規則と難易度の傾向は一致させる。ノードを出すときに、ほかのノードの見た目やラインとの重なりを避ける規則と、出る前の予告（仕様 6.1）、難易度の「難」は、製品版だけにある。
+プロトタイプでは 5 と 6 をノードごとに続けて行い、カイゼンの倍率と仕入れの間隔を小数2〜3桁に、出現の位置を整数に丸める（製品版は丸めない）。結果の細部は一致しなくてよいが、仕様書の規則と難易度の傾向は一致させる。ノードを出すときに、ほかのノードの見た目やラインとの重なりを避ける規則と、出る前の予告（仕様 6.1）、ステージの個性（仕様 7）、難易度の「難」は、製品版だけにある。
 
 ## 4. ゲームループ
 - 固定刻み 1/30 秒。速く進めるときは、1回あたりの刻みを増やす（刻み幅は変えない）

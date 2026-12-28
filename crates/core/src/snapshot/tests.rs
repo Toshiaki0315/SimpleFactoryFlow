@@ -34,6 +34,7 @@ fn 開始時の盤面とステージを写す() {
 
     assert_eq!(snapshot.stage.id, stage.id);
     assert_eq!(snapshot.stage.name, stage.name);
+    assert_eq!(snapshot.stage.feature.as_deref(), stage.feature());
     assert_eq!(snapshot.stage.target_shipped, stage.target_shipped);
     assert_eq!(snapshot.board.width, config.balance.world_width);
     assert_eq!(snapshot.board.height, config.balance.world_height);
@@ -52,8 +53,8 @@ fn 開始時の盤面とステージを写す() {
         .iter()
         .map(|n| (&n.id, n.kind, n.x, n.y, n.max_cap))
         .collect();
-    let expected: Vec<_> = config
-        .initial_nodes
+    let expected: Vec<_> = game
+        .nodes()
         .iter()
         .map(|n| (&n.id, n.kind, n.x, n.y, n.max_cap))
         .collect();
@@ -312,6 +313,7 @@ fn 画面に渡す名前は仕様書と同じ() {
             "stage": {
                 "id": stage.id.0,
                 "name": stage.name,
+                "feature": stage.feature(),
                 "targetShipped": stage.target_shipped,
                 "difficulty": "EASY",
                 "flow": ["SUPPLY", "PROCESS", "PACKING", "SHIPPING"],

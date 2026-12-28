@@ -104,7 +104,7 @@ export class Panel {
         if (detail !== undefined) {
           button.append(element("span", "", detail));
           // そのままでは、名前と説明が続けて読み上げられる
-          button.setAttribute("aria-label", `${label}、${detail}`);
+          button.setAttribute("aria-label", [label, ...detail.split("\n")].join("、"));
         }
         button.addEventListener("click", () => {
           this.#act(action);

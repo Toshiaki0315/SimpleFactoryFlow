@@ -94,6 +94,15 @@ test("説明のあるボタンは、名前と説明を区切って読み上げ�
   for (const button of others) expect(button.attributes.has("aria-label")).toBe(false);
 });
 
+test("行を分けた説明は、行ごとに区切って読み上げる", () => {
+  const [card] = content.cards;
+  if (!card) throw new Error("選択肢がない");
+  panel.show({ ...content, cards: [{ ...card, label: "1 町工場", detail: "目標 100個\n近い" }] });
+  const [button] = dialog.all("button");
+  expect(button?.attributes.get("aria-label")).toBe("1 町工場、目標 100個、近い");
+  expect(button?.textContent).toBe("1 町工場目標 100個\n近い");
+});
+
 test("説明がなければ、箇条書きを置かない", () => {
   panel.show(content);
   expect(dialog.all("ol")).toEqual([]);

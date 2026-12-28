@@ -57,13 +57,15 @@ pub struct Snapshot {
     pub overflowed_node: Option<NodeId>,
 }
 
-/// ステージの ID、名前、目標、難易度。
+/// ステージの ID、名前、特徴、目標、難易度。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct StageSummary {
     pub id: StageId,
     pub name: String,
+    /// ノードの並び方の、ひとことの特徴。
+    pub feature: Option<String>,
     /// 目標の出荷数。
     pub target_shipped: u32,
     pub difficulty: Difficulty,
@@ -152,6 +154,7 @@ impl StageSummary {
         Self {
             id: stage.id.clone(),
             name: stage.name.clone(),
+            feature: stage.feature().map(str::to_owned),
             target_shipped: stage.target_shipped,
             difficulty,
             flow: difficulty.flow().to_vec(),

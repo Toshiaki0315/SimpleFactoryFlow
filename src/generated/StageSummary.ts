@@ -4,9 +4,13 @@ import type { NodeKind } from "./NodeKind";
 import type { StageId } from "./StageId";
 
 /**
- * ステージの ID、名前、目標、難易度。
+ * ステージの ID、名前、特徴、目標、難易度。
  */
 export type StageSummary = { id: StageId, name: string, 
+/**
+ * ノードの並び方の、ひとことの特徴。
+ */
+feature: string | null, 
 /**
  * 目標の出荷数。
  */

@@ -22,7 +22,7 @@ export type Action =
 
 export interface Choice {
   readonly label: string;
-  /** 名前に添える説明。 */
+  /** 名前に添える説明。改行で行を分ける。 */
   readonly detail?: string;
   readonly action: Action;
 }
@@ -158,7 +158,9 @@ export function stagePanel(
     cards: choices.map((stage, index) => ({
       label: `${(index + 1).toString()} ${stage.name}`,
       detail:
-        `目標 ${stage.targetShipped.toString()}個` + (stage.id === playing ? "（やり直す）" : ""),
+        `目標 ${stage.targetShipped.toString()}個` +
+        (stage.id === playing ? "（やり直す）" : "") +
+        (stage.feature === null ? "" : `\n${stage.feature}`),
       action: { type: "start", stageId: stage.id },
     })),
     buttons: playing === undefined ? [] : [{ label: "ゲームに戻る", action: { type: "resume" } }],

@@ -9,6 +9,7 @@ export function stageOf(changes: Partial<StageSummary> = {}): StageSummary {
   return {
     id: "stage-1",
     name: "町工場",
+    feature: null,
     targetShipped: 100,
     difficulty: "EASY",
     flow: ["SUPPLY", "PROCESS", "PACKING", "SHIPPING"],

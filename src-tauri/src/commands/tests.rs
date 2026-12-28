@@ -90,7 +90,17 @@ fn ステージの一覧を返す() {
     let stages = Screen::open().call("list_stages", json!({})).unwrap();
     assert_eq!(stages.as_array().map(Vec::len), Some(6));
     let keys: Vec<_> = stages[0].as_object().unwrap().keys().collect();
-    assert_eq!(keys, ["difficulty", "flow", "id", "name", "targetShipped"]);
+    assert_eq!(
+        keys,
+        [
+            "difficulty",
+            "feature",
+            "flow",
+            "id",
+            "name",
+            "targetShipped"
+        ]
+    );
 }
 
 #[test]
@@ -118,7 +128,7 @@ fn 接続の候補を調べ_接続と撤去ができる() {
     let screen = Screen::open();
     screen.start();
     let candidates = screen.call("connection_candidates", json!({ "fromId": "n1" }));
-    assert_eq!(candidates, Ok(json!([{ "to": "n4", "cost": 11 }])));
+    assert_eq!(candidates, Ok(json!([{ "to": "n4", "cost": 9 }])));
 
     let arguments = json!({ "fromId": "n1", "toId": "n4" });
     let line = screen.call("connect_nodes", arguments.clone()).unwrap();

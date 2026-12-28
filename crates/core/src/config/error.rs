@@ -13,6 +13,19 @@ pub enum ConfigError {
     UnknownNode(NodeId),
 }
 
+impl ConfigError {
+    /// 不正な項目の名前に、それを含む項目 `parent` を添える。
+    pub(super) fn within(self, parent: &str) -> Self {
+        match self {
+            Self::Invalid { field, reason } => Self::Invalid {
+                field: format!("{parent}.{field}"),
+                reason,
+            },
+            other => other,
+        }
+    }
+}
+
 /// 条件を満たさなければ `ConfigError::Invalid` にする。
 pub(super) fn require(ok: bool, field: &str, reason: &'static str) -> Result<(), ConfigError> {
     if ok {

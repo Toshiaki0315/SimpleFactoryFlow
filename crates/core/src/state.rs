@@ -94,13 +94,18 @@ impl Game {
             .iter()
             .find(|stage| stage.id == *stage_id)
             .ok_or(GameError::UnknownStage)?;
+        let mut balance = config.balance.clone();
+        let mut initial_nodes = config.initial_nodes.clone();
+        if let Some(layout) = &stage.layout {
+            layout.apply(&mut balance, &mut initial_nodes);
+        }
         let mut game = Self {
-            balance: config.balance.clone(),
+            balance,
             difficulty: config.difficulty,
             stage: stage.clone(),
             phase: Phase::Playing,
             ticks: 0,
-            nodes: config.initial_nodes.iter().map(Node::from).collect(),
+            nodes: initial_nodes.iter().map(Node::from).collect(),
             lines: Vec::new(),
             conveyor_stock: config.balance.initial_conveyor_stock,
             max_connections: config.balance.initial_max_connections,

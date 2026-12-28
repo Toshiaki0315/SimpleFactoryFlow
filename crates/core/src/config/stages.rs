@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Balance;
 use super::error::{ConfigError, require, require_positive};
+use super::layout::Layout;
 use crate::node::{NodeId, NodeKind};
 
 /// ステージの ID。
@@ -20,6 +21,16 @@ pub struct Stage {
     pub target_shipped: u32,
     pub max_nodes: usize,
     pub supply_weekly_factor: f64,
+    /// ノードの並び方の個性。なければ、共通の並び方にする。
+    #[serde(skip)]
+    pub layout: Option<Layout>,
+}
+
+impl Stage {
+    /// 画面に示す、ひとことの特徴。
+    pub fn feature(&self) -> Option<&str> {
+        self.layout.as_ref().map(|layout| layout.feature.as_str())
+    }
 }
 
 /// 開始時から置かれているノード。

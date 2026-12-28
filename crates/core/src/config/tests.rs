@@ -1,11 +1,12 @@
 use serde_json::{Value, json};
 
 use super::{
-    BALANCE_JSON, ConfigError, GameConfig, HARD_BALANCE_JSON, HARD_STAGES_JSON, STAGES_JSON,
-    overlay,
+    BALANCE_JSON, ConfigError, GameConfig, HARD_BALANCE_JSON, HARD_STAGE_LAYOUTS_JSON,
+    HARD_STAGES_JSON, STAGE_LAYOUTS_JSON, STAGES_JSON, overlay,
 };
 use crate::difficulty::Difficulty;
 use crate::node::{NodeId, NodeKind};
+use crate::state::Game;
 
 fn parsed(text: &str) -> Value {
     serde_json::from_str(text).unwrap()
@@ -526,5 +527,171 @@ fn 重ねる数値が壊れていたら_ファイル名を添えて拒否する(
     assert!(
         error.to_string().starts_with("hard-stages.json を"),
         "{error}"
+    );
+}
+
+/// 易のステージに、`layouts` の個性を加える。
+fn with_layouts(layouts: &Value) -> Result<GameConfig, ConfigError> {
+    GameConfig::from_json(Difficulty::Easy, BALANCE_JSON, STAGES_JSON)
+        .unwrap()
+        .with_layouts("stage-layouts.json", &layouts.to_string())
+}
+
+/// `pointer` の値だけを差し替えた、易のステージの個性を読み込む。
+fn load_layouts(pointer: &str, value: Value) -> Result<GameConfig, ConfigError> {
+    with_layouts(&parsed(&replaced(STAGE_LAYOUTS_JSON, pointer, value)))
+}
+
+#[test]
+fn どのステージにも_ほかと違う個性がある() {
+    for difficulty in Difficulty::ALL {
+        let config = GameConfig::embedded(difficulty).unwrap();
+        let mut features = Vec::new();
+        let mut places = Vec::new();
+        for stage in &config.stages {
+            features.push(stage.feature().unwrap().to_owned());
+            let game = Game::new(&config, &stage.id, 1).unwrap();
+            let nodes = game.nodes().iter().map(|node| (node.x, node.y));
+            places.push(nodes.collect::<Vec<_>>());
+        }
+        for i in 0..config.stages.len() {
+            assert!(!features[..i].contains(&features[i]), "{features:?}");
+            assert!(!places[..i].contains(&places[i]), "{places:?}");
+        }
+    }
+}
+
+#[test]
+fn 最初のノードは_そのステージの出る範囲の中に_離れて並ぶ() {
+    for difficulty in Difficulty::ALL {
+        let config = GameConfig::embedded(difficulty).unwrap();
+        for stage in &config.stages {
+            let game = Game::new(&config, &stage.id, 1).unwrap();
+            for (i, node) in game.nodes().iter().enumerate() {
+                let area = game.balance.spawn_areas[&node.kind];
+                assert!(
+                    (area.min_x..=area.max_x).contains(&node.x)
+                        && (area.min_y..=area.max_y).contains(&node.y),
+                    "{:?} {:?}",
+                    stage.id,
+                    node.id
+                );
+                for other in &game.nodes()[..i] {
+                    let distance = node.distance_from(other.x, other.y);
+                    assert!(
+                        distance >= game.balance.spawn_min_distance,
+                        "{:?}",
+                        stage.id
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn 個性のないステージは_共通の値のままにする() {
+    let config = with_layouts(&json!({})).unwrap();
+    assert_eq!(config.stages[0].feature(), None);
+    let game = Game::new(&config, &config.stages[0].id, 1).unwrap();
+    assert_eq!(game.balance, config.balance);
+    assert_eq!(game.nodes()[0].x, config.initial_nodes[0].x);
+}
+
+#[test]
+fn 個性のどの数値も負なら拒否する() {
+    let pointers = number_pointers(&parsed(STAGE_LAYOUTS_JSON), "");
+    assert!(!pointers.is_empty());
+    assert_eq!(accepted(pointers, |p| load_layouts(p, json!(-1))), NONE);
+}
+
+#[test]
+fn 存在しないステージとノードの個性を拒否する() {
+    let feature = json!({ "feature": "名前の打ち間違い" });
+    assert_eq!(
+        invalid_field(with_layouts(&json!({ "stage-9": feature }))),
+        "stage-9"
+    );
+    let place = json!({ "x": 1, "y": 1 });
+    let layout = json!({ "feature": "広い", "initialPositions": { "n99": place } });
+    assert_eq!(
+        invalid_field(with_layouts(&json!({ "stage-1": layout }))),
+        "stage-1.initialPositions.n99"
+    );
+}
+
+#[test]
+fn 盤面の外に置く個性を拒否する() {
+    for (pointer, field) in [
+        (
+            "/stage-1/initialPositions/n1/x",
+            "stage-1.initialPositions.n1",
+        ),
+        (
+            "/stage-3/spawnAreas/SHIPPING/maxX",
+            "stage-3.spawnAreas.SHIPPING",
+        ),
+    ] {
+        assert_eq!(invalid_field(load_layouts(pointer, json!(1201))), field);
+    }
+}
+
+#[test]
+fn 出るノードを決められない個性を拒否する() {
+    let weights = json!({ "PROCESS": 0, "PACKING": 0, "SHIPPING": 0 });
+    assert_eq!(
+        invalid_field(load_layouts("/stage-3/spawnWeights", weights)),
+        "stage-3.spawnWeights"
+    );
+    // 易では通らない工程
+    assert_eq!(
+        invalid_field(load_layouts(
+            "/stage-3/spawnWeights",
+            json!({ "ASSEMBLY": 1 })
+        )),
+        "stage-3.spawnWeights"
+    );
+}
+
+#[test]
+fn 特徴の書かれていない個性を拒否する() {
+    assert_eq!(
+        invalid_field(load_layouts("/stage-1/feature", json!(""))),
+        "stage-1.feature"
+    );
+    assert!(with_layouts(&json!({ "stage-1": {} })).is_err());
+}
+
+#[test]
+fn 個性の知らない項目を拒否する() {
+    for pointer in [
+        "/stage-1",
+        "/stage-1/initialPositions/n1",
+        "/stage-1/spawnAreas/SUPPLY",
+        "/stage-3/spawnWeights",
+    ] {
+        let mut layouts = parsed(STAGE_LAYOUTS_JSON);
+        layouts.pointer_mut(pointer).unwrap()["typo"] = json!(1);
+        assert!(with_layouts(&layouts).is_err(), "{pointer}");
+    }
+}
+
+#[test]
+fn 個性のファイルが壊れていたら_ファイル名を添えて拒否する() {
+    let config = GameConfig::from_json(Difficulty::Easy, BALANCE_JSON, STAGES_JSON).unwrap();
+    let error = config.with_layouts("stage-layouts.json", "{").unwrap_err();
+    assert!(
+        error.to_string().starts_with("stage-layouts.json を"),
+        "{error}"
+    );
+}
+
+#[test]
+fn 難の個性は_難のステージにだけ重なる() {
+    let config = GameConfig::from_json(Difficulty::Easy, BALANCE_JSON, STAGES_JSON).unwrap();
+    assert!(
+        config
+            .with_layouts("hard-stage-layouts.json", HARD_STAGE_LAYOUTS_JSON)
+            .is_err()
     );
 }

@@ -45,6 +45,7 @@ pub fn game_of(difficulty: Difficulty, nodes: &[(&str, NodeKind, f64)]) -> Game 
     config.balance.node_spawn_interval_seconds = f64::INFINITY;
     config.balance.overflow_duration = f64::INFINITY;
     config.stages[0].target_shipped = u32::MAX;
+    config.stages[0].layout = None;
     config.initial_connections.clear();
     config.initial_nodes = nodes
         .iter()

@@ -1,16 +1,21 @@
 //! ゲームの数値とステージの読み込み。数値の正は `data/*.json`。
 //!
 //! 難は、易と違う数値だけを `hard-balance.json` に持つ。
+//! ステージの個性は、共通の値と違うところだけを `stage-layouts.json`（難は `hard-stage-layouts.json`）に持つ。
 
 mod balance;
 mod error;
+mod layout;
 mod stages;
+
+use std::collections::BTreeMap;
 
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 pub use balance::{Area, Balance};
 pub use error::ConfigError;
+pub use layout::Layout;
 pub use stages::{InitialConnection, InitialNode, Stage, StageId};
 
 use crate::difficulty::Difficulty;
@@ -18,8 +23,10 @@ use stages::StagesFile;
 
 const BALANCE_JSON: &str = include_str!("../../../data/balance.json");
 const STAGES_JSON: &str = include_str!("../../../data/stages.json");
+const STAGE_LAYOUTS_JSON: &str = include_str!("../../../data/stage-layouts.json");
 const HARD_BALANCE_JSON: &str = include_str!("../../../data/hard-balance.json");
 const HARD_STAGES_JSON: &str = include_str!("../../../data/hard-stages.json");
+const HARD_STAGE_LAYOUTS_JSON: &str = include_str!("../../../data/hard-stage-layouts.json");
 
 /// 1つの難易度の、検証済みの設定一式。
 #[derive(Debug, Clone, PartialEq)]
@@ -35,15 +42,35 @@ impl GameConfig {
     /// アプリに埋め込んだ `data/*.json` を読み込む。
     pub fn embedded(difficulty: Difficulty) -> Result<Self, ConfigError> {
         match difficulty {
-            Difficulty::Easy => Self::from_json(difficulty, BALANCE_JSON, STAGES_JSON),
+            Difficulty::Easy => Self::from_json(difficulty, BALANCE_JSON, STAGES_JSON)?
+                .with_layouts("stage-layouts.json", STAGE_LAYOUTS_JSON),
             Difficulty::Hard => {
                 let balance = overlay(BALANCE_JSON, HARD_BALANCE_JSON)?;
-                Self::from_json(difficulty, &balance, HARD_STAGES_JSON)
+                Self::from_json(difficulty, &balance, HARD_STAGES_JSON)?
+                    .with_layouts("hard-stage-layouts.json", HARD_STAGE_LAYOUTS_JSON)
             }
         }
     }
 
-    /// JSON を読み込み、不正な値があれば拒否する。
+    /// ステージごとの個性を加える。`text` は、ステージの ID ごとに `Layout` を書いた JSON。
+    pub fn with_layouts(mut self, file: &'static str, text: &str) -> Result<Self, ConfigError> {
+        for (id, layout) in parse::<BTreeMap<StageId, Layout>>(file, text)? {
+            let stage = self.stages.iter_mut().find(|stage| stage.id == id);
+            let Some(stage) = stage else {
+                return Err(ConfigError::Invalid {
+                    field: id.0,
+                    reason: "存在しないステージです",
+                });
+            };
+            layout
+                .validate(&self.balance, &self.initial_nodes, self.difficulty.flow())
+                .map_err(|error| error.within(&id.0))?;
+            stage.layout = Some(layout);
+        }
+        Ok(self)
+    }
+
+    /// JSON を読み込み、不正な値があれば拒否する。ステージの個性は加えない。
     pub fn from_json(
         difficulty: Difficulty,
         balance: &str,

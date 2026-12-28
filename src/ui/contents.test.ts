@@ -266,6 +266,17 @@ describe("ステージの選択", () => {
     ]);
   });
 
+  test("ノードの並び方の特徴があれば、目標の次の行に添える", () => {
+    const [near, apart] = [
+      stageOf({ feature: "工程の間が近い" }),
+      stageOf({ id: "stage-2", targetShipped: 250, feature: "生産は上、梱包は下" }),
+    ];
+    expect(stagePanel([near, apart], "EASY", "stage-2").cards.map((card) => card.detail)).toEqual([
+      "目標 100個\n工程の間が近い",
+      "目標 250個（やり直す）\n生産は上、梱包は下",
+    ]);
+  });
+
   test("難を選ぶと、難のステージを、1から番号を付けて並べる", () => {
     expect(stagePanel(stages, "HARD").cards).toMatchObject([
       { label: "1 町工場", action: { type: "start", stageId: "stage-1-hard" } },
