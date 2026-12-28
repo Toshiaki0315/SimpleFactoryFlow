@@ -5,28 +5,28 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use factory_core::config::{GameConfig, StageId};
+use factory_core::config::StageId;
 use factory_core::snapshot::{Snapshot, StageSummary};
-use factory_core::state::{Game, GameError, Phase};
+use factory_core::state::{Game, GameError};
 use factory_core::step::TICK_SECONDS;
+use factory_play::clock::Speed;
+use factory_play::play::{Catalog, Play};
 
-use crate::clock::{Clock, Speed};
 use crate::lock::lock;
 use crate::storage::Storage;
 
 /// アプリに1つだけ置く。同時に動くゲームは1つまで。
 pub struct Session {
-    /// 難易度ごとの設定。
-    configs: Vec<GameConfig>,
+    catalog: Catalog,
     storage: Arc<Storage>,
     current: Mutex<Option<GameLoop>>,
 }
 
 impl Session {
     /// クリアしたら `storage` に記録を残す。
-    pub fn new(configs: Vec<GameConfig>, storage: Arc<Storage>) -> Self {
+    pub fn new(catalog: Catalog, storage: Arc<Storage>) -> Self {
         Self {
-            configs,
+            catalog,
             storage,
             current: Mutex::new(None),
         }
@@ -34,10 +34,7 @@ impl Session {
 
     /// 選べるステージの一覧。難易度ごとにまとめて並べる。
     pub fn stages(&self) -> Vec<StageSummary> {
-        self.configs
-            .iter()
-            .flat_map(GameConfig::summaries)
-            .collect()
+        self.catalog.stages()
     }
 
     /// ゲームを1倍速で始める。前のゲームがあれば、ループごと終わらせる。
@@ -49,29 +46,20 @@ impl Session {
         seed: u64,
         send: impl FnMut(Snapshot) -> bool + Send + 'static,
     ) -> Result<(), GameError> {
-        let config = self
-            .configs
-            .iter()
-            .find(|config| config.stages.iter().any(|each| each.id == *stage))
-            .ok_or(GameError::UnknownStage)?;
-        let game = Game::new(config, stage, seed)?;
+        let play = self.catalog.start(stage, seed)?;
         // 同時に呼ばれても2つ動かないように、入れ替えが終わるまでロックを持つ
         let mut current = lock(&self.current);
         if let Some(previous) = current.take() {
             previous.stop();
         }
-        *current = Some(GameLoop::spawn(
-            Play::new(game, config.balance.normal_speed),
-            Arc::clone(&self.storage),
-            send,
-        ));
+        *current = Some(GameLoop::spawn(play, Arc::clone(&self.storage), send));
         Ok(())
     }
 
     /// 再生速度を変える。
     pub fn set_speed(&self, speed: Speed) -> Result<(), GameError> {
         self.with_play(|play| {
-            play.speed = speed;
+            play.set_speed(speed);
             Ok(())
         })
     }
@@ -81,7 +69,7 @@ impl Session {
         &self,
         operation: impl FnOnce(&mut Game) -> Result<T, GameError>,
     ) -> Result<T, GameError> {
-        self.with_play(|play| operation(&mut play.game))
+        self.with_play(|play| operation(play.game()))
     }
 
     fn with_play<T>(
@@ -91,45 +79,6 @@ impl Session {
         let current = lock(&self.current);
         let running = current.as_ref().ok_or(GameError::NotPlaying)?;
         operation(&mut lock(&running.play))
-    }
-}
-
-/// 記録に残す出来事。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Finish {
-    Cleared,
-    /// 限界に挑戦して、パンクした。
-    ChallengeEnded,
-}
-
-/// 1回分のゲームと、その進み方。
-struct Play {
-    game: Game,
-    clock: Clock,
-    speed: Speed,
-}
-
-impl Play {
-    fn new(game: Game, normal_speed: f64) -> Self {
-        Self {
-            game,
-            clock: Clock::new(normal_speed),
-            speed: Speed::Normal,
-        }
-    }
-
-    /// 実時間が `elapsed` だけ過ぎた分を進め、その間に起きた、記録に残す出来事を返す。
-    fn advance(&mut self, elapsed: Duration) -> Option<Finish> {
-        let before = self.game.phase();
-        for _ in 0..self.clock.ticks(elapsed, self.speed) {
-            self.game.step();
-        }
-        match self.game.phase() {
-            phase if phase == before => None,
-            Phase::Clear => Some(Finish::Cleared),
-            Phase::GameOver if self.game.is_challenging() => Some(Finish::ChallengeEnded),
-            _ => None,
-        }
     }
 }
 
@@ -174,19 +123,14 @@ fn run(
     let mut sent = None;
     loop {
         let now = Instant::now();
-        let (snapshot, finish) = {
+        let (snapshot, change) = {
             let mut play = lock(play);
-            let finish = play.advance(now - last);
-            (play.game.snapshot(), finish)
+            let change = play.advance(now - last);
+            (play.game().snapshot(), change)
         };
         last = now;
         // 結果が届いた画面が、すぐに記録を読めるように先に残す。失敗は、画面が記録を読むときに伝わる
-        let stage = &snapshot.stage.id;
-        let _ = match finish {
-            Some(Finish::Cleared) => storage.add_clear(stage, snapshot.elapsed_seconds),
-            Some(Finish::ChallengeEnded) => storage.add_challenge(stage, snapshot.shipped_count),
-            None => Ok(()),
-        };
+        let _ = change.map(|change| storage.add(change));
         // 送る間に操作を待たせないように、ロックを放してから送る
         if sent.as_ref() != Some(&snapshot) {
             if !send(snapshot.clone()) {

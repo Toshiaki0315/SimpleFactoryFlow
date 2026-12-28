@@ -1,0 +1,20 @@
+[package]
+name = "factory-play"
+description = "ゲームの進行と記録のうち、アプリと Web 版に共通の部分"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+factory-core = { path = "../core" }
+serde = { version = "1", features = ["derive"] }
+# 保存したタイムを、読み直しても変わらないようにする
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[dev-dependencies]
+ts-rs.workspace = true
+
+[lints]
+workspace = true

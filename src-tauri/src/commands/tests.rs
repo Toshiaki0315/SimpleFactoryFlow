@@ -2,8 +2,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
-use factory_core::config::GameConfig;
-use factory_core::difficulty::Difficulty;
+use factory_play::play::Catalog;
 use serde_json::{Value, json};
 use tauri::ipc::{CallbackFn, InvokeBody, InvokeResponseBody};
 use tauri::test::{
@@ -32,10 +31,9 @@ impl Screen {
         let (sender, snapshots) = mpsc::channel();
         let folder = TempFolder::new();
         let storage = Arc::new(Storage::open(folder.path()));
-        let configs = Difficulty::ALL.map(|level| GameConfig::embedded(level).unwrap());
         let app = mock_builder()
             .manage(Arc::clone(&storage))
-            .manage(Session::new(configs.into(), storage))
+            .manage(Session::new(Catalog::embedded().unwrap(), storage))
             .channel_interceptor(move |_, _, _, body| {
                 if let InvokeResponseBody::Json(text) = body {
                     let _ = sender.send(serde_json::from_str(text).unwrap());

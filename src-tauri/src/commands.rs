@@ -11,12 +11,13 @@ use factory_core::removal::Removal;
 use factory_core::snapshot::{Snapshot, StageSummary};
 use factory_core::state::{Game, GameError};
 use factory_core::upgrade::Upgrade;
+use factory_play::clock::Speed;
+use factory_play::ledger::StorageError;
 use tauri::ipc::{Channel, Invoke};
 use tauri::{Runtime, State};
 
-use crate::clock::Speed;
 use crate::session::Session;
-use crate::storage::{Storage, StorageError};
+use crate::storage::Storage;
 
 /// すべてのコマンドの受け口。
 pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static {

@@ -1,6 +1,8 @@
 import { expect, test } from "vitest";
 
 import ci from "../.github/workflows/ci.yml?raw";
+import cargoLock from "../Cargo.lock?raw";
+import readme from "../README.md?raw";
 import toolchain from "../rust-toolchain.toml?raw";
 
 // 版を固定しないと、コードを変えていないのに CI が失敗することがある
@@ -33,4 +35,13 @@ test("CI のどのジョブでも、使う道具と Node の版を固定する",
   const nodes = valuesOf("node-version");
   expect(nodes[0]).toMatch(new RegExp(`^${EXACT}$`));
   expect(new Set(nodes).size).toBe(1);
+});
+
+test("Web 版への変換に使うものを、版をそろえて入れる", () => {
+  expect(toolchain).toMatch(/^targets = \["wasm32-unknown-unknown"\]$/m);
+  // 変換の道具は、使っている部品と同じ版でなければ動かない
+  const version = /^name = "wasm-bindgen"\nversion = "(.+)"$/m.exec(cargoLock)?.[1];
+  expect(version).toMatch(new RegExp(`^${EXACT}$`));
+  const install = /cargo install wasm-bindgen-cli --version (\S+) --locked/.exec(readme);
+  expect(install?.[1]).toBe(version);
 });

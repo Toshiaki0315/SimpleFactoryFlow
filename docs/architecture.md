@@ -10,18 +10,19 @@ TypeScript（WebView）                     Rust
 
 - 状態の正は Rust にある。TypeScript は受け取ったスナップショットを描くだけ
 - ルールを `crates/core` に分けることで、ウィンドウなしで高速にテストできる
+- Web 版は、同じ `crates/core` を WebAssembly に変換し、ブラウザの中で動かす（8 を参照）。1〜7 は、断りのない限りアプリの説明
 
 ## 2. フォルダ構成（Phase 0 で作る形）
 ```text
 SimpleFactoryFlow/
-├── Cargo.toml              # workspace（crates/core, src-tauri）
+├── Cargo.toml              # workspace（crates/core, crates/play, crates/web, src-tauri）
 ├── rust-toolchain.toml     # Rust の版
 ├── package.json
 ├── index.html
 ├── src/                    # TypeScript
 │   ├── main.ts             # 起動と組み立てだけ
 │   ├── app.ts              # 表示と操作を Rust 側のゲームにつなぐ
-│   ├── bridge/             # invoke / Channel の窓口
+│   ├── bridge/             # game（Rust 側を呼ぶ窓口）、host（つなぐ先の形）、tauri（アプリ）、web と open-web（Web 版）
 │   ├── input/              # listen（ポインタ・キーの受け取り）、wiring（接続と撤去）、speed（再生速度）
 │   ├── view/               # board（座標変換）、camera（盤面の拡大と移動）、playback（補間）、scene（描く内容）、draw（Canvas）、icons（物資と工程の絵）、path（形をたどる部品）、screen（描画の繰り返し）、effects（手応えの表示）、trucks（集荷のトラック）、hit（当たり判定）
 │   ├── ui/                 # hud（上の帯）、difficulty（難易度の名前）、contents（各画面に出す内容）、panel（ダイアログ）、zoom（拡大縮小のボタン）、notice（お知らせ）、messages（エラーの文言）
@@ -29,10 +30,12 @@ SimpleFactoryFlow/
 ├── tests/                  # TypeScript のテストで使う部品
 ├── crates/core/            # パッケージ名は factory-core（Rust 標準の core と区別する）
 │   └── src/                # state, difficulty, node, item, line, removal, relief, dispatch, ending, challenge, calendar, step, spawn, upgrade, snapshot, records, config, rng
+├── crates/play/            # アプリと Web 版で共通の部分（factory-play）。clock, play（進行）, ledger（記録の足し合わせと形）
+├── crates/web/             # Web 版の窓口（factory-web）。WebAssembly に変換する
 ├── src-tauri/
 │   ├── capabilities/
 │   ├── tauri.conf.json
-│   └── src/                # main, lib, commands, session, clock, storage, lock
+│   └── src/                # main, lib, commands, session, storage, lock
 ├── data/                   # balance.json, stages.json, stage-layouts.json と、難の hard-*.json（include_str! で埋め込む）
 ├── docs/
 └── prototype/              # JavaScript 版の参考実装
@@ -68,6 +71,7 @@ SimpleFactoryFlow/
 
 ## 4. ゲームループ
 - 固定刻み 1/30 秒。速く進めるときは、1回あたりの刻みを増やす（刻み幅は変えない）
+- 実時間を刻みの数に直す `Clock`、決めた分だけ `step()` を呼んで決着を記録の変更に直す `Play` は、`crates/play` に置き、アプリと Web 版で同じものを使う
 - 1倍速の速さは `balance.json` の `normalSpeed` で決め、`Clock` が実時間に掛ける。`crates/core` の規則は、実時間を知らない。画面の `Playback` も同じ倍率で進むように、スナップショットで渡す
 - Rust のループが実時間をためて必要回数だけ `step()` を呼ぶ。遅れが 0.25 秒を超えた分は捨てる
 - 各回の終わりに、前回から変化があればスナップショットを Tauri v2 の `Channel` で送る。停止中も、配線を変えれば届く
@@ -125,7 +129,7 @@ SimpleFactoryFlow/
 
 ## 6. 保存
 - 場所：Tauri の `app_data_dir()` の `records.json`
-- 記録の更新（回数、最短時間、最多出荷数）は `crates/core` の `records`、ファイルの読み書きは `src-tauri` の `storage` が受け持つ
+- 記録の更新（回数、最短時間、最多出荷数）は `crates/core` の `records`、書けなかった変更を覚えて足すことと JSON の形は `crates/play` の `ledger`、ファイルの読み書きは `src-tauri` の `storage` が受け持つ
 - ゲームのループは、クリアや、限界に挑戦のパンクを画面に送る前に記録を残す。画面は、それが届いてから記録を読めば、今回の分も入っている。自己ベストを更新したかは、起動時や前のクリアで読んだ記録と比べて決める。最短が今回のタイムでなければ、同時に動く別のアプリが縮めたものなので、更新とは示さない。最多出荷数も同じように決める。タイムは、読み直しても末尾の桁まで変わらないようにする（`serde_json` の `float_roundtrip`）
 - 一時ファイル（`records.json.tmp`）に書いてから置き換える。途中で終了しても、前の記録が残る。一時ファイルは毎回新しく作る。同じ名前のファイルやリンクが先にあれば、開かずに取り除くため、リンク先のファイルを書き換えない
 - 記録は、使うたびにファイルを読み直す。書くときは、保存先のフォルダをロックして（`flock`）、読み直した内容に自分の変更だけを足す。同時に動くアプリが、互いの記録を消さない。1秒待ってもロックを取れなければ、保存できなかったものとして扱う
@@ -154,3 +158,17 @@ SimpleFactoryFlow/
 - 証明書を使わない簡易署名（アドホック署名）を付ける。付けないと、中身が署名と一致せず、壊れたアプリとして扱われるおそれがある。公証は受けないため、他の Mac では初回に Gatekeeper の警告が出る（開き方は README）
 - 配布物は `npm run dist` で作る。実行ファイルにビルドした人のパスを残さず、できたものを `scripts/verify-bundle.sh` で検査する。CI でも同じことをし、続けて `scripts/verify-launch.sh` で起動する
 - 部品のライセンス表示は、ビルドのたびに `scripts/licenses.mjs` が依存の一覧から作り、アプリの中に入れる。npm の部品は、部品が使う部品も含める。MIT で本文を同梱していない部品は、その旨と標準の文面を示し、著作権表示は作らない。ほかのライセンスで本文が見つからなければ、ビルドを失敗させる
+
+## 8. Web 版
+```text
+ブラウザの中
+src/bridge/web.ts（タイマー・localStorage）─→ crates/web（JSON の窓口）─→ crates/play ─→ crates/core
+```
+- 画面（`src/`）はアプリと同じものを使う。違うのは `src/bridge` のつなぐ先（`#host`）だけで、アプリは `tauri.ts`、Web 版（`vite --mode web`）は `open-web.ts` を選ぶ。どちらのビルドにも、もう一方の分は入らない
+- `crates/web` の `Host` は、コマンドの名前と引数をアプリと同じ形の JSON で受け、戻り値と断った理由も JSON で返す。ルールも、記録を直接書く口も持たない
+- 時刻、乱数、保存先は `crates/web` に持ち込まず、`web.ts` から渡す。シードは、始めるたびに `web.ts` が決める
+- 進行は、約 1/30 秒ごとのタイマーで、過ぎた実時間を `advance` に渡す。何刻み進めるかと、0.25 秒を超えた遅れを捨てることは、アプリと同じ `Clock` が決める
+- 記録は、localStorage の `simple-factory-flow.records` に、アプリと同じ形の JSON で残す。GitHub Pages では、同じ人のほかのページと保存先を共有するため、キーに名前を付ける。壊れていれば `simple-factory-flow.records.bak` に移す。移せなければ、元の中身を上書きしない
+- 読む、足す、書くを途切れずに続けて行うので、同じブラウザの別のタブが残した記録を消さない。ただし、localStorage にはロックがない。別のタブがちょうど同じ瞬間に書いたときまでは防げない
+- WebAssembly は最初に使うときに読み込む。失敗したら、画面の「もう一度」で読み直す
+- 変換は `scripts/wasm.sh` が行い、`target/web/` に置く。中のファイルどうしは相対の場所で読むので、サイトの途中の場所に置いても動く

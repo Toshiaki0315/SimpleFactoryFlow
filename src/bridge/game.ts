@@ -1,9 +1,9 @@
 /**
- * Rust 側のコマンドを呼ぶ窓口。
+ * Rust 側のコマンドを呼ぶ窓口。つなぐ先（`#host`）は、アプリと Web 版で違う（`vite.config.ts`）。
  *
  * 操作が断られたときは、Rust が返した `GameError` で失敗する。
  */
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { host } from "#host";
 
 import type { Candidate } from "../generated/Candidate";
 import type { LineId } from "../generated/LineId";
@@ -28,7 +28,7 @@ let latest: Receiver | undefined;
 
 /** 選べるステージの一覧を、表示する順に返す。 */
 export function listStages(): Promise<StageSummary[]> {
-  return invoke("list_stages");
+  return host.invoke("list_stages");
 }
 
 /**
@@ -43,15 +43,15 @@ export async function startGame(
   seed?: number,
 ): Promise<void> {
   const receiver: Receiver = { onSnapshot, missed: undefined };
-  const channel = new Channel<Snapshot>((snapshot) => {
+  const receive = (snapshot: Snapshot) => {
     // 送信済みだった前のゲームの分が、始めたあとに届くことがある
     if (receiver === latest) onSnapshot(snapshot);
     else receiver.missed = snapshot;
-  });
+  };
   const previous = latest;
   latest = receiver;
   try {
-    await invoke("start_game", { stageId, seed, onSnapshot: channel });
+    await host.start({ stageId, seed }, receive);
   } catch (error) {
     if (latest === receiver) latest = previous;
     throw error;
@@ -73,40 +73,40 @@ export function catchUp(): void {
 
 /** 再生速度を変える。0 は一時停止。 */
 export function setSpeed(speed: Speed): Promise<void> {
-  return invoke("set_speed", { speed });
+  return host.invoke("set_speed", { speed });
 }
 
 /** 接続できる相手と、必要な残量の一覧を返す。 */
 export function connectionCandidates(fromId: NodeId): Promise<Candidate[]> {
-  return invoke("connection_candidates", { fromId });
+  return host.invoke("connection_candidates", { fromId });
 }
 
 /** ラインを引く。撤去中の区間なら、撤去を取り消す。 */
 export function connectNodes(fromId: NodeId, toId: NodeId): Promise<LineId> {
-  return invoke("connect_nodes", { fromId, toId });
+  return host.invoke("connect_nodes", { fromId, toId });
 }
 
 /** ラインの撤去を指示し、その場で完了したか、流れ切るのを待つかを返す。 */
 export function removeLine(lineId: LineId): Promise<Removal> {
-  return invoke("remove_line", { lineId });
+  return host.invoke("remove_line", { lineId });
 }
 
 /** 週末のカイゼンを選び、次の週を始める。 */
 export function chooseUpgrade(upgradeId: Upgrade): Promise<void> {
-  return invoke("choose_upgrade", { upgradeId });
+  return host.invoke("choose_upgrade", { upgradeId });
 }
 
 /** クリアしたゲームをそのまま続け、限界に挑戦する。 */
 export function startChallenge(): Promise<void> {
-  return invoke("start_challenge");
+  return host.invoke("start_challenge");
 }
 
 /** 初回案内を見たことを残す。書けなければ、`StorageError` で失敗する。 */
 export function markTutorialSeen(): Promise<void> {
-  return invoke("mark_tutorial_seen");
+  return host.invoke("mark_tutorial_seen");
 }
 
 /** 保存してある記録を返す。書けていない記録があれば、`StorageError` で失敗する。 */
 export function loadRecords(): Promise<Records> {
-  return invoke("load_records");
+  return host.invoke("load_records");
 }

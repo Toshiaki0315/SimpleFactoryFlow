@@ -148,6 +148,23 @@ make dev
 npm run check
 ```
 
+## Web 版
+同じゲームを、手元のブラウザで動かします。まだ公開はしていません。
+```bash
+make web
+```
+ブラウザで `http://localhost:1421/` が開きます。対象は、パソコンの新しい Safari、Chrome、Edge、Firefox です。記録はブラウザの中に残り、アプリの記録とは分かれます。
+
+初めてのときは、Rust のルールをブラウザで動く形（WebAssembly）に変換する道具を入れます。版は `Cargo.lock` の `wasm-bindgen` と同じでなければ動きません。
+```bash
+cargo install wasm-bindgen-cli --version 0.2.131 --locked
+```
+
+| コマンド | 内容 |
+|---|---|
+| `npm run build:web` | 公開できる形のファイルを `dist-web/` に作る |
+| `npm run test:web` | 変換したものを、画面なしで動かして確かめる |
+
 ## 配布用のアプリを作る
 | コマンド | できるもの | 場所 |
 |---|---|---|
