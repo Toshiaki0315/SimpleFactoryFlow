@@ -35,7 +35,8 @@ pub struct Balance {
     pub upgrade_max_connections: u32,
     pub upgrade_belt_speed_multiplier: f64,
     pub upgrade_process_speed_multiplier: f64,
-    pub upgrade_shipping_speed_multiplier: f64,
+    /// 追加出荷トラックで増える、出荷1か所あたりのトラックの台数。
+    pub upgrade_trucks: u32,
     pub upgrade_max_cap: u32,
     pub default_max_cap: u32,
     pub shipping_max_cap: u32,
@@ -61,7 +62,14 @@ pub struct Balance {
     #[serde(default)]
     pub spawn_assembly_interval: Option<f64>,
     pub spawn_packing_interval: f64,
-    pub shipping_interval: f64,
+    /// トラックが1回に積める数。
+    pub truck_capacity: u32,
+    /// 出荷の能力を見積もるときの、積める数に対する、実際に積む数の割合。
+    pub truck_load_ratio: f64,
+    /// 1台のトラックが来る間隔。
+    pub truck_interval: f64,
+    /// 出荷1か所あたりの、最初のトラックの台数。
+    pub initial_trucks: u32,
     pub supply_interval_min: f64,
     /// 限界に挑戦の間の、仕入れの間隔の下限。
     pub challenge_supply_interval_min: f64,
@@ -90,7 +98,10 @@ impl Balance {
             ("spawnSupplyInterval", self.spawn_supply_interval),
             ("spawnProcessInterval", self.spawn_process_interval),
             ("spawnPackingInterval", self.spawn_packing_interval),
-            ("shippingInterval", self.shipping_interval),
+            ("truckCapacity", self.truck_capacity.into()),
+            ("truckLoadRatio", self.truck_load_ratio),
+            ("truckInterval", self.truck_interval),
+            ("initialTrucks", self.initial_trucks.into()),
             ("supplyIntervalMin", self.supply_interval_min),
             (
                 "challengeSupplyIntervalMin",
@@ -124,6 +135,12 @@ impl Balance {
             "減ったことを見分けられるように、1 未満の値が必要です",
         )?;
 
+        require(
+            self.truck_load_ratio <= 1.0,
+            "truckLoadRatio",
+            "積める数を超えないように、1 以下の値が必要です",
+        )?;
+
         for (field, value) in [
             (
                 "upgradeBeltSpeedMultiplier",
@@ -132,10 +149,6 @@ impl Balance {
             (
                 "upgradeProcessSpeedMultiplier",
                 self.upgrade_process_speed_multiplier,
-            ),
-            (
-                "upgradeShippingSpeedMultiplier",
-                self.upgrade_shipping_speed_multiplier,
             ),
         ] {
             require(

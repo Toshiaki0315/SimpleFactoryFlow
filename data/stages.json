@@ -60,8 +60,7 @@
       "type": "SHIPPING",
       "x": 1030,
       "y": 335,
-      "maxCap": 10,
-      "processInterval": 1.6
+      "maxCap": 10
     }
   ],
   "initialConnections": [

@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use super::{LineView, Snapshot};
+use super::{LineView, Snapshot, TruckView};
 use crate::config::GameConfig;
 use crate::difficulty::Difficulty;
 use crate::item::{InTransit, ItemKind};
@@ -158,7 +158,7 @@ fn カイゼンの効果の大きさを_設定から写す() {
     assert_eq!(
         serde_json::to_value(game.snapshot().offers).unwrap(),
         json!([
-            { "id": "extra_truck", "factor": balance.upgrade_shipping_speed_multiplier },
+            { "id": "extra_truck", "trucks": balance.upgrade_trucks },
             { "id": "buffer_expand", "cap": balance.upgrade_max_cap },
             {
                 "id": "process_boost",
@@ -254,37 +254,38 @@ fn 手応えを示すための数を写す() {
     let paid = stock - game.conveyor_stock();
     node_mut(&mut game, "s1").relieved = 2;
     node_mut(&mut game, "p1").shipped = 3;
-    node_mut(&mut game, "p1").emptied = 4;
     let snapshot = game.snapshot();
     let nodes = snapshot.nodes.iter();
-    let counts: Vec<_> = nodes.map(|n| (n.shipped, n.emptied, n.relieved)).collect();
-    assert_eq!(counts, [(0, 0, 2), (3, 4, 0)]);
+    let counts: Vec<_> = nodes.map(|n| (n.shipped, n.relieved)).collect();
+    assert_eq!(counts, [(0, 2), (3, 0)]);
     assert_eq!(line(&snapshot, "p1").refund, paid, "消費した分を全額返す");
 }
 
 #[test]
-fn 出荷すると空になるときだけ_最後の1個の作業の進み具合を写す() {
+fn トラックが次に来るまでの時間と_来た回数と_積んだ数を写す() {
     let mut game = game_with(&[("t1", Shipping, 0.0), ("k1", Packing, 100.0)]);
-    let shown = |game: &Game| game.snapshot().nodes[0].last_shipment;
-    assert_eq!(shown(&game), None, "出荷するものがない");
-    store(&mut game, "t1", 1);
-    store(&mut game, "k1", 1);
-    assert_eq!(shown(&game), Some(0.0));
-    run(&mut game, INTERVAL / 2.0);
-    assert!((shown(&game).unwrap() - 0.5).abs() < 1e-6);
-    assert_eq!(game.snapshot().nodes[1].last_shipment, None, "出荷ではない");
-    store(&mut game, "t1", 2);
-    assert_eq!(shown(&game), None, "次の1個を出荷しても、まだ残る");
-}
-
-#[test]
-fn 最後の1個の進み具合は_出荷の速さに合わせる() {
-    let mut game = game_with(&[("t1", Shipping, 0.0)]);
-    *game.work_speed.get_mut(Shipping) = 1.5;
-    store(&mut game, "t1", 1);
-    run(&mut game, INTERVAL / 2.0);
-    let shown = game.snapshot().nodes[0].last_shipment.unwrap();
-    assert!((shown - 0.75).abs() < 1e-6, "{shown}");
+    game.balance.truck_capacity = 4;
+    let shown = |game: &Game| game.snapshot().nodes[0].truck.unwrap();
+    assert_eq!(
+        shown(&game),
+        TruckView {
+            wait: INTERVAL,
+            pickups: 0,
+            loaded: 0
+        }
+    );
+    store(&mut game, "t1", 5);
+    run(&mut game, INTERVAL * 1.2);
+    let truck = shown(&game);
+    assert_eq!((truck.pickups, truck.loaded), (1, 4));
+    assert!((truck.wait - INTERVAL * 0.8).abs() < 1e-6, "{truck:?}");
+    // 2台なら、半分の間隔で来る
+    game.work_speed.shipping = 2.0;
+    assert!((shown(&game).wait - INTERVAL * 0.3).abs() < 1e-6);
+    // 間隔が縮んで、もう過ぎている
+    game.work_speed.shipping = 10.0;
+    assert_eq!(shown(&game).wait, 0.0);
+    assert_eq!(game.snapshot().nodes[1].truck, None, "出荷にだけ来る");
 }
 
 #[test]
@@ -360,8 +361,8 @@ fn 画面に渡す名前は仕様書と同じ() {
             "normalSpeed": game.balance.normal_speed,
             "beltSpeed": SPEED,
             "nodes": [
-                { "id": "s1", "kind": "SUPPLY", "x": 0.0, "y": 0.0, "items": [], "maxCap": CAP, "overflow": 0.0, "warned": false, "stranded": false, "shipped": 0, "emptied": 0, "lastShipment": null, "relieved": 0 },
-                { "id": "p1", "kind": "PROCESS", "x": 200.0, "y": 0.0, "items": ["raw"], "maxCap": CAP, "overflow": 0.0, "warned": false, "stranded": false, "shipped": 0, "emptied": 0, "lastShipment": null, "relieved": 0 },
+                { "id": "s1", "kind": "SUPPLY", "x": 0.0, "y": 0.0, "items": [], "maxCap": CAP, "overflow": 0.0, "warned": false, "stranded": false, "shipped": 0, "truck": null, "relieved": 0 },
+                { "id": "p1", "kind": "PROCESS", "x": 200.0, "y": 0.0, "items": ["raw"], "maxCap": CAP, "overflow": 0.0, "warned": false, "stranded": false, "shipped": 0, "truck": null, "relieved": 0 },
             ],
             "upcoming": null,
             "lines": [{

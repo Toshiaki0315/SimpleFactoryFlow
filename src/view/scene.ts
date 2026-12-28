@@ -12,7 +12,7 @@ import { lineAt, nodeAt } from "./hit";
 const ARROW_DISTANCE = NODE_RADIUS + 15;
 
 /** 保管中の物資を並べる間隔と、ノードの中心からの下がり、並べる数の上限。 */
-const STOCK_GAP = 10;
+export const STOCK_GAP = 10;
 export const STOCK_OFFSET = NODE_RADIUS + 15;
 const STOCK_SHOWN = 10;
 
@@ -158,16 +158,15 @@ export interface PulseShape extends Point {
   readonly progress: number;
 }
 
-/** 出荷のノードが空になるときに来る、集荷のトラック。位置は、着いたときの中心。 */
+/** 出荷のノードに来る、集荷のトラック。位置は、着いたときの中心。 */
 export interface TruckShape extends Point {
-  readonly node: NodeId;
   /** 着く場所からの離れ具合。0 で着いていて、1 で見えなくなる。 */
   readonly away: number;
-  /** 箱を積んでいるか。 */
-  readonly loaded: boolean;
-  /** 最後の箱を荷台へ移している間の、進み具合。移していなければ `undefined`。 */
+  /** 積んだ箱の数。荷台へ移している途中の箱も含める。 */
+  readonly loaded: number;
+  /** 箱を荷台へ移している間の、進み具合。移していなければ `undefined`。 */
   readonly loading: number | undefined;
-  /** 最後の箱を保管していた場所。 */
+  /** 箱を保管していた場所の中央。 */
   readonly from: Point;
 }
 
@@ -198,10 +197,6 @@ export function sceneOf(
   const nodes = new Map(snapshot.nodes.map((node) => [node.id, node]));
   const hovered = hoveredLine(snapshot, overlay);
   const branches = snapshot.lines.filter((line) => !line.draining);
-  // 荷台へ移している箱は、トラックと一緒に描く
-  const loading = new Set(
-    effects.trucks.filter((truck) => truck.loading !== undefined).map(({ node }) => node),
-  );
   const [lines, arrows, items]: [LineShape[], ArrowShape[], MovingShape[]] = [[], [], []];
   for (const line of snapshot.lines) {
     const [from, to] = [nodes.get(line.from), nodes.get(line.to)];
@@ -237,10 +232,7 @@ export function sceneOf(
     lines,
     arrows,
     items,
-    nodes: snapshot.nodes.map((node) => {
-      const shape = nodeShape(node, snapshot);
-      return loading.has(node.id) ? { ...shape, stock: [] } : shape;
-    }),
+    nodes: snapshot.nodes.map((node) => nodeShape(node, snapshot)),
     upcoming: upcomingShape(snapshot),
     ...dragShapes(snapshot, overlay),
     ...effects,

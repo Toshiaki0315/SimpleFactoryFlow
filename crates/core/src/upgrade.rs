@@ -86,7 +86,7 @@ impl Game {
                 }
             }
             Upgrade::ExtraTruck => {
-                self.work_speed.shipping *= balance.upgrade_shipping_speed_multiplier;
+                self.work_speed.shipping += f64::from(balance.upgrade_trucks);
             }
         }
     }

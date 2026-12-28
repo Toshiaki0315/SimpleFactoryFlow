@@ -89,7 +89,7 @@ impl Game {
             NodeKind::Process => balance.spawn_process_interval,
             NodeKind::Assembly => balance.spawn_assembly_interval?,
             NodeKind::Packing => balance.spawn_packing_interval,
-            NodeKind::Shipping => balance.shipping_interval,
+            NodeKind::Shipping => balance.truck_interval,
         };
         Some(Node::from(&InitialNode {
             id,
@@ -146,10 +146,16 @@ impl Game {
 
     /// その種類のノード全体が、1秒にこなす数。
     fn capacity(&self, kind: NodeKind) -> f64 {
+        let batch = match kind {
+            NodeKind::Shipping => {
+                f64::from(self.balance.truck_capacity) * self.balance.truck_load_ratio
+            }
+            _ => 1.0,
+        };
         self.nodes
             .iter()
             .filter(|node| node.kind == kind)
-            .map(|node| self.work_speed.get(kind) / node.interval)
+            .map(|node| batch * self.work_speed.get(kind) / node.interval)
             .sum()
     }
 

@@ -41,7 +41,7 @@ pub struct InitialNode {
     pub x: f64,
     pub y: f64,
     pub max_cap: u32,
-    /// 仕入れは作成の間隔、ほかの工程は加工の間隔（秒）。
+    /// 仕入れは作成の間隔、加工する工程は加工の間隔、出荷は1台のトラックが来る間隔（秒）。
     pub interval: f64,
 }
 
@@ -138,13 +138,16 @@ impl RawNode {
         flow: &[NodeKind],
     ) -> Result<InitialNode, ConfigError> {
         require(flow.contains(&self.kind), field, "通らない工程です")?;
-        let is_supply = self.kind == NodeKind::Supply;
-        let interval = match (is_supply, self.spawn_interval, self.process_interval) {
-            (true, Some(interval), None) | (false, None, Some(interval)) => interval,
+        let interval = match (self.kind, self.spawn_interval, self.process_interval) {
+            (NodeKind::Supply, Some(interval), None) => interval,
+            (NodeKind::Shipping, None, None) => balance.truck_interval,
+            (NodeKind::Process | NodeKind::Assembly | NodeKind::Packing, None, Some(interval)) => {
+                interval
+            }
             _ => {
                 return Err(ConfigError::Invalid {
                     field: field.to_owned(),
-                    reason: "仕入れには spawnInterval だけ、ほかの工程には processInterval だけが必要です",
+                    reason: "仕入れには spawnInterval だけ、加工する工程には processInterval だけが必要です。出荷には、どちらも書けません",
                 });
             }
         };

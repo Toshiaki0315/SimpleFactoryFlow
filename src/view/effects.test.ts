@@ -49,7 +49,7 @@ describe("出荷の「+1」", () => {
   });
 
   test("一度に増えた分は、まとめて出す", () => {
-    expect(after(shipped(4), shipped(6)).shapes.floats).toMatchObject([{ text: "+2" }]);
+    expect(after(shipped(4), shipped(10)).shapes.floats).toMatchObject([{ text: "+6" }]);
   });
 
   test("続けて出荷したら重ねず、前の表示と入れ替える", () => {
@@ -98,11 +98,11 @@ describe("線の効果の輪", () => {
 });
 
 describe("集荷のトラック", () => {
-  test("出荷して空になったノードから去り、見せ終えたら消える", () => {
-    const emptied = (count: number) =>
-      snapshotOf({ nodes: [nodeOf({ id: "t1", kind: "SHIPPING", emptied: count })] });
-    const effects = after(emptied(0), emptied(1));
-    expect(effects.shapes.trucks).toMatchObject([{ node: "t1", loaded: true }]);
+  test("集荷のあったノードから去り、見せ終えたら消える", () => {
+    const visited = (pickups: number) =>
+      snapshotOf({ nodes: [nodeOf({ truck: { wait: 8, pickups, loaded: 6 } })] });
+    const effects = after(visited(0), visited(1));
+    expect(effects.shapes.trucks).toMatchObject([{ away: 0, loaded: 6 }]);
     effects.advance(1);
     expect(effects.shapes.trucks).toEqual([]);
   });

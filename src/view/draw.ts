@@ -18,6 +18,7 @@ import type {
   TruckShape,
   UpcomingShape,
 } from "./scene";
+import { STOCK_GAP } from "./scene";
 
 type Context = CanvasRenderingContext2D;
 
@@ -82,11 +83,14 @@ const PULSE_SPREAD = 18;
 const FLOAT_RISE = 18;
 
 /** 集荷のトラックの、中心から縁までの長さと、消えるまでに走る長さ。 */
-const TRUCK_SIZE = 16;
+const TRUCK_SIZE = 22;
 const TRUCK_DRIVE = 80;
-/** 荷台に載せた箱の、トラックの中心からのずれと、大きさ。 */
-const CARGO_AT: Point = { x: -7, y: -4 };
-const CARGO_SIZE = 7;
+/** 荷台の箱の並べ方。左下の箱の、トラックの中心からのずれと、箱の間隔と、1段の数。 */
+const CARGO_AT: Point = { x: -18, y: -1 };
+const CARGO_GAP = 8.5;
+const CARGO_COLUMNS = 3;
+/** 1つの箱を荷台へ移すのにかける、全体に対する割合。残りの間に、順にずらして動かし始める。 */
+const CARGO_MOVE = 0.6;
 
 /** 強調した矢印が点滅する速さ（ラジアン／秒）。 */
 const BLINK_SPEED = 8;
@@ -260,25 +264,31 @@ function drawPulse(context: Context, { x, y, progress }: PulseShape, moving: boo
 /** 集荷のトラックと、荷台の箱を描く。動かさないときは、着く場所に描き、移す途中の箱も荷台に置く。 */
 function drawTruck(context: Context, truck: TruckShape, moving: boolean): void {
   const away = moving ? truck.away : 0;
-  const at = { x: truck.x + TRUCK_DRIVE * away, y: truck.y };
-  const cargo = { x: at.x + CARGO_AT.x, y: at.y + CARGO_AT.y };
+  const x = truck.x + TRUCK_DRIVE * away;
   context.save();
   // 前半は、はっきり見せる
   context.globalAlpha = Math.min(1, 2 * (1 - away));
   context.save();
-  context.translate(at.x, at.y);
+  context.translate(x, truck.y);
   drawFlatbed(context, TRUCK_SIZE);
   context.restore();
-  if (truck.loaded) drawItem(context, { ...cargo, kind: "packed" }, CARGO_SIZE);
-  if (truck.loading !== undefined) {
-    const ratio = moving ? truck.loading : 1;
+  const { from, loaded } = truck;
+  const loading = moving ? (truck.loading ?? 1) : 1;
+  for (let i = 0; i < loaded; i += 1) {
+    const start = (i / loaded) * (1 - CARGO_MOVE);
+    const ratio = Math.min(Math.max((loading - start) / CARGO_MOVE, 0), 1);
+    const row = Math.floor(i / CARGO_COLUMNS);
     const box: ItemShape = {
       kind: "packed",
-      x: between(truck.from.x, cargo.x, ratio),
+      x: between(
+        from.x + (i - (loaded - 1) / 2) * STOCK_GAP,
+        x + CARGO_AT.x + (i % CARGO_COLUMNS) * CARGO_GAP,
+        ratio,
+      ),
       // 荷台の下から潜り込まないように、先に高さを合わせる
-      y: between(truck.from.y, cargo.y, 1 - (1 - ratio) ** 2),
+      y: between(from.y, truck.y + CARGO_AT.y - row * CARGO_GAP, 1 - (1 - ratio) ** 2),
     };
-    drawItem(context, box, between(STOCK_SIZE, CARGO_SIZE, ratio));
+    drawItem(context, box, STOCK_SIZE);
   }
   context.restore();
 }

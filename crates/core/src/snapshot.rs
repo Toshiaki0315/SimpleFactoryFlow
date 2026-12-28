@@ -88,8 +88,8 @@ pub enum Offer {
     ProcessBoost { factor: f64, kinds: Vec<NodeKind> },
     /// すべてのノードの保管上限に足す数。
     BufferExpand { cap: u32 },
-    /// 出荷の速さに掛ける倍率。
-    ExtraTruck { factor: f64 },
+    /// すべての出荷に足す、トラックの台数。
+    ExtraTruck { trucks: u32 },
 }
 
 /// 盤面の大きさ（px）。
@@ -121,13 +121,22 @@ pub struct NodeView {
     pub stranded: bool,
     /// 出荷した数。
     pub shipped: u32,
-    /// 出荷して、保管数が 0 になった回数。
-    pub emptied: u32,
-    /// 最後の1個を出荷する作業の進み具合。1 で出荷し、保管数が 0 になる。
-    /// 出荷しても 0 にならなければ `None`。
-    pub last_shipment: Option<f64>,
+    /// 集荷のトラック。出荷でなければ `None`。
+    pub truck: Option<TruckView>,
     /// 引いたラインが効いて、滞留が減った回数。
     pub relieved: u32,
+}
+
+/// 出荷のノードに来る、集荷のトラック。
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct TruckView {
+    /// 次に来るまでの時間（秒）。
+    pub wait: f64,
+    /// これまでに来た回数。
+    pub pickups: u32,
+    /// 最後に来たときに積んだ数。
+    pub loaded: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -201,7 +210,7 @@ impl Offer {
                 cap: balance.upgrade_max_cap,
             },
             Upgrade::ExtraTruck => Self::ExtraTruck {
-                factor: balance.upgrade_shipping_speed_multiplier,
+                trucks: balance.upgrade_trucks,
             },
         }
     }
@@ -221,8 +230,11 @@ impl NodeView {
             warned: node.warned,
             stranded,
             shipped: node.shipped,
-            emptied: node.emptied,
-            last_shipment: node.last_shipment(speed),
+            truck: (node.kind == NodeKind::Shipping).then(|| TruckView {
+                wait: node.truck_wait(speed),
+                pickups: node.pickups,
+                loaded: node.loaded,
+            }),
             relieved: node.relieved,
         }
     }

@@ -158,7 +158,6 @@ fn balanceの0では困る値が0なら拒否する() {
         "stockUnitPixels",
         "upgradeBeltSpeedMultiplier",
         "upgradeProcessSpeedMultiplier",
-        "upgradeShippingSpeedMultiplier",
         "defaultMaxCap",
         "shippingMaxCap",
         "nodeSpawnIntervalSeconds",
@@ -167,7 +166,10 @@ fn balanceの0では困る値が0なら拒否する() {
         "spawnSupplyInterval",
         "spawnProcessInterval",
         "spawnPackingInterval",
-        "shippingInterval",
+        "truckCapacity",
+        "truckLoadRatio",
+        "truckInterval",
+        "initialTrucks",
         "supplyIntervalMin",
         "challengeSupplyIntervalMin",
     ]
@@ -208,6 +210,28 @@ fn ノードとステージのidの重複を拒否する() {
     assert_eq!(
         invalid_field(load_with_stages("/stages/1/id", json!("stage-1"))),
         "stages[1].id"
+    );
+}
+
+#[test]
+fn 出荷のノードの間隔は_トラックの間隔にし_個別には決めさせない() {
+    let config = GameConfig::embedded(Difficulty::Easy).unwrap();
+    let shipping = config
+        .initial_nodes
+        .iter()
+        .position(|n| n.kind == NodeKind::Shipping);
+    let index = shipping.unwrap();
+    assert_eq!(
+        config.initial_nodes[index].interval,
+        config.balance.truck_interval
+    );
+
+    let node = format!("/initialNodes/{index}");
+    let mut timed = parsed(STAGES_JSON).pointer(&node).unwrap().clone();
+    timed["processInterval"] = json!(1.0);
+    assert_eq!(
+        invalid_field(load_with_stages(&node, timed)),
+        format!("initialNodes[{index}]")
     );
 }
 
@@ -320,12 +344,18 @@ fn 強化のはずが遅くなる倍率を拒否する() {
     for field in [
         "upgradeBeltSpeedMultiplier",
         "upgradeProcessSpeedMultiplier",
-        "upgradeShippingSpeedMultiplier",
     ] {
         let load = |value| load_with_balance(&format!("/{field}"), json!(value));
         assert_eq!(invalid_field(load(0.99)), field);
         assert!(load(1.0).is_ok());
     }
+}
+
+#[test]
+fn 積める数より多く積む見積もりを拒否する() {
+    let load = |value| load_with_balance("/truckLoadRatio", json!(value));
+    assert_eq!(invalid_field(load(1.01)), "truckLoadRatio");
+    assert!(load(1.0).is_ok());
 }
 
 #[test]

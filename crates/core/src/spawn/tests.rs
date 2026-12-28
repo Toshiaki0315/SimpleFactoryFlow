@@ -280,6 +280,23 @@ fn 能力にはカイゼンの倍率を含める() {
     assert_eq!(possible_kinds(&game).len(), 4);
 }
 
+#[test]
+fn 出荷の能力には_トラックに積める数を含める() {
+    let mut game = factory(&[
+        (Supply, 1.0),
+        (Process, 0.5),
+        (Packing, 0.5),
+        (Shipping, 2.0),
+    ]);
+    game.balance.truck_capacity = 2;
+    assert_eq!(possible_kinds(&game), HashSet::from([Shipping]));
+    game.balance.truck_capacity = 3;
+    assert_eq!(possible_kinds(&game).len(), 4);
+    // 満載にならない分を割り引く
+    game.balance.truck_load_ratio = 0.7;
+    assert_eq!(possible_kinds(&game), HashSet::from([Shipping]));
+}
+
 /// `times` 回抽選して、種類ごとに出た回数を数える。
 fn count_kinds(game: &mut Game, times: usize) -> [usize; 4] {
     let drawn: Vec<_> = (0..times).filter_map(|_| game.draw_kind()).collect();
@@ -480,7 +497,7 @@ fn only(kind: NodeKind) -> Game {
     balance.spawn_supply_interval = 4.0;
     balance.spawn_process_interval = 3.0;
     balance.spawn_packing_interval = 2.0;
-    balance.shipping_interval = 1.0;
+    balance.truck_interval = 1.0;
     balance.default_max_cap = 6;
     balance.shipping_max_cap = 10;
     balance.upgrade_max_cap = 4;

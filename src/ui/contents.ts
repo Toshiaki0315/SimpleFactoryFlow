@@ -216,7 +216,10 @@ function describe(offer: Offer): { label: string; detail: string } {
         detail: `各ノードの保管上限 +${offer.cap.toString()}`,
       };
     case "extra_truck":
-      return { label: "追加出荷トラック", detail: `出荷の速さ ×${offer.factor.toString()}` };
+      return {
+        label: "追加出荷トラック",
+        detail: `どの出荷にも、トラック +${offer.trucks.toString()}台`,
+      };
   }
 }
 

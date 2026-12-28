@@ -84,7 +84,7 @@ pub struct Game {
     pub(crate) has_spawned: bool,
     /// カイゼンで上がった搬送の速さの倍率。
     pub(crate) belt_speed: f64,
-    /// カイゼンで上がった作業の速さの倍率。
+    /// カイゼンで上がった作業の速さの倍率。出荷は、1か所あたりのトラックの台数。
     pub(crate) work_speed: PerKind<f64>,
     /// カイゼンで増えた保管数の上限。以後に出るノードにも加える。
     pub(crate) bonus_cap: u32,
@@ -131,7 +131,7 @@ impl Game {
                 process: 1.0,
                 assembly: 1.0,
                 packing: 1.0,
-                shipping: 1.0,
+                shipping: config.balance.initial_trucks.into(),
             },
             bonus_cap: 0,
         };

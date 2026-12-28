@@ -238,15 +238,15 @@ describe("手応え", () => {
   });
 
   test("集荷のトラックは、再生速度に合わせて速く去る", () => {
-    const emptied = (count: number) =>
-      snapshotOf({ nodes: [nodeOf({ kind: "SHIPPING", emptied: count })] });
+    const visited = (pickups: number) =>
+      snapshotOf({ nodes: [nodeOf({ truck: { wait: 8, pickups, loaded: 0 } })] });
     const [slow, fast] = ([1, 2] as const).map((speed) => {
       const { element, calls } = fakeCanvas(1200, 772);
       const screen = new BoardScreen(element);
       screen.speed = speed;
-      screen.show(emptied(0));
+      screen.show(visited(0));
       nextFrame(1000);
-      screen.show(emptied(1));
+      screen.show(visited(1));
       nextFrame(1016);
       calls.length = 0;
       nextFrame(1200);

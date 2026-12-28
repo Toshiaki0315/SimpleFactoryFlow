@@ -20,7 +20,7 @@
   "upgradeMaxConnections": 4,
   "upgradeBeltSpeedMultiplier": 1.4,
   "upgradeProcessSpeedMultiplier": 1.25,
-  "upgradeShippingSpeedMultiplier": 1.5,
+  "upgradeTrucks": 1,
   "upgradeMaxCap": 4,
   "defaultMaxCap": 6,
   "shippingMaxCap": 10,
@@ -52,7 +52,10 @@
   "spawnSupplyInterval": 3.4,
   "spawnProcessInterval": 2.6,
   "spawnPackingInterval": 2.1,
-  "shippingInterval": 1.6,
+  "truckCapacity": 6,
+  "truckLoadRatio": 0.8,
+  "truckInterval": 8,
+  "initialTrucks": 1,
   "supplyIntervalMin": 1.4,
   "challengeSupplyIntervalMin": 0.2
 }

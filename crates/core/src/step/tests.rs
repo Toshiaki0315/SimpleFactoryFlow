@@ -82,33 +82,46 @@ fn 同時に加工するのは1個だけで_届いた順に進める() {
 
 #[test]
 fn 入力がない間は加工の時間を貯めない() {
-    for kind in [NodeKind::Process, NodeKind::Shipping] {
-        let mut game = game_with(&[("a", kind, 0.0)]);
-        node_mut(&mut game, "a").work_timer = INTERVAL / 2.0;
-        run(&mut game, LONG);
-        node_mut(&mut game, "a")
-            .input
-            .push_back(item(1, ItemKind::Raw));
-        run(&mut game, INTERVAL - MARGIN);
-        assert_eq!(node(&game, "a").input.len(), 1, "{kind:?}");
-        run(&mut game, 2.0 * MARGIN);
-        assert_eq!(node(&game, "a").input.len(), 0, "{kind:?}");
-    }
+    let mut game = game_with(&[("a", NodeKind::Process, 0.0)]);
+    node_mut(&mut game, "a").work_timer = INTERVAL / 2.0;
+    run(&mut game, LONG);
+    let raw = item(1, ItemKind::Raw);
+    node_mut(&mut game, "a").input.push_back(raw);
+    run(&mut game, INTERVAL - MARGIN);
+    assert_eq!(node(&game, "a").input.len(), 1);
+    run(&mut game, 2.0 * MARGIN);
+    assert_eq!(node(&game, "a").input.len(), 0);
 }
 
 #[test]
-fn 出荷は間隔ごとに箱を1個出荷する() {
+fn トラックは間隔ごとに来て_積める数まで_届いた順に積む() {
     let mut game = game_with(&[("t", NodeKind::Shipping, 0.0)]);
-    node_mut(&mut game, "t").input = [1, 2].map(|n| item(n, ItemKind::Packed)).into();
+    game.balance.truck_capacity = 3;
+    store(&mut game, "t", 5);
     run(&mut game, INTERVAL - MARGIN);
-    assert_eq!(game.shipped_count(), 0);
+    assert_eq!(game.shipped_count(), 0, "来るまでは出荷しない");
     run(&mut game, 2.0 * MARGIN);
-    assert_eq!(game.shipped_count(), 1);
-    assert_eq!(node(&game, "t").input, [item(2, ItemKind::Packed)]);
+    assert_eq!(game.shipped_count(), 3);
+    let rest = [3, 4].map(|n| item(n, ItemKind::Raw));
+    assert_eq!(node(&game, "t").input, rest, "残りは次を待つ");
     assert!(node(&game, "t").output.is_empty());
     run(&mut game, INTERVAL);
-    assert_eq!(game.shipped_count(), 2);
+    assert_eq!(game.shipped_count(), 5, "足りなくても、待たずに去る");
     assert_eq!(node(&game, "t").stored(), 0);
+}
+
+#[test]
+fn トラックは荷物がなくても_時間どおりに来る() {
+    let mut game = game_with(&[("t", NodeKind::Shipping, 0.0)]);
+    run(&mut game, INTERVAL * 3.0 + INTERVAL / 2.0);
+    let visits = |game: &Game| (node(game, "t").pickups, node(game, "t").loaded);
+    assert_eq!(visits(&game), (3, 0));
+    store(&mut game, "t", 1);
+    run(&mut game, INTERVAL / 2.0 - MARGIN);
+    assert_eq!(game.shipped_count(), 0);
+    run(&mut game, 2.0 * MARGIN);
+    assert_eq!(game.shipped_count(), 1, "届いてから数え直さない");
+    assert_eq!(visits(&game), (4, 1));
 }
 
 #[test]
@@ -125,26 +138,6 @@ fn 出荷した数を_ノードごとに数える() {
     let counts: Vec<u32> = game.nodes().iter().map(|node| node.shipped).collect();
     assert_eq!(counts, [2, 1, 0], "加工では数えない");
     assert_eq!(game.shipped_count(), 3);
-}
-
-#[test]
-fn 出荷して空になった回数を数える() {
-    let mut game = game_with(&[
-        ("t1", NodeKind::Shipping, 0.0),
-        ("k1", NodeKind::Packing, 100.0),
-    ]);
-    store(&mut game, "t1", 2);
-    store(&mut game, "k1", 1);
-    run(&mut game, INTERVAL);
-    assert_eq!(node(&game, "t1").emptied, 0, "まだ1個残っている");
-    run(&mut game, INTERVAL);
-    assert_eq!(node(&game, "t1").emptied, 1);
-    run(&mut game, INTERVAL);
-    assert_eq!(node(&game, "t1").emptied, 1, "空の間は数えない");
-    store(&mut game, "t1", 1);
-    run(&mut game, INTERVAL);
-    assert_eq!(node(&game, "t1").emptied, 2);
-    assert_eq!(node(&game, "k1").emptied, 0, "出荷だけを数える");
 }
 
 #[test]

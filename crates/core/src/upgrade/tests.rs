@@ -48,7 +48,7 @@ fn upgraded(nodes: &[(&str, NodeKind, f64)], upgrades: &[Upgrade]) -> Game {
     balance.upgrade_max_connections = 2;
     balance.upgrade_belt_speed_multiplier = 1.5;
     balance.upgrade_process_speed_multiplier = 2.0;
-    balance.upgrade_shipping_speed_multiplier = 3.0;
+    balance.upgrade_trucks = 2;
     balance.upgrade_max_cap = 4;
     for &upgrade in upgrades {
         game.phase = Phase::Upgrade;
@@ -166,8 +166,8 @@ fn 工程スピードupは生産と組立と梱包だけを速くする() {
 }
 
 #[test]
-fn 追加出荷トラックは出荷だけを速くする() {
-    for (times, fast) in [(0, 4), (1, 12), (2, 36)] {
+fn 追加出荷トラックは_トラックの台数だけ_出荷に来る回数を増やす() {
+    for (times, fast) in [(0, 4), (1, 12), (2, 20)] {
         let upgrades = vec![Upgrade::ExtraTruck; times];
         let made = NodeKind::ALL.map(|kind| throughput(kind, &upgrades));
         assert_eq!(made, [4, 4, 4, 4, fast], "{times}回");

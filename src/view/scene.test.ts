@@ -5,7 +5,7 @@ import type { ItemKind } from "../generated/ItemKind";
 import type { NodeKind } from "../generated/NodeKind";
 import type { Snapshot } from "../generated/Snapshot";
 import { NODE_RADIUS, type Point } from "./board";
-import { type Overlay, sceneOf, type TruckShape } from "./scene";
+import { type Overlay, sceneOf } from "./scene";
 
 const from = nodeOf({ id: "n1", x: 100, y: 100 });
 const right = nodeOf({ id: "n2", x: 500, y: 100 });
@@ -365,36 +365,5 @@ describe("操作の途中の様子", () => {
     expect(hovered({ ...board, phase: "CLEAR" }, { pointer })).toEqual([false]);
     const draining = snapshotOf({ nodes, lines: [lineOf({ draining: true })] });
     expect(hovered(draining, { pointer })).toEqual([false]);
-  });
-});
-
-describe("集荷のトラック", () => {
-  const shipping = nodeOf({ id: "t1", kind: "SHIPPING", items: ["packed"] });
-  const board = snapshotOf({ nodes: [shipping, nodeOf({ id: "t2", x: 500, items: ["packed"] })] });
-  const truck: TruckShape = {
-    node: "t1",
-    x: 250,
-    y: 306,
-    away: 0,
-    loaded: false,
-    loading: undefined,
-    from: { x: 200, y: 336 },
-  };
-  const stocks = (shape: TruckShape) =>
-    sceneOf(board, {}, { floats: [], pulses: [], trucks: [shape] }).nodes.map(({ stock }) => stock);
-
-  test("積む箱は、保管していた場所から動かす", () => {
-    const [stock] = stocks(truck);
-    expect(stock).toEqual([{ ...truck.from, kind: "packed" }]);
-  });
-
-  test("積んでいる間は、同じ箱を、保管中の物資に重ねて出さない", () => {
-    expect(stocks({ ...truck, loading: 0 }).map((stock) => stock.length)).toEqual([0, 1]);
-    const [node] = sceneOf(
-      board,
-      {},
-      { floats: [], pulses: [], trucks: [{ ...truck, loading: 0.5 }] },
-    ).nodes;
-    expect(node?.label, "出荷するまでは、数えたままにする").toBe("出荷 1/6");
   });
 });

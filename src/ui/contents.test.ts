@@ -26,7 +26,7 @@ test("プレイ中は、何も出さない", () => {
 describe("週末カイゼン", () => {
   const offers: Offer[] = [
     { id: "conveyor_stock", stock: 25, connections: 4 },
-    { id: "extra_truck", factor: 1.5 },
+    { id: "extra_truck", trucks: 1 },
     { id: "buffer_expand", cap: 4 },
   ];
 
@@ -42,7 +42,7 @@ describe("週末カイゼン", () => {
       },
       {
         label: "追加出荷トラック",
-        detail: "出荷の速さ ×1.5",
+        detail: "どの出荷にも、トラック +1台",
         action: { type: "upgrade", id: "extra_truck" },
       },
       {

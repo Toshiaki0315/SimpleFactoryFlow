@@ -2,31 +2,23 @@ import { describe, expect, test } from "vitest";
 
 import balance from "../../data/balance.json";
 import { nodeOf, snapshotOf } from "../../tests/snapshot";
-import type { NodeView } from "../generated/NodeView";
 import type { Snapshot } from "../generated/Snapshot";
 import type { Speed } from "../generated/Speed";
+import type { TruckView } from "../generated/TruckView";
 import { NODE_RADIUS } from "./board";
 import type { TruckShape } from "./scene";
 import { Trucks } from "./trucks";
 
+/** 次のトラックが、まだ来ない時間（秒）。 */
+const FAR = 5;
+
 /** 出荷ノード1つの盤面。 */
-function station(changes: Partial<NodeView> = {}): Snapshot {
-  return snapshotOf({ nodes: [nodeOf({ id: "t1", kind: "SHIPPING", ...changes })] });
-}
-
-/** 最後の1個の作業が、`progress` まで進んだ盤面。 */
-function last(progress: number, changes: Partial<NodeView> = {}): Snapshot {
-  return station({ items: ["packed"], lastShipment: progress, ...changes });
-}
-
-/** 1個より多く残っていて、次の出荷では空にならない盤面。 */
-function busy(shipped = 0): Snapshot {
-  return station({ items: ["packed", "packed"], shipped });
-}
-
-/** 出荷して空になった盤面。 */
-function empty(emptied: number, shipped = emptied): Snapshot {
-  return station({ emptied, shipped });
+function station(truck: Partial<TruckView>): Snapshot {
+  return snapshotOf({
+    nodes: [
+      nodeOf({ id: "t1", kind: "SHIPPING", truck: { wait: FAR, pickups: 0, loaded: 0, ...truck } }),
+    ],
+  });
 }
 
 /** 今見せているトラック。1台だけのはず。 */
@@ -37,43 +29,45 @@ function only(trucks: Trucks): TruckShape {
   return truck;
 }
 
-/** 作業を `from` から `to` まで、実時間の `seconds` 秒をかけて少しずつ進める。 */
-function work(trucks: Trucks, from: number, to: number, seconds: number): void {
-  const steps = 60;
+/** 集荷の時刻まで `from` 秒から `to` 秒のところまで、実時間どおりに少しずつ進める。 */
+function wait(trucks: Trucks, from: number, to: number, truck: Partial<TruckView> = {}): void {
+  const steps = Math.round((from - to) * 60);
   for (let i = 1; i <= steps; i += 1) {
-    trucks.push(last(from + ((to - from) * i) / steps));
-    trucks.advance(seconds / steps);
+    trucks.push(station({ ...truck, wait: from + ((to - from) * i) / steps }));
+    trucks.advance((from - to) / steps);
   }
 }
 
-/** 最後の1個の作業が、積み始める前まで進み、トラックが着いて待っているところ。 */
+/** 着いて、集荷の時刻を待っているところ。 */
 function docked(): Trucks {
   const trucks = new Trucks();
-  trucks.push(last(0));
-  work(trucks, 0, 0.65, 1);
+  wait(trucks, 1, 0.05);
+  return trucks;
+}
+
+/** `count` 個を積んだ直後。 */
+function picked(count: number): Trucks {
+  const trucks = docked();
+  trucks.push(station({ pickups: 1, loaded: count }));
   return trucks;
 }
 
 describe("来るところ", () => {
-  test("最後の1個でなければ、来ない", () => {
+  test("集荷の時刻が遠ければ、いない", () => {
     const trucks = new Trucks();
-    trucks.push(busy());
-    trucks.advance(1);
-    trucks.push(busy(1));
+    wait(trucks, FAR, FAR - 1);
     expect(trucks.shapes).toEqual([]);
   });
 
-  test("最後の1個の作業が進むと、空のまま右から近づき、ノードの右に着く", () => {
+  test("時刻が近づくと、空のまま右から来て、時刻の前にノードの右に着く", () => {
     const trucks = new Trucks();
-    trucks.push(last(0));
-    expect(trucks.shapes).toEqual([]);
     const aways: number[] = [];
-    for (let i = 0; i < 6; i += 1) {
-      work(trucks, i / 10, (i + 1) / 10, 0.2);
+    for (let left = 1; left > 0.1; left -= 0.1) {
+      wait(trucks, left, left - 0.1);
       aways.push(...trucks.shapes.map(({ away }) => away));
-      expect(trucks.shapes.some(({ loaded }) => loaded)).toBe(false);
+      expect(trucks.shapes.some(({ loaded }) => loaded > 0)).toBe(false);
     }
-    expect(aways.length).toBeGreaterThanOrEqual(4);
+    expect(aways.length).toBeGreaterThanOrEqual(5);
     expect(aways).toEqual([...aways].sort((a, b) => b - a));
     expect(aways.at(-1)).toBe(0);
     const { x, y } = only(trucks);
@@ -81,103 +75,130 @@ describe("来るところ", () => {
     expect(Math.abs(y - 300)).toBeLessThan(NODE_RADIUS);
   });
 
-  test("作業が止まっている間は、途中で止まる", () => {
+  test("ゲームが止まっている間は、途中で止まる", () => {
     const trucks = new Trucks();
-    trucks.push(last(0));
-    work(trucks, 0, 0.35, 1);
+    wait(trucks, 1, 0.5);
     const { away } = only(trucks);
     expect(away).toBeGreaterThan(0);
     expect(away).toBeLessThan(1);
+    trucks.push(station({ wait: 0.5 }));
     trucks.advance(5);
-    trucks.push(last(0.35));
-    expect(only(trucks).away).toBe(away);
+    expect(only(trucks).away).toBeCloseTo(away);
   });
 
-  test("ノードごとに来る", () => {
-    const both = (progress: number) =>
+  test("ゲームの進む速さに合わせて、同じ実時間をかけて近づく", () => {
+    const at = (normalSpeed: number, wait: number) => {
+      const trucks = new Trucks();
+      trucks.push({ ...station({ wait }), normalSpeed });
+      trucks.advance(1);
+      return only(trucks).away;
+    };
+    expect(at(2, 1)).toBe(at(1, 0.5));
+  });
+
+  test("出荷ごとに来る。ほかの工程には来ない", () => {
+    const truck = { wait: 0, pickups: 0, loaded: 0 };
+    const trucks = new Trucks();
+    trucks.push(
       snapshotOf({
         nodes: [
-          nodeOf({ id: "t1", lastShipment: progress }),
-          nodeOf({ id: "t2", x: 900, lastShipment: progress }),
+          nodeOf({ id: "t1", truck }),
+          nodeOf({ id: "t2", x: 900, truck }),
+          nodeOf({ id: "k", x: 600 }),
         ],
-      });
-    const trucks = new Trucks();
-    trucks.push(both(0.5));
+      }),
+    );
     trucks.advance(1);
-    expect(trucks.shapes.map(({ node }) => node)).toEqual(["t1", "t2"]);
+    expect(trucks.shapes.map(({ from }) => from.x)).toEqual([200, 900]);
   });
 });
 
-describe("積むところ", () => {
-  test("着いてから、作業の終わりに合わせて、最後の箱を荷台へ移す", () => {
-    const trucks = docked();
-    expect(only(trucks).loading).toBeUndefined();
-    work(trucks, 0.65, 0.85, 0.2);
-    const half = only(trucks).loading ?? NaN;
-    expect(half).toBeGreaterThan(0.3);
-    expect(half).toBeLessThan(0.7);
-    work(trucks, 0.85, 0.99, 0.2);
-    expect(only(trucks).loading).toBeGreaterThan(0.9);
-    expect(only(trucks)).toMatchObject({ away: 0, loaded: false });
+describe("積んで去るところ", () => {
+  test("時刻になったら、積んだ数の箱を荷台へ移す", () => {
+    const trucks = picked(4);
+    expect(only(trucks)).toMatchObject({ away: 0, loaded: 4, loading: 0 });
+    trucks.advance(0.2);
+    trucks.push(station({ pickups: 1, loaded: 4 }));
+    const { away, loading } = only(trucks);
+    expect(away).toBe(0);
+    expect(loading).toBeGreaterThan(0.2);
+    expect(loading).toBeLessThan(0.8);
   });
 
-  test("着く前には、積まない", () => {
-    const trucks = new Trucks();
-    trucks.push(last(0.9));
-    trucks.advance(0.05);
-    expect(only(trucks).away).toBeGreaterThan(0);
-    expect(only(trucks).loading).toBeUndefined();
-  });
-
-  test("途中で次の箱が届いたら、着いたまま待ち、空になるときに積む", () => {
-    const trucks = new Trucks();
-    trucks.push(last(0));
-    work(trucks, 0, 0.4, 0.4);
-    trucks.push(busy());
-    trucks.advance(1);
-    trucks.push(busy());
-    expect(only(trucks)).toMatchObject({ away: 0, loaded: false, loading: undefined });
-    trucks.advance(30);
-    trucks.push(busy(1));
-    expect(only(trucks), "待つ間に出荷した分は、荷台にある").toMatchObject({
-      away: 0,
-      loaded: true,
-    });
-    trucks.push(last(0.1, { shipped: 2 }));
-    expect(only(trucks), "近づき直さない").toMatchObject({ away: 0, loading: undefined });
-    trucks.push(last(0.85, { shipped: 2 }));
-    expect(only(trucks).loading).toBeGreaterThan(0);
-  });
-
-  test("積む途中で次の箱が届いたら、積むのをやめて待つ", () => {
-    const trucks = docked();
-    work(trucks, 0.65, 0.9, 0.2);
-    trucks.push(busy());
-    expect(only(trucks)).toMatchObject({ away: 0, loading: undefined });
-  });
-});
-
-describe("去るところ", () => {
-  test("空になったら、箱を積んで右へ去り、消える", () => {
-    const trucks = docked();
-    trucks.push(empty(1));
-    expect(only(trucks)).toMatchObject({ away: 0, loaded: true, loading: undefined });
-    const aways = [0.2, 0.2].map((seconds) => {
-      trucks.advance(seconds);
-      trucks.push(empty(1));
-      expect(only(trucks).loaded).toBe(true);
-      return only(trucks).away;
-    });
-    expect(aways[0]).toBeGreaterThan(0);
-    expect(aways[1]).toBeGreaterThan(aways[0] ?? NaN);
-    trucks.advance(0.6);
+  test("積み終えたら右へ去り、消える", () => {
+    const trucks = picked(4);
+    trucks.advance(0.5);
+    const start = only(trucks);
+    expect(start).toMatchObject({ loaded: 4, loading: undefined });
+    trucks.advance(0.2);
+    expect(only(trucks).away).toBeGreaterThan(start.away);
+    trucks.advance(0.5);
     expect(trucks.shapes).toEqual([]);
   });
 
+  test("箱がなければ、空のまま、すぐに去る", () => {
+    const trucks = picked(0);
+    trucks.advance(0.2);
+    expect(only(trucks)).toMatchObject({ loaded: 0, loading: undefined });
+    expect(only(trucks).away).toBeGreaterThan(0);
+    trucks.advance(0.4);
+    expect(trucks.shapes).toEqual([]);
+  });
+
+  test("箱が残っていても、届き続けても、待たずに去る", () => {
+    const trucks = picked(6);
+    const full = nodeOf({
+      id: "t1",
+      items: Array.from({ length: 10 }, () => "packed" as const),
+      truck: { wait: FAR, pickups: 1, loaded: 6 },
+    });
+    for (let i = 0; i < 70; i += 1) {
+      trucks.push(snapshotOf({ nodes: [full] }));
+      trucks.advance(1 / 60);
+    }
+    expect(trucks.shapes).toEqual([]);
+  });
+
+  test("来るところを見せる前に集荷があっても、積んで去る", () => {
+    const trucks = new Trucks();
+    trucks.push(station({}));
+    trucks.push(station({ pickups: 1, loaded: 2 }));
+    expect(only(trucks)).toMatchObject({ away: 0, loaded: 2 });
+  });
+
+  test("次のトラックは、前のトラックが消えてから来る", () => {
+    const trucks = picked(2);
+    const next = station({ pickups: 1, loaded: 2, wait: 0.1 });
+    trucks.push(next);
+    trucks.advance(0.6);
+    expect(only(trucks).loaded).toBe(2);
+    trucks.advance(0.5);
+    trucks.push(next);
+    trucks.advance(0.1);
+    expect(only(trucks)).toMatchObject({ loaded: 0 });
+    expect(only(trucks).away).toBeGreaterThan(0);
+  });
+
+  test("前のトラックが消える前にまた集荷があったら、積むところから見せ直す", () => {
+    const trucks = picked(2);
+    trucks.advance(0.7);
+    expect(only(trucks).away).toBeGreaterThan(0);
+    trucks.push(station({ pickups: 2, loaded: 3 }));
+    expect(only(trucks)).toMatchObject({ away: 0, loaded: 3, loading: 0 });
+  });
+
+  test("最初に届いた状態と、新しく出たノードでは、去るところを見せない", () => {
+    const trucks = new Trucks();
+    trucks.push(snapshotOf());
+    trucks.push(station({ pickups: 3, loaded: 2 }));
+    expect(trucks.shapes).toEqual([]);
+  });
+});
+
+describe("速さ", () => {
   test("再生速度に合わせて速く動き、停止中は1倍と同じ速さで去り終える", () => {
     const away = (speed: Speed) => {
-      const trucks = docked();
-      trucks.push(empty(1));
+      const trucks = picked(0);
       trucks.advance(0.2, speed);
       return only(trucks).away;
     };
@@ -185,59 +206,31 @@ describe("去るところ", () => {
     expect(away(0)).toBe(away(1));
   });
 
-  test("続けて届いても、2倍までなら、次のトラックが着いて積むところを見せられる", () => {
+  test("カイゼンで3台になっても、来て、積んで、去るところをすべて見せられる", () => {
+    const interval = balance.truckInterval / 3;
     for (const speed of [1, 2] as const) {
-      // 前の出荷のすぐあとに届き、休みなく作業が進む
-      const trucks = docked();
-      trucks.push(empty(1));
-      const seconds = balance.shippingInterval / balance.normalSpeed / speed;
-      const frames = Math.floor(seconds * 60);
-      for (let i = 1; i < frames; i += 1) {
+      const trucks = new Trucks();
+      const seen = { empty: false, docked: false, loading: false, leaving: false };
+      const step = (balance.normalSpeed * speed) / 60;
+      let pickups = 0;
+      for (let left = interval; pickups < 3; left -= step) {
+        if (left <= 0) {
+          pickups += 1;
+          left += interval;
+          expect(only(trucks), "時刻には着いている").toMatchObject({ away: 0, loaded: 0 });
+        }
+        const loaded = pickups > 0 ? balance.truckCapacity : 0;
+        const truck = { wait: left, pickups, loaded };
+        trucks.push({ ...station(truck), normalSpeed: balance.normalSpeed });
         trucks.advance(1 / 60, speed);
-        trucks.push(last(i / frames, { emptied: 1, shipped: 1 }));
+        for (const { away, loaded: boxes, loading } of trucks.shapes) {
+          seen.empty ||= boxes === 0 && away > 0;
+          seen.docked ||= boxes === 0 && away === 0;
+          seen.loading ||= loading !== undefined && loading > 0.5;
+          seen.leaving ||= boxes > 0 && away > 0.5;
+        }
       }
-      expect(only(trucks), `${speed.toString()}倍`).toMatchObject({ away: 0, loaded: false });
-      expect(only(trucks).loading).toBeGreaterThan(0.8);
+      expect(seen).toEqual({ empty: true, docked: true, loading: true, leaving: true });
     }
-  });
-
-  test("来るところを見せる前に空になっても、箱を積んで去る", () => {
-    const trucks = new Trucks();
-    trucks.push(empty(0));
-    trucks.push(empty(1));
-    expect(only(trucks)).toMatchObject({ away: 0, loaded: true });
-  });
-
-  test("次のトラックは、前のトラックが消えてから来る", () => {
-    const trucks = docked();
-    trucks.push(empty(1));
-    trucks.push(last(0.5, { emptied: 1, shipped: 1 }));
-    trucks.advance(0.3);
-    trucks.push(last(0.6, { emptied: 1, shipped: 1 }));
-    expect(only(trucks).loaded).toBe(true);
-    trucks.advance(0.5);
-    trucks.push(last(0.65, { emptied: 1, shipped: 1 }));
-    trucks.advance(0.1);
-    expect(only(trucks).loaded).toBe(false);
-    expect(only(trucks).away).toBeGreaterThan(0);
-  });
-
-  test("前のトラックが消える前にまた空になったら、去るところを見せ直す", () => {
-    const trucks = docked();
-    trucks.push(empty(1));
-    trucks.advance(0.4);
-    trucks.push(last(0.9, { emptied: 1, shipped: 1 }));
-    expect(only(trucks).away).toBeGreaterThan(0);
-    trucks.push(empty(2));
-    expect(only(trucks)).toMatchObject({ away: 0, loaded: true });
-    trucks.advance(1);
-    expect(trucks.shapes).toEqual([]);
-  });
-
-  test("最初に届いた状態と、新しく出たノードでは、去るところを見せない", () => {
-    const trucks = new Trucks();
-    trucks.push(snapshotOf());
-    trucks.push(empty(3));
-    expect(trucks.shapes).toEqual([]);
   });
 });

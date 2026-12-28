@@ -58,12 +58,16 @@ impl Game {
     fn work_nodes(&mut self) {
         for node in &mut self.nodes {
             let speed = *self.work_speed.get(node.kind);
-            if node.kind == NodeKind::Supply {
-                if node.supply(ItemId(self.next_item_id), speed) {
-                    self.next_item_id += 1;
+            match node.kind {
+                NodeKind::Supply => {
+                    if node.supply(ItemId(self.next_item_id), speed) {
+                        self.next_item_id += 1;
+                    }
                 }
-            } else if node.process(speed) {
-                self.shipped_count += 1;
+                NodeKind::Process | NodeKind::Assembly | NodeKind::Packing => node.process(speed),
+                NodeKind::Shipping => {
+                    self.shipped_count += node.ship(self.balance.truck_capacity, speed);
+                }
             }
         }
     }
@@ -81,33 +85,39 @@ impl Node {
         true
     }
 
-    /// 加工か出荷を1刻み進める。物資を出荷したら `true` を返す。
-    fn process(&mut self, speed: f64) -> bool {
+    /// 加工を1刻み進める。
+    fn process(&mut self, speed: f64) {
         if self.input.is_empty() {
             self.work_timer = 0.0;
-            return false;
+            return;
         }
         if !self.finish_work(speed) {
-            return false;
+            return;
         }
-        let done = self.input.pop_front();
-        match self.kind.product() {
-            Some(kind) => {
-                self.output.extend(done.map(|item| Item { kind, ..item }));
-                false
-            }
-            None => {
-                self.shipped += 1;
-                self.emptied += u32::from(self.input.is_empty());
-                true
-            }
-        }
+        let made = self.input.pop_front().zip(self.kind.product());
+        self.output
+            .extend(made.map(|(item, kind)| Item { kind, ..item }));
     }
 
-    /// 最後の1個を出荷する作業の進み具合。出荷しても保管数が 0 にならなければ `None`。
-    pub(crate) fn last_shipment(&self, speed: f64) -> Option<f64> {
-        let last = self.kind == NodeKind::Shipping && self.input.len() == 1;
-        last.then_some(self.work_timer * speed / self.interval)
+    /// 出荷を1刻み進める。トラックが来たら、`capacity` 個まで積み、積んだ数を返す。
+    ///
+    /// トラックは時間どおりに動くので、箱がない間も時間を進める。
+    fn ship(&mut self, capacity: u32, trucks: f64) -> u32 {
+        if !self.finish_work(trucks) {
+            return 0;
+        }
+        self.pickups += 1;
+        self.loaded = 0;
+        while self.loaded < capacity && self.input.pop_front().is_some() {
+            self.loaded += 1;
+        }
+        self.shipped += self.loaded;
+        self.loaded
+    }
+
+    /// トラックが次に来るまでの時間（秒）。
+    pub(crate) fn truck_wait(&self, trucks: f64) -> f64 {
+        (self.interval / trucks - self.work_timer).max(0.0)
     }
 
     /// 作業の時間を1刻み進め、1個分が終わったら `true` を返す。

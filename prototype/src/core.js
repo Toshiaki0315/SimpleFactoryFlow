@@ -69,7 +69,7 @@
     UPGRADE_MAX_CONNECTIONS: 4,
     UPGRADE_BELT_SPEED_MULTIPLIER: 1.4,
     UPGRADE_PROCESS_SPEED_MULTIPLIER: 1.25,
-    UPGRADE_SHIPPING_SPEED_MULTIPLIER: 1.5,
+    UPGRADE_TRUCKS: 1, // 製品版だけで使う
     UPGRADE_MAX_CAP: 4,
     DEFAULT_MAX_CAP: 6,
     SHIPPING_MAX_CAP: 10,
@@ -98,10 +98,17 @@
     SPAWN_SUPPLY_INTERVAL: 3.4,
     SPAWN_PROCESS_INTERVAL: 2.6,
     SPAWN_PACKING_INTERVAL: 2.1,
-    SHIPPING_INTERVAL: 1.6,
+    TRUCK_CAPACITY: 6, // 製品版だけで使う
+    TRUCK_LOAD_RATIO: 0.8, // 製品版だけで使う
+    TRUCK_INTERVAL: 8, // 製品版だけで使う
+    INITIAL_TRUCKS: 1, // 製品版だけで使う
     SUPPLY_INTERVAL_MIN: 1.4,
     CHALLENGE_SUPPLY_INTERVAL_MIN: 0.2, // 製品版だけで使う
   };
+
+  // プロトタイプだけで使う。製品版の出荷は、トラックの定期便に変えた（仕様 5.5）
+  const SHIPPING_INTERVAL = 1.6;
+  const UPGRADE_SHIPPING_SPEED_MULTIPLIER = 1.5;
 
   const STAGES = [
     { id: "stage-1", name: "町工場", targetShipped: 100, maxNodes: 10, supplyWeeklyFactor: 0.95 },
@@ -132,7 +139,7 @@
       id: "extra_truck",
       badge: "SHIPPING",
       title: "追加出荷トラック",
-      detail: "出荷ノードの処理速度が " + CONFIG.UPGRADE_SHIPPING_SPEED_MULTIPLIER + " 倍になります。",
+      detail: "出荷ノードの処理速度が " + UPGRADE_SHIPPING_SPEED_MULTIPLIER + " 倍になります。",
     },
   ];
 
@@ -176,7 +183,7 @@
       createNode({ id: "n3", type: NODE_TYPES.PROCESS, x: 460, y: 220, processInterval: 2.9 }),
       createNode({ id: "n4", type: NODE_TYPES.PROCESS, x: 460, y: 455, processInterval: 2.4 }),
       createNode({ id: "n5", type: NODE_TYPES.PACKING, x: 755, y: 335, processInterval: 1.9 }),
-      createNode({ id: "n6", type: NODE_TYPES.SHIPPING, x: 1030, y: 335, processInterval: CONFIG.SHIPPING_INTERVAL }),
+      createNode({ id: "n6", type: NODE_TYPES.SHIPPING, x: 1030, y: 335, processInterval: SHIPPING_INTERVAL }),
     ];
 
     const state = {
@@ -558,7 +565,7 @@
         state.nodes[i].maxCap += CONFIG.UPGRADE_MAX_CAP;
       }
     } else if (upgradeId === "extra_truck") {
-      state.shippingSpeedMultiplier = Number((state.shippingSpeedMultiplier * CONFIG.UPGRADE_SHIPPING_SPEED_MULTIPLIER).toFixed(2));
+      state.shippingSpeedMultiplier = Number((state.shippingSpeedMultiplier * UPGRADE_SHIPPING_SPEED_MULTIPLIER).toFixed(2));
     } else {
       return { ok: false, reason: "不明なアップグレードIDです。" };
     }
@@ -654,7 +661,7 @@
           : type === NODE_TYPES.PACKING
           ? CONFIG.SPAWN_PACKING_INTERVAL
           : type === NODE_TYPES.SHIPPING
-          ? CONFIG.SHIPPING_INTERVAL
+          ? SHIPPING_INTERVAL
           : 0,
     });
     node.pulseAge = 0;
