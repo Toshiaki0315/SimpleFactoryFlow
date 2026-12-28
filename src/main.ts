@@ -20,6 +20,7 @@ const app = new App({
     week: part("week", HTMLElement),
     days: part("days", HTMLElement),
     clock: part("clock", HTMLElement),
+    goal: part("goal", HTMLElement),
     shipped: part("shipped", HTMLElement),
     stock: part("stock", HTMLElement),
     belt: part("belt", HTMLElement),

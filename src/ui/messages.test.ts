@@ -22,6 +22,7 @@ describe("断られた理由の文", () => {
       "unknown_stage",
       "not_playing",
       "not_upgrading",
+      "not_cleared",
       "not_offered",
       "unknown_node",
       "unknown_line",

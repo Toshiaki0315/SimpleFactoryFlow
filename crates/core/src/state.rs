@@ -33,6 +33,8 @@ pub enum GameError {
     NotPlaying,
     /// 週末カイゼンの選択中ではない。
     NotUpgrading,
+    /// クリアしたところではない。
+    NotCleared,
     /// 提示していないカイゼン。
     NotOffered,
     UnknownNode,
@@ -58,6 +60,8 @@ pub struct Game {
     pub(crate) difficulty: Difficulty,
     pub(crate) stage: Stage,
     pub(crate) phase: Phase,
+    /// クリアのあと、限界に挑戦しているか。
+    pub(crate) challenging: bool,
     /// 開始してから進めた刻みの数。
     pub(crate) ticks: u64,
     pub(crate) nodes: Vec<Node>,
@@ -104,6 +108,7 @@ impl Game {
             difficulty: config.difficulty,
             stage: stage.clone(),
             phase: Phase::Playing,
+            challenging: false,
             ticks: 0,
             nodes: initial_nodes.iter().map(Node::from).collect(),
             lines: Vec::new(),

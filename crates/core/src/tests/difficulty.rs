@@ -47,13 +47,19 @@ impl Player {
     /// 決着するか時間切れになるまで遊び、最後の状態とかかった秒数を返す。
     fn play(self, config: &GameConfig, stage: usize, seed: u64) -> (Game, f64) {
         let mut game = Game::new(config, &config.stages[stage].id, seed).unwrap();
+        let seconds = self.finish(&mut game, TIME_LIMIT);
+        (game, seconds)
+    }
+
+    /// 決着するか `limit` 秒が過ぎるまで遊び、かかった秒数を返す。
+    fn finish(self, game: &mut Game, limit: f64) -> f64 {
         let mut seconds = 0.0;
         let mut wait = 0.0;
-        while seconds < TIME_LIMIT {
+        while seconds < limit {
             match game.phase() {
                 Phase::Playing => {}
                 Phase::Upgrade => {
-                    let upgrade = self.pick(&game);
+                    let upgrade = self.pick(game);
                     game.choose_upgrade(upgrade).unwrap();
                     continue;
                 }
@@ -64,10 +70,10 @@ impl Player {
             wait -= TICK_SECONDS;
             if let Some(interval) = self.interval.filter(|_| wait <= 0.0) {
                 wait = interval;
-                act(&mut game);
+                act(game);
             }
         }
-        (game, seconds)
+        seconds
     }
 
     fn pick(self, game: &Game) -> Upgrade {
@@ -224,6 +230,39 @@ fn 難易度_放置すると全ステージで必ずゲームオーバーにな�
         for games in play_all(difficulty, IDLE) {
             assert_eq!(count_phase(&games, Phase::GameOver), SEEDS);
         }
+    }
+}
+
+/// 限界に挑戦のゲームが、終わったとみなせるまでに待つ、クリアからの時間（秒）。
+const CHALLENGE_LIMIT: f64 = 4500.0;
+
+#[test]
+fn 難易度_限界に挑戦は_必ずパンクで終わる() {
+    // ふだんの下限のままだと終わらないことがある打ち方
+    let player = Player {
+        name: "3秒に1手",
+        interval: Some(3.0),
+        boosts: true,
+    };
+    for difficulty in Difficulty::ALL {
+        let config = GameConfig::embedded(difficulty).unwrap();
+        thread::scope(|scope| {
+            for stage in 0..config.stages.len() {
+                for seed in 0..4 {
+                    let config = &config;
+                    scope.spawn(move || {
+                        let (mut game, _) = player.play(config, stage, 1000 + seed * 7331);
+                        if game.phase() != Phase::Clear {
+                            return;
+                        }
+                        game.start_challenge().unwrap();
+                        let seconds = player.finish(&mut game, CHALLENGE_LIMIT);
+                        assert_eq!(game.phase(), Phase::GameOver, "{seconds} 秒");
+                        assert!(game.shipped_count() >= config.stages[stage].target_shipped);
+                    });
+                }
+            }
+        });
     }
 }
 

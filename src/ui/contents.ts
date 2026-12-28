@@ -10,11 +10,13 @@ import type { StageSummary } from "../generated/StageSummary";
 import type { Upgrade } from "../generated/Upgrade";
 import { NODE_NAMES } from "../view/scene";
 import { DIFFICULTIES, stageTitle } from "./difficulty";
+import { countText, shippedText } from "./shipped";
 
 /** 画面のボタンで行うこと。 */
 export type Action =
   | { readonly type: "upgrade"; readonly id: Upgrade }
   | { readonly type: "start"; readonly stageId: StageId }
+  | { readonly type: "challenge" }
   | { readonly type: "stages" }
   | { readonly type: "difficulty"; readonly difficulty: Difficulty }
   | { readonly type: "open" }
@@ -77,15 +79,22 @@ export interface RecordChange {
   readonly after: StageRecord;
 }
 
+/** 今のステージの、限界に挑戦の最多出荷数。初めての挑戦なら、前の記録はない。 */
+export interface ChallengeChange {
+  readonly before: number | undefined;
+  readonly after: number;
+}
+
 /**
  * ゲームの進行状態に応じて出す内容を決める。プレイ中は `undefined`。
  *
- * `change` はクリアの画面で使う。なければ、自己ベストを出さない。
+ * `change` と `challenge` は結果の画面で使う。なければ、その記録を出さない。
  */
 export function phasePanel(
   snapshot: Snapshot,
   stages: readonly StageSummary[],
   change?: RecordChange,
+  challenge?: ChallengeChange,
 ): PanelContent | undefined {
   switch (snapshot.phase) {
     case "PLAYING":
@@ -93,9 +102,9 @@ export function phasePanel(
     case "UPGRADE":
       return upgradePanel(snapshot);
     case "CLEAR":
-      return clearPanel(snapshot, stages, change);
+      return clearPanel(snapshot, stages, change, challenge);
     case "GAMEOVER":
-      return gameOverPanel(snapshot, stages);
+      return gameOverPanel(snapshot, stages, challenge);
   }
 }
 
@@ -215,6 +224,7 @@ function clearPanel(
   snapshot: Snapshot,
   stages: readonly StageSummary[],
   change: RecordChange | undefined,
+  challenge: ChallengeChange | undefined,
 ): PanelContent {
   const next = siblings(snapshot, stages)[indexOf(snapshot, stages) + 1];
   return {
@@ -225,6 +235,7 @@ function clearPanel(
       { label: "クリアタイム", value: timeText(snapshot.elapsedSeconds) },
       ...(change ? [bestFact(change, snapshot.elapsedSeconds)] : []),
       shippedFact(snapshot),
+      ...(challenge ? [{ label: "挑戦の最多出荷数", value: countText(challenge.after) }] : []),
     ],
     cards: [],
     buttons: [
@@ -232,20 +243,26 @@ function clearPanel(
         ? [{ label: "次のステージへ", action: { type: "start", stageId: next.id } } as const]
         : []),
       retry(snapshot),
+      { label: "このまま限界に挑戦", action: { type: "challenge" } },
       CHOOSE_STAGE,
     ],
   };
 }
 
-function gameOverPanel(snapshot: Snapshot, stages: readonly StageSummary[]): PanelContent {
+function gameOverPanel(
+  snapshot: Snapshot,
+  stages: readonly StageSummary[],
+  challenge: ChallengeChange | undefined,
+): PanelContent {
   const cause = findNode(snapshot, snapshot.overflowedNode);
   return {
     tone: "bad",
-    kicker: stageName(snapshot, stages),
+    kicker: stageName(snapshot, stages) + (snapshot.challenging ? " 限界に挑戦" : ""),
     title: "工程がパンクしました",
     facts: [
       ...(cause ? [{ label: "原因の工程", value: NODE_NAMES[cause.kind] }] : []),
       shippedFact(snapshot),
+      ...(challenge ? [mostFact(challenge, snapshot.shippedCount)] : []),
     ],
     cards: [],
     buttons: [retry(snapshot), CHOOSE_STAGE],
@@ -274,11 +291,15 @@ function stageName(snapshot: Snapshot, stages: readonly StageSummary[]): string 
   return `ステージ${(indexOf(snapshot, stages) + 1).toString()} ${stageTitle(snapshot.stage)}`;
 }
 
-function shippedFact({ shippedCount, stage }: Snapshot): Fact {
-  return {
-    label: "出荷数",
-    value: `${shippedCount.toString()} / ${stage.targetShipped.toString()}`,
-  };
+function shippedFact(snapshot: Snapshot): Fact {
+  return { label: "出荷数", value: shippedText(snapshot) };
+}
+
+/** 限界に挑戦の最多出荷数。 */
+function mostFact({ before, after }: ChallengeChange, shipped: number): Fact {
+  // 最多は、同時に動く別のアプリが増やしていることもある
+  const renewed = before !== undefined && after > before && shipped >= after;
+  return { label: renewed ? "最多出荷数更新" : "最多出荷数", value: countText(after) };
 }
 
 function bestFact({ before, after }: RecordChange, seconds: number): Fact {

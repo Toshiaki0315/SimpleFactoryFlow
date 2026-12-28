@@ -84,7 +84,7 @@ impl Game {
             NodeKind::Supply => {
                 let factor = self.stage.supply_weekly_factor;
                 (balance.spawn_supply_interval * factor.powf(f64::from(self.week - 1)))
-                    .max(balance.supply_interval_min)
+                    .max(self.supply_interval_min())
             }
             NodeKind::Process => balance.spawn_process_interval,
             NodeKind::Assembly => balance.spawn_assembly_interval?,

@@ -150,8 +150,17 @@ describe("クリア", () => {
     expect(panel?.buttons).toEqual([
       { label: "次のステージへ", action: { type: "start", stageId: "stage-2" } },
       { label: "もう一度", action: { type: "start", stageId: "stage-1" } },
+      { label: "このまま限界に挑戦", action: { type: "challenge" } },
       { label: "ステージを選ぶ", action: { type: "stages" } },
     ]);
+  });
+
+  test("限界に挑戦の記録があれば、最後に添える", () => {
+    const panel = phasePanel(snapshotOf(cleared), stages, undefined, {
+      before: 312,
+      after: 312,
+    });
+    expect(panel?.facts.at(-1)).toEqual({ label: "挑戦の最多出荷数", value: "312個" });
   });
 
   test("番号と次のステージは、同じ難易度の中で数える", () => {
@@ -165,7 +174,11 @@ describe("クリア", () => {
 
   test("最後のステージでは、もう一度を先頭にし、次は出さない", () => {
     const panel = phasePanel(snapshotOf({ ...cleared, stage: last }), stages);
-    expect(panel?.buttons.map((button) => button.label)).toEqual(["もう一度", "ステージを選ぶ"]);
+    expect(panel?.buttons.map((button) => button.label)).toEqual([
+      "もう一度",
+      "このまま限界に挑戦",
+      "ステージを選ぶ",
+    ]);
   });
 });
 
@@ -200,6 +213,50 @@ describe("ゲームオーバー", () => {
   test("原因のノードを隠さないように、反対側に寄せる", () => {
     expect(over("PACKING", 700)?.side).toBe("left");
     expect(over("SUPPLY", 170)?.side).toBe("right");
+  });
+});
+
+describe("限界に挑戦のゲームオーバー", () => {
+  const over = (shippedCount: number, before?: number, after?: number) =>
+    phasePanel(
+      snapshotOf({
+        phase: "GAMEOVER",
+        challenging: true,
+        stage: last,
+        shippedCount,
+        nodes: [nodeOf({ id: "a", kind: "SUPPLY" })],
+        overflowedNode: "a",
+      }),
+      stages,
+      undefined,
+      after === undefined ? undefined : { before, after },
+    );
+
+  test("目標の代わりに、最多出荷数を示す", () => {
+    expect(over(312, 450, 450)).toMatchObject({
+      tone: "bad",
+      kicker: "ステージ2 量産ライン（易） 限界に挑戦",
+      facts: [
+        { label: "原因の工程", value: "仕入れ" },
+        { label: "出荷数", value: "312個" },
+        { label: "最多出荷数", value: "450個" },
+      ],
+      buttons: [{ label: "もう一度" }, { label: "ステージを選ぶ" }],
+    });
+  });
+
+  test("前の記録より増えたときだけ、更新したと示す", () => {
+    const best = (...counts: Parameters<typeof over>) => over(...counts)?.facts.at(-1);
+    expect(best(451, 450, 451)).toEqual({ label: "最多出荷数更新", value: "451個" });
+    expect(best(450, 450, 450)?.label).toBe("最多出荷数");
+    // 初めての記録
+    expect(best(312, undefined, 312)).toEqual({ label: "最多出荷数", value: "312個" });
+    // 同時に動く別のアプリが増やした分は、今回の更新とは言わない
+    expect(best(312, 300, 500)).toEqual({ label: "最多出荷数", value: "500個" });
+  });
+
+  test("記録を読めなければ、最多出荷数を出さない", () => {
+    expect(over(312)?.facts.map((fact) => fact.label)).toEqual(["原因の工程", "出荷数"]);
   });
 });
 

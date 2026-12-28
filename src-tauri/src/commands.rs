@@ -9,7 +9,7 @@ use factory_core::node::NodeId;
 use factory_core::records::Records;
 use factory_core::removal::Removal;
 use factory_core::snapshot::{Snapshot, StageSummary};
-use factory_core::state::GameError;
+use factory_core::state::{Game, GameError};
 use factory_core::upgrade::Upgrade;
 use tauri::ipc::{Channel, Invoke};
 use tauri::{Runtime, State};
@@ -28,6 +28,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         connect_nodes,
         remove_line,
         choose_upgrade,
+        start_challenge,
         load_records,
         mark_tutorial_seen,
     ]
@@ -82,6 +83,11 @@ fn remove_line(session: State<'_, Session>, line_id: LineId) -> Result<Removal, 
 #[tauri::command]
 fn choose_upgrade(session: State<'_, Session>, upgrade_id: Upgrade) -> Result<(), GameError> {
     session.with_game(|game| game.choose_upgrade(upgrade_id))
+}
+
+#[tauri::command]
+fn start_challenge(session: State<'_, Session>) -> Result<(), GameError> {
+    session.with_game(Game::start_challenge)
 }
 
 #[tauri::command]

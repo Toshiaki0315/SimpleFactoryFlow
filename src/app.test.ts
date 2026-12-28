@@ -21,7 +21,7 @@ let failure: unknown;
 /** `failure` で失敗させるコマンド。なければ、すべて失敗させる。 */
 let failing: string | undefined;
 /** `load_records` の答え。 */
-let records: Records | Promise<Records> = { tutorialSeen: true, stages: {} };
+let records: Records | Promise<Records> = { tutorialSeen: true, stages: {}, challenges: {} };
 let keys = new EventTarget();
 let page = new FakeDocument();
 /** 受け口ごとの、送った数。 */
@@ -79,6 +79,7 @@ async function opened() {
     week: new FakeElement(),
     days: new FakeElement(),
     clock: new FakeElement(),
+    goal: new FakeElement(),
     shipped: new FakeElement(),
     stock: new FakeElement(),
     belt: new FakeElement(),
@@ -120,7 +121,7 @@ beforeEach(() => {
   frames = [];
   failure = undefined;
   failing = undefined;
-  records = { tutorialSeen: true, stages: {} };
+  records = { tutorialSeen: true, stages: {}, challenges: {} };
   sent = new Map();
   keys = new EventTarget();
   page = new FakeDocument();
@@ -593,6 +594,7 @@ describe("クリアとゲームオーバー", () => {
       "stage-1": { clearCount: 4, bestTimeSeconds: first },
       "stage-2": { clearCount: 1, bestTimeSeconds: second },
     },
+    challenges: {},
   });
 
   test("続けて更新しても、直前の記録と比べる", async () => {
@@ -653,7 +655,7 @@ describe("クリアとゲームオーバー", () => {
     send({ ...board, phase: "CLEAR" });
     await app.start("stage-2");
     send(board);
-    answer({ tutorialSeen: true, stages: {} });
+    answer({ tutorialSeen: true, stages: {}, challenges: {} });
     await settled();
     expect(dialog.open).toBe(false);
   });
@@ -696,6 +698,86 @@ describe("クリアとゲームオーバー", () => {
     dialog.press("ステージを選ぶ");
     dialog.press("1 町工場");
     expect(startedStages()).toEqual(["stage-1", "stage-1-hard"]);
+  });
+});
+
+describe("限界に挑戦", () => {
+  const cleared = { ...board, phase: "CLEAR", shippedCount: 100, elapsedSeconds: 176 } as const;
+  const playing = { ...board, challenging: true, shippedCount: 101 };
+  const burst = { ...playing, phase: "GAMEOVER", overflowedNode: "p1", shippedCount: 312 } as const;
+  const recordsOf = (shipped: number): Records => ({
+    tutorialSeen: true,
+    stages: { "stage-1": { clearCount: 1, bestTimeSeconds: 176 } },
+    challenges: { "stage-1": shipped, "stage-2": 999 },
+  });
+
+  /** クリアの画面を開いたアプリ。 */
+  async function finished() {
+    const parts = await started();
+    send(cleared);
+    await settled();
+    calls = calls.filter((call) => call.command === "start_game");
+    return parts;
+  }
+
+  test("クリアの画面から、同じゲームのまま始められる", async () => {
+    const { dialog, hud } = await finished();
+    dialog.press("このまま限界に挑戦");
+    expect(dialog.open).toBe(false);
+    expect(commands()).toEqual([{ command: "start_challenge", args: {} }]);
+    send(playing);
+    expect(dialog.open).toBe(false);
+    expect(hud.shipped.textContent).toBe("101個");
+    expect(startedStages()).toEqual(["stage-1"]);
+  });
+
+  test("始められなければ、理由を知らせ、クリアの画面を開き直す", async () => {
+    const { dialog, notice } = await finished();
+    failure = { kind: "not_cleared" };
+    failing = "start_challenge";
+    dialog.press("このまま限界に挑戦");
+    await settled();
+    expect(dialog.open).toBe(true);
+    expect(dialog.textContent).toContain("このまま限界に挑戦");
+    expect(notice.textContent).toBe("クリアしたあとにだけ挑戦できます");
+  });
+
+  test("パンクしたら記録を読み、今のステージの最多出荷数を示す", async () => {
+    records = recordsOf(250);
+    const { dialog } = await finished();
+    dialog.press("このまま限界に挑戦");
+    send(playing);
+    records = recordsOf(312);
+    send(burst);
+    await settled();
+    expect(commands().at(-1)).toEqual({ command: "load_records", args: {} });
+    expect(dialog.textContent).toContain("最多出荷数更新312個");
+  });
+
+  test("記録を読めなくても、結果を示す", async () => {
+    const { dialog, notice } = await finished();
+    dialog.press("このまま限界に挑戦");
+    send(playing);
+    failure = { kind: "save_failed" };
+    send(burst);
+    await settled();
+    expect(notice.textContent).toBe("記録を保存できませんでした");
+    expect(dialog.textContent).toContain("出荷数312個");
+    expect(dialog.textContent).not.toContain("最多出荷数");
+  });
+
+  test("記録を待つ間に別のゲームが始まったら、結果の画面は出さない", async () => {
+    const { app, dialog } = await finished();
+    dialog.press("このまま限界に挑戦");
+    send(playing);
+    let answer: (loaded: Records) => void = () => undefined;
+    records = new Promise((resolve) => (answer = resolve));
+    send(burst);
+    await app.start("stage-2");
+    send(board);
+    answer(recordsOf(312));
+    await settled();
+    expect(dialog.open).toBe(false);
   });
 });
 
@@ -780,7 +862,7 @@ describe("初回の案内", () => {
   const marks = () => commands().filter((call) => call.command === "mark_tutorial_seen");
 
   beforeEach(() => {
-    records = { tutorialSeen: false, stages: {} };
+    records = { tutorialSeen: false, stages: {}, challenges: {} };
   });
 
   test("初めて始めると、止めて案内を出し、閉じると始まって、見たことを残す", async () => {
@@ -796,7 +878,7 @@ describe("初回の案内", () => {
   });
 
   test("見たことがあれば、出さない", async () => {
-    records = { tutorialSeen: true, stages: {} };
+    records = { tutorialSeen: true, stages: {}, challenges: {} };
     const { dialog } = await started();
     expect(dialog.open).toBe(false);
     expect(commands()).toEqual([]);

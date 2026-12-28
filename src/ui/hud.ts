@@ -1,6 +1,7 @@
 import type { Snapshot } from "../generated/Snapshot";
 import type { Speed } from "../generated/Speed";
 import { stageTitle } from "./difficulty";
+import { shippedText } from "./shipped";
 
 /** ゲームの状況と、再生速度を示す項目。 */
 export interface HudParts {
@@ -11,6 +12,8 @@ export interface HudParts {
   /** 1週の日を並べるところ。 */
   readonly days: HTMLElement;
   readonly clock: HTMLElement;
+  /** 出荷数の見出し。 */
+  readonly goal: HTMLElement;
   readonly shipped: HTMLElement;
   readonly stock: HTMLElement;
   /** コンベア残量のゲージ。 */
@@ -46,11 +49,12 @@ export class Hud {
   }
 
   show(snapshot: Snapshot): void {
-    const { stage, shippedCount, lines, maxConnections } = snapshot;
+    const { stage, challenging, lines, maxConnections } = snapshot;
     const parts = this.#parts;
     this.#write(parts.stage, stageTitle(stage));
     this.#showDate(snapshot);
-    this.#write(parts.shipped, `${shippedCount.toString()} / ${stage.targetShipped.toString()}`);
+    this.#write(parts.goal, challenging ? "挑戦中" : "出荷数");
+    this.#write(parts.shipped, shippedText(snapshot));
     this.#write(parts.lines, `${lines.length.toString()} / ${maxConnections.toString()}`);
     this.#showStock(snapshot);
   }

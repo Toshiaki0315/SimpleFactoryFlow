@@ -5,9 +5,9 @@ use crate::state::{Game, Phase};
 use crate::step::{TICK_SECONDS, has_passed};
 
 impl Game {
-    /// 出荷数が目標に達していれば、クリアにする。
+    /// 出荷数が目標に達していれば、クリアにする。限界に挑戦の間は、目標がない。
     pub(crate) fn check_clear(&mut self) {
-        if self.shipped_count >= self.stage.target_shipped {
+        if !self.challenging && self.shipped_count >= self.stage.target_shipped {
             self.phase = Phase::Clear;
         }
     }

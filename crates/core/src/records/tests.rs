@@ -45,6 +45,7 @@ fn ステージごとに分けて残す() {
                 "stage-1": { "clearCount": 1, "bestTimeSeconds": 170.0 },
                 "stage-2": { "clearCount": 2, "bestTimeSeconds": 290.0 },
             },
+            "challenges": {},
         })
     );
 }
@@ -70,4 +71,40 @@ fn ありえない回数や時間を見分ける() {
     assert!(!valid(record(1, 0.0)));
     assert!(!valid(record(1, -5.0)));
     assert!(!valid(record(1, f64::INFINITY)));
+}
+
+#[test]
+fn 限界に挑戦の最多出荷数を_ステージごとに残す() {
+    let mut records = Records::default();
+    for shipped in [312, 450, 401] {
+        records.add_challenge(&stage(1), shipped);
+    }
+    records.add_challenge(&stage(2), 600);
+    assert_eq!(
+        serde_json::to_value(&records).unwrap()["challenges"],
+        json!({ "stage-1": 450, "stage-2": 600 })
+    );
+    assert!(records.stages.is_empty(), "クリアの記録は変えない");
+}
+
+#[test]
+fn 限界に挑戦の記録がない_前の形も読める() {
+    let old = json!({
+        "tutorialSeen": true,
+        "stages": { "stage-1": { "clearCount": 1, "bestTimeSeconds": 170.0 } },
+    });
+    let records: Records = serde_json::from_value(old).unwrap();
+    assert_eq!(records.stages.get(&stage(1)), Some(&record(1, 170.0)));
+    assert!(records.challenges.is_empty());
+}
+
+#[test]
+fn 出荷数が0の挑戦は_ありえない() {
+    let valid = |shipped| {
+        let mut records = Records::default();
+        records.challenges.insert(stage(1), shipped);
+        records.is_valid()
+    };
+    assert!(valid(1));
+    assert!(!valid(0));
 }

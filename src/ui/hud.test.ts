@@ -16,6 +16,7 @@ function fakeParts() {
     week: new FakeElement(),
     days: new FakeElement(),
     clock: new FakeElement(),
+    goal: new FakeElement(),
     shipped: new FakeElement(),
     stock: new FakeElement(),
     belt: new FakeElement(),
@@ -60,6 +61,16 @@ test("ステージ名、出荷数、残量、接続数を示す", () => {
   expect(parts.stock.textContent).toBe("65");
   // 撤去中のラインも接続数に数える
   expect(parts.lines.textContent).toBe("2 / 16");
+});
+
+test("限界に挑戦の間は、見出しで伝え、出荷数に目標を付けない", () => {
+  hud.show(board);
+  expect(parts.goal.textContent).toBe("出荷数");
+  hud.show({ ...board, challenging: true, shippedCount: 312 });
+  expect(parts.goal.textContent).toBe("挑戦中");
+  expect(parts.shipped.textContent).toBe("312個");
+  hud.show(board);
+  expect(parts.goal.textContent).toBe("出荷数");
 });
 
 test("ステージ名に、難易度を添える", () => {

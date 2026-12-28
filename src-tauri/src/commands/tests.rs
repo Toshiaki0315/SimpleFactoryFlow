@@ -180,11 +180,25 @@ fn 週末でなければ_カイゼンの選択を断る() {
 }
 
 #[test]
+fn クリアしていなければ_限界に挑戦を断る() {
+    let screen = Screen::open();
+    assert_eq!(
+        screen.call("start_challenge", json!({})),
+        Err(json!({ "kind": "not_playing" }))
+    );
+    screen.start();
+    assert_eq!(
+        screen.call("start_challenge", json!({})),
+        Err(json!({ "kind": "not_cleared" }))
+    );
+}
+
+#[test]
 fn 記録を読み_案内を見たことを残せる() {
     let screen = Screen::open();
     assert_eq!(
         screen.call("load_records", json!({})),
-        Ok(json!({ "tutorialSeen": false, "stages": {} }))
+        Ok(json!({ "tutorialSeen": false, "stages": {}, "challenges": {} }))
     );
     assert_eq!(
         screen.call("mark_tutorial_seen", json!({})),
@@ -192,7 +206,7 @@ fn 記録を読み_案内を見たことを残せる() {
     );
     assert_eq!(
         screen.call("load_records", json!({})),
-        Ok(json!({ "tutorialSeen": true, "stages": {} }))
+        Ok(json!({ "tutorialSeen": true, "stages": {}, "challenges": {} }))
     );
 }
 

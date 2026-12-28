@@ -408,7 +408,7 @@ main:has(~ #panel[open]) #paused {
 }
 
 #panel[data-tone="good"] {
-  width: 480px;
+  width: 640px;
   border-color: var(--go);
 }
 
@@ -444,8 +444,10 @@ main:has(~ #panel[open]) #paused {
 
 #panel .facts {
   display: flex;
-  gap: 40px;
+  flex-wrap: wrap;
+  gap: 16px 32px;
   margin-bottom: 28px;
+  white-space: nowrap;
 }
 
 #panel .facts dt {

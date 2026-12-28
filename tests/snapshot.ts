@@ -32,6 +32,7 @@ export function snapshotOf(changes: Partial<Snapshot> = {}): Snapshot {
     stage: stageOf(),
     board: { width: 1200, height: 680 },
     phase: "PLAYING",
+    challenging: false,
     elapsedSeconds: 0,
     week: 1,
     day: 1,

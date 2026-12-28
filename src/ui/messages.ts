@@ -7,6 +7,7 @@ const MESSAGES: Record<Refusal["kind"], string> = {
   unknown_stage: "ステージが見つかりません",
   not_playing: "今は操作できません",
   not_upgrading: "今はカイゼンを選べません",
+  not_cleared: "クリアしたあとにだけ挑戦できます",
   not_offered: "そのカイゼンは選べません",
   unknown_node: "ノードが見つかりません",
   unknown_line: "ラインはもうありません",

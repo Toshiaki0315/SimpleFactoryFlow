@@ -63,6 +63,7 @@ describe("コマンドの呼び出し", () => {
       "choose_upgrade",
       { upgradeId: "express_belt" },
     ],
+    ["限界に挑戦", () => game.startChallenge(), "start_challenge", {}],
   ])("%sは、決まった名前と引数で呼び、戻り値を渡す", async (_, run, command, args) => {
     const calls = mockRust(() => "戻り値");
     await expect(run()).resolves.toBe("戻り値");

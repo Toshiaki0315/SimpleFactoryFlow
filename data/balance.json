@@ -53,5 +53,6 @@
   "spawnProcessInterval": 2.6,
   "spawnPackingInterval": 2.1,
   "shippingInterval": 1.6,
-  "supplyIntervalMin": 1.4
+  "supplyIntervalMin": 1.4,
+  "challengeSupplyIntervalMin": 0.2
 }

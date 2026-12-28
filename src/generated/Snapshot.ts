@@ -13,6 +13,10 @@ import type { Upcoming } from "./Upcoming";
  */
 export type Snapshot = { stage: StageSummary, board: Board, phase: Phase, 
 /**
+ * クリアのあと、限界に挑戦しているか。目標はなくなる。
+ */
+challenging: boolean, 
+/**
  * 開始してからのゲーム内の時間（秒）。
  */
 elapsedSeconds: number, 

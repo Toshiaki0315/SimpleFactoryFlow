@@ -13,4 +13,8 @@ tutorialSeen: boolean,
 /**
  * クリアしたことのあるステージの記録。
  */
-stages: { [key in StageId]: StageRecord }, };
+stages: { [key in StageId]: StageRecord }, 
+/**
+ * 限界に挑戦の、ステージごとの最多出荷数。前の形のファイルには、ない。
+ */
+challenges: { [key in StageId]: number }, };

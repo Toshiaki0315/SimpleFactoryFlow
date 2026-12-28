@@ -28,7 +28,7 @@ SimpleFactoryFlow/
 │   └── generated/          # Rust から生成した型（手で編集しない）
 ├── tests/                  # TypeScript のテストで使う部品
 ├── crates/core/            # パッケージ名は factory-core（Rust 標準の core と区別する）
-│   └── src/                # state, difficulty, node, item, line, removal, relief, dispatch, ending, calendar, step, spawn, upgrade, snapshot, records, config, rng
+│   └── src/                # state, difficulty, node, item, line, removal, relief, dispatch, ending, challenge, calendar, step, spawn, upgrade, snapshot, records, config, rng
 ├── src-tauri/
 │   ├── capabilities/
 │   ├── tauri.conf.json
@@ -42,7 +42,7 @@ SimpleFactoryFlow/
 - 物資の通る工程の順番は `Difficulty::flow()` だけで決める。接続の可否、出現の抽選、画面に出す順番は、すべてこれに従う
 - 設定は、難易度ごとに `GameConfig` を1つ持ち、`GameConfig::embedded(difficulty)` で読み込む。難は、`balance.json` に、違う項目だけを書いた `hard-balance.json` を重ねる。項目の中身は混ぜず、まるごと置き換える
 - 工程ごとの重みと範囲（`spawnWeights`、`spawnAreas`）は、通る工程の分がちょうどそろっていなければ拒否する。ほかに、負の値、1 未満の強化の倍率、最初の間隔より長い下限、知らない項目、存在しないノード ID などは `ConfigError` で拒否する。扱うのはアプリに埋め込んだ設定だけなので、極端に大きい値までは調べない。初期ラインの工程順と残量は、ラインを引く規則（`connect`）で確かめる
-- 主な入口：`Game::new(config, stage_id, seed)`、`step()`、`connect(from, to)`、`remove(line_id)`、`choose_upgrade(id)`、`snapshot()`
+- 主な入口：`Game::new(config, stage_id, seed)`、`step()`、`connect(from, to)`、`remove(line_id)`、`choose_upgrade(id)`、`start_challenge()`、`snapshot()`
 - 接続の可否は `check_connection(from, to)` だけで判定し、`connect` と初期ラインも同じ判定を通す。撤去中の区間は必要な残量を 0 とし、`connect` で撤去を取り消す
 - 過密を警告しているか（`warned`）と、出口のラインがないか（`stranded`）も Rust で判定し、スナップショットの `NodeView` に入れる。画面は、ゲージの値から判定し直さない
 - ステージの個性（仕様 7）は、`stage-layouts.json` に、共通の値と違うところだけを書く。`GameConfig::with_layouts` が読んで `Stage::layout` に持たせ、`Game::new` が、そのゲームの数値と最初のノードに重ねる。重ねた結果も、共通の値と同じ条件で検証する。`stages.json` に入れないのは、プロトタイプと同じ値に保つため
@@ -57,13 +57,13 @@ SimpleFactoryFlow/
 2. ノードの予告と出現
 3. 搬送中の物資を進め、到着させる
 4. 流れ切った撤去中ラインを取り除き、残量を返す
-5. 各ノードの生成・加工・出荷。出荷で目標に達したら `CLEAR` にして終了
+5. 各ノードの生成・加工・出荷。出荷で目標に達したら `CLEAR` にして終了。限界に挑戦の間は、目標を見ない
 6. 各ノードの送り出し
 7. 過密ゲージを更新し、満了なら `GAMEOVER`。同時に満了したら、先に置いたノードを原因とする
 
 経過時間は 1/30 秒を足し合わせるため、小数の誤差がたまる。日付、過密、作業、送り出し、出現の時刻は `has_passed` で判定し、わずかな誤差を許して、1刻み遅れないようにする。
 
-プロトタイプでは 5 と 6 をノードごとに続けて行い、カイゼンの倍率と仕入れの間隔を小数2〜3桁に、出現の位置を整数に丸める（製品版は丸めない）。結果の細部は一致しなくてよいが、仕様書の規則と難易度の傾向は一致させる。ノードを出すときに、ほかのノードの見た目やラインとの重なりを避ける規則と、出る前の予告（仕様 6.1）、ステージの個性（仕様 7）、難易度の「難」は、製品版だけにある。
+プロトタイプでは 5 と 6 をノードごとに続けて行い、カイゼンの倍率と仕入れの間隔を小数2〜3桁に、出現の位置を整数に丸める（製品版は丸めない）。結果の細部は一致しなくてよいが、仕様書の規則と難易度の傾向は一致させる。ノードを出すときに、ほかのノードの見た目やラインとの重なりを避ける規則と、出る前の予告（仕様 6.1）、ステージの個性（仕様 7）、限界に挑戦（仕様 3）、難易度の「難」は、製品版だけにある。
 
 ## 4. ゲームループ
 - 固定刻み 1/30 秒。速く進めるときは、1回あたりの刻みを増やす（刻み幅は変えない）
@@ -110,21 +110,22 @@ SimpleFactoryFlow/
 | `list_stages` | なし | すべての難易度のステージの一覧（ID、名前、目標出荷数、難易度、通る工程）。難易度は ID で決まるため、`start_game` には渡さない |
 | `remove_line` | `lineId` | 即完了か撤去中か |
 | `choose_upgrade` | `upgradeId` | なし |
+| `start_challenge` | なし | なし。クリアしたゲームを、限界に挑戦として続ける。クリアしていなければ `not_cleared` で断る |
 | `set_speed` | `speed`（`0` / `1` / `2`） | なし |
-| `load_records` | なし | 記録（ステージごとのクリア回数と最短時間、初回案内を見たか） |
+| `load_records` | なし | 記録（ステージごとのクリア回数と最短時間、限界に挑戦の最多出荷数、初回案内を見たか） |
 | `mark_tutorial_seen` | なし | なし |
 
 - `connection_candidates` は、ドラッグの開始時と、ドラッグ中にノード数・残量・接続数の上限・ライン（増減と撤去の状態）が変わったときに呼ぶ。最終的な可否は `connect_nodes` が決める。答えが前後して届いたら、最後の問い合わせの答えだけを使う。失敗も、続いているドラッグの最後の問い合わせの分だけ知らせる
 - 操作を断ったときは、`{ "kind": "wrong_order" }` の形のエラー（`GameError`）で失敗する。残量不足だけは必要な量 `required` も付く
 - 型は `ts-rs` で Rust から生成し、手書きの重複を避ける。`ts-rs` はテストのときだけ使い、アプリには含めない
 - 生成した型は `cargo test` のたびに `src/generated/` へ書き出す（置き場所は `.cargo/config.toml`）。Rust の型を変えたら一緒にコミットする。忘れると CI が失敗する
-- クリア時の記録保存は Rust 側で行い、画面からは任意の記録を書き込めない
+- クリアしたときと、限界に挑戦してパンクしたときの記録保存は Rust 側で行い、画面からは任意の記録を書き込めない
 - `load_records` と `mark_tutorial_seen` は、保存できていなければ `{ "kind": "save_failed" }`（`StorageError`）で失敗する。記録のファイルを開けなければ、`load_records` が `{ "kind": "read_failed" }` で失敗する
 
 ## 6. 保存
 - 場所：Tauri の `app_data_dir()` の `records.json`
-- 記録の更新（回数と最短時間）は `crates/core` の `records`、ファイルの読み書きは `src-tauri` の `storage` が受け持つ
-- ゲームのループは、クリアの状態を画面に送る前に記録を残す。画面は、クリアが届いてから記録を読めば、今回の分も入っている。自己ベストを更新したかは、起動時や前のクリアで読んだ記録と比べて決める。最短が今回のタイムでなければ、同時に動く別のアプリが縮めたものなので、更新とは示さない。タイムは、読み直しても末尾の桁まで変わらないようにする（`serde_json` の `float_roundtrip`）
+- 記録の更新（回数、最短時間、最多出荷数）は `crates/core` の `records`、ファイルの読み書きは `src-tauri` の `storage` が受け持つ
+- ゲームのループは、クリアや、限界に挑戦のパンクを画面に送る前に記録を残す。画面は、それが届いてから記録を読めば、今回の分も入っている。自己ベストを更新したかは、起動時や前のクリアで読んだ記録と比べて決める。最短が今回のタイムでなければ、同時に動く別のアプリが縮めたものなので、更新とは示さない。最多出荷数も同じように決める。タイムは、読み直しても末尾の桁まで変わらないようにする（`serde_json` の `float_roundtrip`）
 - 一時ファイル（`records.json.tmp`）に書いてから置き換える。途中で終了しても、前の記録が残る。一時ファイルは毎回新しく作る。同じ名前のファイルやリンクが先にあれば、開かずに取り除くため、リンク先のファイルを書き換えない
 - 記録は、使うたびにファイルを読み直す。書くときは、保存先のフォルダをロックして（`flock`）、読み直した内容に自分の変更だけを足す。同時に動くアプリが、互いの記録を消さない。1秒待ってもロックを取れなければ、保存できなかったものとして扱う
 - ファイルがあるのに開けないときは、中身が無事かもしれないため、移さず、保存もしない。開けるようになれば、前の記録に、書けなかった分を足して残す
@@ -136,10 +137,13 @@ SimpleFactoryFlow/
 {
   "version": 1,
   "tutorialSeen": true,
-  "stages": { "stage-1": { "clearCount": 2, "bestTimeSeconds": 176.4 } }
+  "stages": { "stage-1": { "clearCount": 2, "bestTimeSeconds": 176.4 } },
+  "challenges": { "stage-1": 312 }
 }
 ```
-難のステージは、`stage-1-hard` のように別の ID を持つ。形式は変わらないため、`version` は 1 のまま
+- 難のステージは、`stage-1-hard` のように別の ID を持つ
+- `challenges` は、限界に挑戦の最多出荷数。前の形のファイルにはなく、そのときは空として読む
+- `version` は 1 のまま。増やすと、前の版のアプリが壊れたファイルとみなして控えに移し、クリアの記録まで見えなくなるため。前の版で書き直したときに消えるのは、`challenges` だけにする
 
 ## 7. アプリ設定
 - 表示名 `Simple Factory Flow`、識別子 `com.toshiaki0315.simplefactoryflow`

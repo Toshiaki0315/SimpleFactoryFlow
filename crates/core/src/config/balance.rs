@@ -63,6 +63,8 @@ pub struct Balance {
     pub spawn_packing_interval: f64,
     pub shipping_interval: f64,
     pub supply_interval_min: f64,
+    /// 限界に挑戦の間の、仕入れの間隔の下限。
+    pub challenge_supply_interval_min: f64,
 }
 
 impl Balance {
@@ -90,6 +92,10 @@ impl Balance {
             ("spawnPackingInterval", self.spawn_packing_interval),
             ("shippingInterval", self.shipping_interval),
             ("supplyIntervalMin", self.supply_interval_min),
+            (
+                "challengeSupplyIntervalMin",
+                self.challenge_supply_interval_min,
+            ),
         ] {
             require_positive(field, value)?;
         }
@@ -153,6 +159,7 @@ impl Balance {
         ] {
             require(min <= normal, field, "最初の間隔以下の値が必要です")?;
         }
+        self.validate_challenge()?;
         require(
             self.spawn_preview_seconds <= self.node_spawn_interval_min,
             "spawnPreviewSeconds",
@@ -195,6 +202,25 @@ impl Balance {
             self.node_footprint.iter().all(Area::is_ordered),
             "nodeFootprint",
             "最小が最大以下になる範囲が必要です",
+        )
+    }
+
+    /// 限界に挑戦が、ふだんより速くなり、いつかは必ず終わることを確かめる。
+    fn validate_challenge(&self) -> Result<(), ConfigError> {
+        let field = "challengeSupplyIntervalMin";
+        let interval = self.challenge_supply_interval_min;
+        require(
+            interval <= self.supply_interval_min,
+            field,
+            "supplyIntervalMin 以下の値が必要です",
+        )?;
+        // 満杯の仕入れは、1個送り出してから次を作るまでの間だけ空く。送り出しは、ラインの数によらず
+        // `dispatch_interval` ごとに1個なので、空いている割合は interval ÷ dispatch_interval になる。
+        // その間にゲージが減る量より、残りの間に進む量のほうが多ければ、いつかは満了する
+        require(
+            interval * (1.0 + self.overflow_cooldown_rate) < self.dispatch_interval,
+            field,
+            "いつかはパンクするように、dispatchInterval ÷ (1 + overflowCooldownRate) 未満の値が必要です",
         )
     }
 

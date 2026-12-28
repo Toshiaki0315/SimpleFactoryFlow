@@ -15,6 +15,9 @@ pub struct Records {
     pub tutorial_seen: bool,
     /// クリアしたことのあるステージの記録。
     pub stages: BTreeMap<StageId, StageRecord>,
+    /// 限界に挑戦の、ステージごとの最多出荷数。前の形のファイルには、ない。
+    #[serde(default)]
+    pub challenges: BTreeMap<StageId, u32>,
 }
 
 /// 1つのステージの記録。
@@ -38,12 +41,19 @@ impl Records {
         record.best_time_seconds = record.best_time_seconds.min(seconds);
     }
 
+    /// 限界に挑戦して、パンクするまでの出荷数を残す。
+    pub fn add_challenge(&mut self, stage: &StageId, shipped: u32) {
+        let best = self.challenges.entry(stage.clone()).or_insert(shipped);
+        *best = shipped.max(*best);
+    }
+
     /// ありえない値を含まないか。
     pub fn is_valid(&self) -> bool {
-        self.stages.values().all(|record| {
-            let seconds = record.best_time_seconds;
-            record.clear_count > 0 && seconds > 0.0 && seconds.is_finite()
-        })
+        self.challenges.values().all(|&shipped| shipped > 0)
+            && self.stages.values().all(|record| {
+                let seconds = record.best_time_seconds;
+                record.clear_count > 0 && seconds > 0.0 && seconds.is_finite()
+            })
     }
 }
 

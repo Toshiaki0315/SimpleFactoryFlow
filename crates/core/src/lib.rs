@@ -3,6 +3,7 @@
 //! Tauri・時刻・ファイル・乱数の外部状態には依存させない。
 
 mod calendar;
+mod challenge;
 pub mod config;
 pub mod difficulty;
 mod dispatch;

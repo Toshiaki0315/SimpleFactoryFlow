@@ -44,10 +44,10 @@ impl Game {
         self.week += 1;
         self.day = 1;
         self.conveyor_stock += self.balance.weekly_conveyor_stock;
+        let shortest = self.supply_interval_min();
         let supplies = self.nodes.iter_mut().filter(|n| n.kind == NodeKind::Supply);
         for node in supplies {
-            node.interval = (node.interval * self.stage.supply_weekly_factor)
-                .max(self.balance.supply_interval_min);
+            node.interval = (node.interval * self.stage.supply_weekly_factor).max(shortest);
         }
     }
 }

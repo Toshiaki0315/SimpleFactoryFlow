@@ -10,6 +10,7 @@ import { SpeedControl } from "./input/speed";
 import { Wiring } from "./input/wiring";
 import {
   type Action,
+  type ChallengeChange,
   guidePanel,
   openFailedPanel,
   type PanelContent,
@@ -150,7 +151,8 @@ export class App {
     this.#speed.restore();
     // 原因のノードが、画面の外に隠れないようにする
     if (snapshot.phase === "GAMEOVER") this.#screen.showAll();
-    if (snapshot.phase === "CLEAR") void this.#showClear(snapshot);
+    const recorded = snapshot.phase === "GAMEOVER" && snapshot.challenging;
+    if (snapshot.phase === "CLEAR" || recorded) void this.#showResult(snapshot);
     else this.#showPhase(snapshot);
     if (snapshot.phase !== "PLAYING") return;
     if (this.#records?.tutorialSeen === false) this.#interrupt(guidePanel(snapshot.stage));
@@ -173,18 +175,24 @@ export class App {
     }
   }
 
-  /** 記録を読んでから、クリアの画面を開く。今回の分は、もう記録に入っている。 */
-  async #showClear(snapshot: Snapshot): Promise<void> {
+  /** 記録を読んでから、結果の画面を開く。今回の分は、もう記録に入っている。 */
+  async #showResult(snapshot: Snapshot): Promise<void> {
     const { id } = snapshot.stage;
-    const before = this.#records?.stages[id];
-    const after = (await this.#loadRecords())?.stages[id];
-    if (this.#latest?.phase !== "CLEAR") return;
-    this.#showPhase(snapshot, after && { before, after });
+    const before = this.#records;
+    const after = await this.#loadRecords();
+    if (this.#latest?.phase !== snapshot.phase) return;
+    const clear = after?.stages[id];
+    const most = after?.challenges[id];
+    this.#showPhase(
+      snapshot,
+      clear && { before: before?.stages[id], after: clear },
+      most === undefined ? undefined : { before: before?.challenges[id], after: most },
+    );
   }
 
   /** 進行状態に応じた画面を開く。プレイ中なら閉じる。 */
-  #showPhase(snapshot: Snapshot, change?: RecordChange): void {
-    const content = phasePanel(snapshot, this.#stages, change);
+  #showPhase(snapshot: Snapshot, change?: RecordChange, challenge?: ChallengeChange): void {
+    const content = phasePanel(snapshot, this.#stages, change, challenge);
     if (content) this.#panel.show(content);
     else this.#panel.hide();
   }
@@ -216,6 +224,11 @@ export class App {
         break;
       case "start":
         this.#attempt(this.start(action.stageId), () => {
+          this.#panel.reopen();
+        });
+        break;
+      case "challenge":
+        this.#attempt(game.startChallenge(), () => {
           this.#panel.reopen();
         });
         break;

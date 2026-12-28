@@ -110,9 +110,36 @@ fn 版の番号を持つ_決めた形で書く() {
             "version": 1,
             "tutorialSeen": false,
             "stages": { "stage-1": { "clearCount": 1, "bestTimeSeconds": 176.4 } },
+            "challenges": {},
         })
     );
     assert_eq!(folder.names(), ["records.json"], "書きかけを残さない");
+}
+
+#[test]
+fn 限界に挑戦の記録も_開き直して読める() {
+    let folder = TempFolder::new();
+    let storage = folder.open();
+    storage.add_challenge(&stage(1), 450).unwrap();
+    storage.add_challenge(&stage(1), 312).unwrap();
+    let saved = folder.open().records().unwrap();
+    assert_eq!(saved.challenges.get(&stage(1)), Some(&450));
+}
+
+#[test]
+fn 限界に挑戦の記録がない_前の形のファイルに_足して書ける() {
+    let folder = TempFolder::new();
+    let old = json!({
+        "version": 1,
+        "tutorialSeen": true,
+        "stages": { "stage-1": { "clearCount": 3, "bestTimeSeconds": 163.0 } },
+    });
+    fs::write(folder.file(), old.to_string()).unwrap();
+    folder.open().add_challenge(&stage(1), 312).unwrap();
+    let saved = folder.open().records().unwrap();
+    assert_eq!(first_stage(&saved), Some((3, 163.0)));
+    assert_eq!(saved.challenges.get(&stage(1)), Some(&312));
+    assert_eq!(folder.names(), ["records.json"], "壊れたとはみなさない");
 }
 
 #[test]

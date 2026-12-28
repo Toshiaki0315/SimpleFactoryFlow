@@ -96,6 +96,11 @@ export function chooseUpgrade(upgradeId: Upgrade): Promise<void> {
   return invoke("choose_upgrade", { upgradeId });
 }
 
+/** クリアしたゲームをそのまま続け、限界に挑戦する。 */
+export function startChallenge(): Promise<void> {
+  return invoke("start_challenge");
+}
+
 /** 初回案内を見たことを残す。書けなければ、`StorageError` で失敗する。 */
 export function markTutorialSeen(): Promise<void> {
   return invoke("mark_tutorial_seen");

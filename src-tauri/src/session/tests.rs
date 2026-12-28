@@ -342,6 +342,51 @@ fn ゲームオーバーでは_記録しない() {
 }
 
 #[test]
+fn 限界に挑戦してパンクすると_画面に届く前に_出荷数を1回だけ記録する() {
+    let folder = TempFolder::new();
+    let storage = Arc::new(Storage::open(folder.path()));
+    let mut config = quick_config();
+    config.balance.overflow_duration = 0.5;
+    let session = Session::new(vec![config], Arc::clone(&storage));
+    let (sender, screen) = mpsc::channel();
+    let reader = Arc::clone(&storage);
+    session
+        .start(&stage(1), SEED, move |snapshot| {
+            let saved = (snapshot.phase == Phase::GameOver).then(|| reader.records().unwrap());
+            sender.send((snapshot, saved)).is_ok()
+        })
+        .unwrap();
+    while screen.recv_timeout(PATIENCE).unwrap().0.phase != Phase::Clear {}
+    let cleared = storage.records().unwrap();
+    assert!(cleared.challenges.is_empty());
+
+    session
+        .with_game(|game| {
+            game.start_challenge()?;
+            // 出口をなくして、仕入れを詰まらせる
+            for line in game.lines().iter().map(|line| line.id).collect::<Vec<_>>() {
+                game.remove(line)?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    let (snapshot, saved) = loop {
+        let (snapshot, saved) = screen.recv_timeout(PATIENCE).unwrap();
+        if let Some(saved) = saved {
+            break (snapshot, saved);
+        }
+    };
+    assert!(snapshot.challenging);
+    assert_eq!(
+        saved.challenges.get(&stage(1)),
+        Some(&snapshot.shipped_count)
+    );
+    assert_eq!(saved.stages, cleared.stages, "クリアの記録は変えない");
+    thread::sleep(QUIET);
+    assert_eq!(storage.records(), Ok(saved));
+}
+
+#[test]
 fn 記録を残せなくても_クリアを画面に送る() {
     let folder = TempFolder::new();
     // 保存先のフォルダと同じ名前のファイルがあると、書けない

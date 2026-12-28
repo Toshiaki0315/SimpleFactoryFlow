@@ -22,6 +22,8 @@ pub struct Snapshot {
     pub stage: StageSummary,
     pub board: Board,
     pub phase: Phase,
+    /// クリアのあと、限界に挑戦しているか。目標はなくなる。
+    pub challenging: bool,
     /// 開始してからのゲーム内の時間（秒）。
     pub elapsed_seconds: f64,
     /// 何週目か。1 から始まる。
@@ -259,6 +261,7 @@ impl Game {
                 height: self.balance.world_height,
             },
             phase: self.phase,
+            challenging: self.challenging,
             elapsed_seconds: self.ticks as f64 * TICK_SECONDS,
             week: self.week,
             day: self.day,

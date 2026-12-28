@@ -13,7 +13,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::lock::lock;
 
-/// ファイルの形の版。形を変えたら増やす。
+/// ファイルの形の版。前の版のアプリが読むと困る変え方をしたら増やす。
+///
+/// 増やすと、前の版のアプリには壊れて見え、控えに移される。項目を足すだけなら、増やさない。
 const VERSION: u32 = 1;
 
 const FILE_NAME: &str = "records.json";
@@ -65,6 +67,7 @@ struct State {
 /// 記録に加える変更。
 enum Change {
     Clear { stage: StageId, seconds: f64 },
+    Challenge { stage: StageId, shipped: u32 },
     TutorialSeen,
 }
 
@@ -85,6 +88,7 @@ impl State {
         for change in &self.pending {
             match change {
                 Change::Clear { stage, seconds } => records.add_clear(stage, *seconds),
+                Change::Challenge { stage, shipped } => records.add_challenge(stage, *shipped),
                 Change::TutorialSeen => records.tutorial_seen = true,
             }
         }
@@ -113,6 +117,14 @@ impl Storage {
         let mut state = lock(&self.state);
         let stage = stage.clone();
         state.pending.push(Change::Clear { stage, seconds });
+        self.save(&mut state)
+    }
+
+    /// 限界に挑戦して、パンクするまでの出荷数を残す。
+    pub fn add_challenge(&self, stage: &StageId, shipped: u32) -> Result<(), StorageError> {
+        let mut state = lock(&self.state);
+        let stage = stage.clone();
+        state.pending.push(Change::Challenge { stage, shipped });
         self.save(&mut state)
     }
 

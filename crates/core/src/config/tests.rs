@@ -169,6 +169,7 @@ fn balanceの0では困る値が0なら拒否する() {
         "spawnPackingInterval",
         "shippingInterval",
         "supplyIntervalMin",
+        "challengeSupplyIntervalMin",
     ]
     .map(|key| format!("/{key}"));
     assert_eq!(accepted(pointers, |p| load_with_balance(p, json!(0))), NONE);
@@ -694,4 +695,23 @@ fn 難の個性は_難のステージにだけ重なる() {
             .with_layouts("hard-stage-layouts.json", HARD_STAGE_LAYOUTS_JSON)
             .is_err()
     );
+}
+
+#[test]
+fn 限界に挑戦が終わらない下限を拒否する() {
+    let field = "challengeSupplyIntervalMin";
+    let balance = parsed(BALANCE_JSON);
+    let number = |key: &str| balance[key].as_f64().unwrap();
+    // これ以上長いと、送り出しが追いついて、過密ゲージが増えていかないことがある
+    let limit = number("dispatchInterval") / (1.0 + number("overflowCooldownRate"));
+    let load = |value| load_with_balance(&format!("/{field}"), json!(value));
+    assert_eq!(invalid_field(load(limit)), field);
+    assert!(load(limit - 0.01).is_ok());
+
+    // ふだんの下限より長いと、挑戦を始めてから遅くなる
+    let mut slower = balance.clone();
+    slower["supplyIntervalMin"] = json!(0.3);
+    slower[field] = json!(0.31);
+    let result = GameConfig::from_json(Difficulty::Easy, &slower.to_string(), STAGES_JSON);
+    assert_eq!(invalid_field(result), field);
 }

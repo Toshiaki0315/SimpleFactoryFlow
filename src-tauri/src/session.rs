@@ -94,6 +94,14 @@ impl Session {
     }
 }
 
+/// 記録に残す出来事。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Finish {
+    Cleared,
+    /// 限界に挑戦して、パンクした。
+    ChallengeEnded,
+}
+
 /// 1回分のゲームと、その進み方。
 struct Play {
     game: Game,
@@ -110,13 +118,18 @@ impl Play {
         }
     }
 
-    /// 実時間が `elapsed` だけ過ぎた分を進め、その間にクリアしたかを返す。
-    fn advance(&mut self, elapsed: Duration) -> bool {
+    /// 実時間が `elapsed` だけ過ぎた分を進め、その間に起きた、記録に残す出来事を返す。
+    fn advance(&mut self, elapsed: Duration) -> Option<Finish> {
         let before = self.game.phase();
         for _ in 0..self.clock.ticks(elapsed, self.speed) {
             self.game.step();
         }
-        before != Phase::Clear && self.game.phase() == Phase::Clear
+        match self.game.phase() {
+            phase if phase == before => None,
+            Phase::Clear => Some(Finish::Cleared),
+            Phase::GameOver if self.game.is_challenging() => Some(Finish::ChallengeEnded),
+            _ => None,
+        }
     }
 }
 
@@ -149,7 +162,7 @@ impl GameLoop {
     }
 }
 
-/// 止められるまで、1刻みの長さごとにゲームを進め、変化があれば送る。クリアしたら記録を残す。
+/// 止められるまで、1刻みの長さごとにゲームを進め、変化があれば送る。クリアしたときと、限界に挑戦してパンクしたときは、記録を残す。
 fn run(
     play: &Mutex<Play>,
     storage: &Storage,
@@ -161,17 +174,19 @@ fn run(
     let mut sent = None;
     loop {
         let now = Instant::now();
-        let (snapshot, cleared) = {
+        let (snapshot, finish) = {
             let mut play = lock(play);
-            let cleared = play.advance(now - last);
-            (play.game.snapshot(), cleared)
+            let finish = play.advance(now - last);
+            (play.game.snapshot(), finish)
         };
         last = now;
-        // クリアが届いた画面が、すぐに記録を読めるように先に残す
-        if cleared {
-            // 失敗は、画面が記録を読むときに伝わる
-            let _ = storage.add_clear(&snapshot.stage.id, snapshot.elapsed_seconds);
-        }
+        // 結果が届いた画面が、すぐに記録を読めるように先に残す。失敗は、画面が記録を読むときに伝わる
+        let stage = &snapshot.stage.id;
+        let _ = match finish {
+            Some(Finish::Cleared) => storage.add_clear(stage, snapshot.elapsed_seconds),
+            Some(Finish::ChallengeEnded) => storage.add_challenge(stage, snapshot.shipped_count),
+            None => Ok(()),
+        };
         // 送る間に操作を待たせないように、ロックを放してから送る
         if sent.as_ref() != Some(&snapshot) {
             if !send(snapshot.clone()) {

@@ -320,6 +320,7 @@ fn 画面に渡す名前は仕様書と同じ() {
             },
             "board": { "width": game.balance.world_width, "height": game.balance.world_height },
             "phase": "PLAYING",
+            "challenging": false,
             "elapsedSeconds": 0.0,
             "week": 1,
             "day": 1,
@@ -393,4 +394,13 @@ fn 次に出るノードの予告を写す() {
         json!(game.snapshot())["upcoming"],
         json!({ "kind": "SUPPLY", "x": upcoming.x, "y": upcoming.y })
     );
+}
+
+#[test]
+fn 限界に挑戦の間であることを写す() {
+    let mut game = game_with(&[]);
+    game.phase = Phase::Clear;
+    assert!(!game.snapshot().challenging);
+    game.start_challenge().unwrap();
+    assert!(game.snapshot().challenging);
 }

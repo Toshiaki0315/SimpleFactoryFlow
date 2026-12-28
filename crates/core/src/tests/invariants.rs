@@ -29,6 +29,8 @@ enum Op {
     ConnectAllowed(Index),
     Remove(Index),
     Choose(Upgrade),
+    /// クリアのあと、限界に挑戦する。
+    Challenge,
 }
 
 /// 週末、終了、接続数の上限が起きやすいように、数値を小さくしたゲームと操作列。
@@ -59,6 +61,7 @@ fn op() -> impl Strategy<Value = Op> {
         3 => any::<Index>().prop_map(Op::ConnectAllowed),
         2 => any::<Index>().prop_map(Op::Remove),
         2 => upgrade.prop_map(Op::Choose),
+        2 => Just(Op::Challenge),
     ]
 }
 
@@ -110,6 +113,7 @@ struct Seen {
     drained: Cell<u32>,
     cancelled: Cell<u32>,
     spawned: Cell<u32>,
+    challenged: Cell<u32>,
     full: Cell<u32>,
     limited: Cell<u32>,
 }
@@ -184,6 +188,11 @@ impl<'a> Play<'a> {
                     }
                 }
             }
+            Op::Challenge => {
+                if self.operate(Phase::Clear, Game::start_challenge)?.is_some() {
+                    count(&self.seen.challenged);
+                }
+            }
         }
         self.check()?;
         self.check_items()
@@ -246,6 +255,10 @@ impl<'a> Play<'a> {
     /// 1刻みごとに確かめる条件。
     fn check(&self) -> TestCaseResult {
         let game = &self.game;
+        prop_assert!(
+            !game.is_challenging() || game.phase() != Phase::Clear,
+            "9: 限界に挑戦の間にクリアになった"
+        );
         let stored: usize = game.nodes().iter().map(Node::stored).sum();
         prop_assert_eq!(
             game.next_item_id - 1,
@@ -350,6 +363,7 @@ fn 不変条件_どんな操作列でも守る() {
         ("流れ切るまで待つ撤去", &seen.drained),
         ("撤去の取り消し", &seen.cancelled),
         ("出現", &seen.spawned),
+        ("限界に挑戦", &seen.challenged),
         ("満杯", &seen.full),
         ("接続数の上限", &seen.limited),
     ] {

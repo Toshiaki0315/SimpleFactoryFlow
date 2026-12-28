@@ -3,4 +3,4 @@
 /**
  * 操作を受け付けない理由。画面の文言は TypeScript 側で決める。
  */
-export type GameError = { "kind": "unknown_stage" } | { "kind": "not_playing" } | { "kind": "not_upgrading" } | { "kind": "not_offered" } | { "kind": "unknown_node" } | { "kind": "unknown_line" } | { "kind": "already_removing" } | { "kind": "same_node" } | { "kind": "wrong_order" } | { "kind": "already_connected" } | { "kind": "too_many_lines" } | { "kind": "not_enough_stock", required: number, };
+export type GameError = { "kind": "unknown_stage" } | { "kind": "not_playing" } | { "kind": "not_upgrading" } | { "kind": "not_cleared" } | { "kind": "not_offered" } | { "kind": "unknown_node" } | { "kind": "unknown_line" } | { "kind": "already_removing" } | { "kind": "same_node" } | { "kind": "wrong_order" } | { "kind": "already_connected" } | { "kind": "too_many_lines" } | { "kind": "not_enough_stock", required: number, };
