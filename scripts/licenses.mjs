@@ -1,8 +1,9 @@
 /**
- * アプリに入る部品のライセンス表示を作る。`npm run tauri build` のときに自動で動く。
+ * 配布するものに入る部品のライセンス表示を作る。アプリと Web 版のビルドのときに、自動で動く。
  *
- * node scripts/licenses.mjs         target/licenses/ に書き出す
- * node scripts/licenses.mjs --list  部品の一覧だけを出す
+ * node scripts/licenses.mjs         アプリの分を target/licenses/ に書き出す
+ * node scripts/licenses.mjs --web   Web 版の分を target/web-public/licenses/ に書き出す
+ * node scripts/licenses.mjs --list  部品の一覧だけを出す（--web と一緒に使える）
  */
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -10,10 +11,35 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 
 const ROOT = join(import.meta.dirname, "..");
-const OUTPUT = join(ROOT, "target/licenses");
-const APP = "simple-factory-flow";
-const TARGET = "aarch64-apple-darwin";
+const WEB = process.argv.includes("--web");
+const OUTPUT = join(ROOT, WEB ? "target/web-public/licenses" : "target/licenses");
+/** 配布する Rust のパッケージと、その動く環境。 */
+const APP = WEB ? "factory-web" : "simple-factory-flow";
+const TARGET = WEB ? "wasm32-unknown-unknown" : "aarch64-apple-darwin";
+/** Web 版の画面から外れる npm の部品。Rust 側とのつなぎ方が違うため（src/bridge）。 */
+const APP_ONLY = ["@tauri-apps/api"];
+/** 開発用の道具のうち、できた JavaScript に自分のプログラムを足すもの。ファイルを読み込む部分などに入る。 */
+const BUILD_TOOLS = ["vite", "rolldown"];
 const LICENSE_FILE = /^(licen[cs]e|copying|notice|unlicense)/i;
+
+/** Web 版で、ライセンスの一覧にするページ。 */
+const INDEX = `<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ライセンス — Simple Factory Flow</title>
+  </head>
+  <body>
+    <h1>ライセンス</h1>
+    <ul>
+      <li><a href="LICENSE.txt">Simple Factory Flow</a></li>
+      <li><a href="THIRD_PARTY_LICENSES.txt">使っている部品</a></li>
+      <li><a href="RUST_LIBRARY_LICENSES.html">Rust の標準ライブラリ（英語）</a></li>
+    </ul>
+  </body>
+</html>
+`;
 
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 const run = (command, ...args) =>
@@ -27,7 +53,7 @@ function textsIn(folder) {
     .filter((text) => text !== "");
 }
 
-/** アプリの実行ファイルに入る Rust の部品。テストやビルドだけで使うものは除く。 */
+/** 実行ファイルに入る Rust の部品。テストやビルドだけで使うものは除く。 */
 function rustPackages() {
   const options = ["--locked", "--format-version", "1", "--filter-platform", TARGET];
   const { packages, resolve } = JSON.parse(run("cargo", "metadata", ...options));
@@ -54,15 +80,25 @@ function rustPackages() {
     }));
 }
 
-/** 画面に入る npm の部品。部品が使う部品も含め、開発だけで使うものは除く。 */
+const isOneOf = (path, names) => names.some((name) => path === `node_modules/${name}`);
+
+/** 画面に入る npm の部品。部品が使う部品と、ビルドの道具が足す分も含め、開発だけで使うものは除く。 */
 function npmPackages() {
   const { packages: installed } = readJson(join(ROOT, "package-lock.json"));
-  const used = Object.keys(installed).filter((path) => path !== "" && !installed[path].dev);
+  const used = Object.keys(installed).filter(
+    (path) =>
+      isOneOf(path, BUILD_TOOLS) ||
+      (path !== "" && !installed[path].dev && !(WEB && isOneOf(path, APP_ONLY))),
+  );
   return used.map((path) => {
     const folder = join(ROOT, path);
     const { name, version, license } = readJson(join(folder, "package.json"));
     const url = `https://www.npmjs.com/package/${name}/v/${version}`;
-    return { name, version, license, url, texts: textsIn(folder) };
+    // Vite の本文には、Vite が中に持つ部品の分も続く。配るものには入らないので除く
+    const texts = textsIn(folder).map((text) =>
+      text.split(/^# Licenses of bundled dependencies$/m)[0].trim(),
+    );
+    return { name, version, license, url, texts };
   });
 }
 
@@ -115,5 +151,10 @@ if (process.argv.includes("--list")) {
     join(run("rustc", "--print", "sysroot").trim(), "share/doc/rust/COPYRIGHT-library.html"),
     join(OUTPUT, "RUST_LIBRARY_LICENSES.html"),
   );
+  // アプリでは、LICENSE は tauri.conf.json の指定で入る
+  if (WEB) {
+    copyFileSync(join(ROOT, "LICENSE"), join(OUTPUT, "LICENSE.txt"));
+    writeFileSync(join(OUTPUT, "index.html"), INDEX);
+  }
   process.stdout.write(`${packages.length} 個の部品のライセンスを書き出しました\n`);
 }

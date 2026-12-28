@@ -10,7 +10,7 @@ dev: $(PACKAGES) ## 開発版を起動する（終わるときは Ctrl+C）
 	npm run tauri dev
 
 web: $(PACKAGES) ## Web 版をブラウザで開く（終わるときは Ctrl+C）
-	npm run dev:web -- --open
+	npm run dev:web
 
 app: $(PACKAGES) ## .app を作って検査する
 	scripts/dist.sh app

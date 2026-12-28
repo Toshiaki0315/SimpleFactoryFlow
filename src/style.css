@@ -353,6 +353,15 @@ main:has(~ #panel[open]) #paused {
   visibility: hidden;
 }
 
+/* Web 版だけにある（vite.config.ts） */
+#licenses {
+  position: absolute;
+  bottom: calc(14 * var(--u));
+  left: calc(24 * var(--u));
+  color: var(--label);
+  font-size: 12px;
+}
+
 #zoom button {
   width: calc(48 * var(--u));
   height: calc(48 * var(--u));
