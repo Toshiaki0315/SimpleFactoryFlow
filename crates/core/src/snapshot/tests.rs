@@ -165,12 +165,12 @@ fn カイゼンの効果の大きさを_設定から写す() {
                 "factor": balance.upgrade_process_speed_multiplier,
                 "kinds": ["PROCESS", "PACKING"],
             },
-            { "id": "express_belt", "factor": balance.upgrade_belt_speed_multiplier },
             {
-                "id": "conveyor_stock",
-                "stock": balance.upgrade_conveyor_stock,
-                "connections": balance.upgrade_max_connections,
+                "id": "express_belt",
+                "factor": balance.upgrade_belt_speed_multiplier,
+                "cost": balance.upgrade_line_cost_multiplier,
             },
+            { "id": "conveyor_stock", "stock": balance.upgrade_conveyor_stock },
         ])
     );
 }
@@ -262,7 +262,7 @@ fn 手応えを示すための数を写す() {
 }
 
 #[test]
-fn トラックが次に来るまでの時間と_来た回数と_積んだ数を写す() {
+fn 集荷のトラックが次に来るまでの時間と_来た回数と_積んだ数を写す() {
     let mut game = game_with(&[("t1", Shipping, 0.0), ("k1", Packing, 100.0)]);
     game.balance.truck_capacity = 4;
     let shown = |game: &Game| game.snapshot().nodes[0].truck.unwrap();
@@ -270,14 +270,15 @@ fn トラックが次に来るまでの時間と_来た回数と_積んだ数を
         shown(&game),
         TruckView {
             wait: INTERVAL,
-            pickups: 0,
-            loaded: 0
+            visits: 0,
+            brought: 0,
+            moved: 0
         }
     );
     store(&mut game, "t1", 5);
     run(&mut game, INTERVAL * 1.2);
     let truck = shown(&game);
-    assert_eq!((truck.pickups, truck.loaded), (1, 4));
+    assert_eq!((truck.visits, truck.brought, truck.moved), (1, 0, 4));
     assert!((truck.wait - INTERVAL * 0.8).abs() < 1e-6, "{truck:?}");
     // 2台なら、半分の間隔で来る
     game.work_speed.shipping = 2.0;
@@ -285,7 +286,26 @@ fn トラックが次に来るまでの時間と_来た回数と_積んだ数を
     // 間隔が縮んで、もう過ぎている
     game.work_speed.shipping = 10.0;
     assert_eq!(shown(&game).wait, 0.0);
-    assert_eq!(game.snapshot().nodes[1].truck, None, "出荷にだけ来る");
+    assert_eq!(game.snapshot().nodes[1].truck, None, "加工には来ない");
+}
+
+#[test]
+fn 納品のトラックが次に来るまでの時間と_積んで来る数と_下ろした数を写す() {
+    let mut game = game_with(&[("s1", Supply, 0.0)]);
+    game.balance.supply_truck_load = 4;
+    let shown = |game: &Game| game.snapshot().nodes[0].truck.unwrap();
+    let first = TruckView {
+        wait: INTERVAL,
+        visits: 0,
+        brought: 4,
+        moved: 0,
+    };
+    assert_eq!(shown(&game), first, "最初の1台は、1個分の時間で来る");
+    store(&mut game, "s1", FULL - 3);
+    run(&mut game, INTERVAL * 1.2);
+    let truck = shown(&game);
+    assert_eq!((truck.visits, truck.brought, truck.moved), (1, 4, 3));
+    assert!((truck.wait - INTERVAL * 3.8).abs() < 1e-6, "{truck:?}");
 }
 
 #[test]
@@ -312,6 +332,22 @@ fn 次に流れるラインは_満杯の送り先を飛ばして示す() {
     store(&mut game, "p2", FULL);
     store(&mut game, "p3", FULL);
     assert_eq!(next_lines(&game), ["p3"]);
+}
+
+#[test]
+fn 次に流れるラインは_合流の番でない送り先を飛ばして示す() {
+    let mut game = branching(&[("s1", "p1"), ("s1", "p2"), ("s2", "p1")]);
+    store(&mut game, "p1", FULL - 2);
+    for _ in 0..2 {
+        send_from(&mut game, &["s1"]);
+    }
+    // p1 の残り1枠は、まだ送っていない s2 の番
+    assert_eq!(next_lines(&game), ["p2", "p1"]);
+    assert_eq!(
+        send_from(&mut game, &["s1"]),
+        ["p2"],
+        "示したとおりに流れる"
+    );
 }
 
 #[test]
@@ -361,7 +397,7 @@ fn 画面に渡す名前は仕様書と同じ() {
             "normalSpeed": game.balance.normal_speed,
             "beltSpeed": SPEED,
             "nodes": [
-                { "id": "s1", "kind": "SUPPLY", "x": 0.0, "y": 0.0, "items": [], "maxCap": CAP, "overflow": 0.0, "warned": false, "stranded": false, "shipped": 0, "truck": null, "relieved": 0 },
+                { "id": "s1", "kind": "SUPPLY", "x": 0.0, "y": 0.0, "items": [], "maxCap": CAP, "overflow": 0.0, "warned": false, "stranded": false, "shipped": 0, "truck": { "wait": INTERVAL, "visits": 0, "brought": 1, "moved": 0 }, "relieved": 0 },
                 { "id": "p1", "kind": "PROCESS", "x": 200.0, "y": 0.0, "items": ["raw"], "maxCap": CAP, "overflow": 0.0, "warned": false, "stranded": false, "shipped": 0, "truck": null, "relieved": 0 },
             ],
             "upcoming": null,

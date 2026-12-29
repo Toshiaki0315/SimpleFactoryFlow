@@ -64,7 +64,7 @@ pub struct Node {
     pub y: f64,
     /// 保管数の上限。
     pub max_cap: u32,
-    /// 仕入れは作成の間隔、加工する工程は加工の間隔、出荷は1台のトラックが来る間隔（秒）。
+    /// 仕入れは1個あたりの納品の間隔、加工する工程は加工の間隔、出荷は1台のトラックが来る間隔（秒）。
     pub interval: f64,
     /// 加工を待つ物資。先頭が加工中。
     pub input: VecDeque<Item>,
@@ -77,9 +77,9 @@ pub struct Node {
     /// 出荷した数。
     pub shipped: u32,
     /// トラックが来た回数。
-    pub pickups: u32,
-    /// 最後に来たトラックが積んだ数。
-    pub loaded: u32,
+    pub visits: u32,
+    /// 最後に来たトラックが、仕入れでは下ろした数、出荷では積んだ数。
+    pub moved: u32,
     /// 引いたラインが効いて、滞留が減った回数。
     pub relieved: u32,
     pub(crate) relief: Option<ReliefWatch>,
@@ -125,8 +125,8 @@ impl From<&InitialNode> for Node {
             overflow: 0.0,
             warned: false,
             shipped: 0,
-            pickups: 0,
-            loaded: 0,
+            visits: 0,
+            moved: 0,
             relieved: 0,
             relief: None,
             work_timer: 0.0,

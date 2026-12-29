@@ -1,4 +1,4 @@
-//! ノードからラインへの送り出し。複数のラインへは交互に振り分ける。
+//! ノードからラインへの送り出し。分岐では交互に振り分け、合流では交互に入れる。
 
 use crate::item::InTransit;
 use crate::line::Line;
@@ -20,10 +20,10 @@ impl Game {
         }
     }
 
-    /// 順番のラインから1周して、送り先に空きがある最初のラインへ1個送る。
+    /// 順番のラインから1周して、送れる最初のラインへ1個送る。
     fn dispatch_from(&mut self, index: usize) {
         let outgoing = self.outgoing(&self.nodes[index]);
-        // すべて満杯なら、順番も進めずに待つ
+        // どこへも送れなければ、順番も進めずに待つ
         let Some(turn) = self.open_turn(&self.nodes[index], &outgoing) else {
             return;
         };
@@ -31,14 +31,17 @@ impl Game {
         let node = &mut self.nodes[index];
         if let Some(item) = node.output.pop_front() {
             node.next_line = (turn + 1) % outgoing.len();
-            self.lines[outgoing[turn]].items.push_back(InTransit {
+            self.sent_count += 1;
+            let line = &mut self.lines[outgoing[turn]];
+            line.last_sent = self.sent_count;
+            line.items.push_back(InTransit {
                 item,
                 progress: 0.0,
             });
         }
     }
 
-    /// 次に物資が流れるライン。すべて満杯なら、順番のラインを返す。
+    /// 次に物資が流れるライン。どこへも送れなければ、順番のラインを返す。
     pub(crate) fn next_line(&self, node: &Node) -> Option<&Line> {
         let outgoing = self.outgoing(node);
         let turn = self.open_turn(node, &outgoing).unwrap_or(node.next_line);
@@ -57,23 +60,41 @@ impl Game {
             .collect()
     }
 
-    /// 順番のラインから1周して、送り先に空きがある最初のラインの順番を返す。
+    /// 順番のラインから1周して、送れる最初のラインの順番を返す。
     fn open_turn(&self, node: &Node, outgoing: &[usize]) -> Option<usize> {
         (0..outgoing.len())
             .map(|skipped| (node.next_line + skipped) % outgoing.len())
-            .find(|&turn| self.has_room(&self.lines[outgoing[turn]]))
+            .find(|&turn| self.can_send(&self.lines[outgoing[turn]]))
     }
 
-    /// 送り先の「保管数＋そこへ搬送中の数」が上限未満か。撤去中のラインで搬送中の物資も数える。
-    fn has_room(&self, line: &Line) -> bool {
-        let in_transit: usize = self
-            .lines
-            .iter()
-            .filter(|other| other.to == line.to)
-            .map(|other| other.items.len())
-            .sum();
+    /// 送り先に、このラインから入れる空きがあるか。
+    ///
+    /// 空きは、上限から「保管数＋そこへ搬送中の数」を引いた数。撤去中のラインで搬送中の物資も数える。
+    /// 合流では、先に入れるラインの分を残しておく。残さないと、どのノードも同じ間隔で送り出すので、
+    /// 空いた直後に送り出す側だけが送り続ける。
+    fn can_send(&self, line: &Line) -> bool {
+        let merging = || self.lines.iter().filter(|other| other.to == line.to);
+        let in_transit: usize = merging().map(|other| other.items.len()).sum();
+        let ahead = merging()
+            .filter(|other| other.merge_order() < line.merge_order() && self.is_waiting(other))
+            .count();
         self.node(&line.to)
-            .is_ok_and(|node| node.stored() + in_transit < node.max_cap as usize)
+            .is_ok_and(|node| node.stored() + in_transit + ahead < node.max_cap as usize)
+    }
+
+    /// 送り元に、このラインへ送り出せる物資があるか。
+    fn is_waiting(&self, line: &Line) -> bool {
+        !line.draining
+            && self
+                .node(&line.from)
+                .is_ok_and(|node| !node.output.is_empty())
+    }
+}
+
+impl Line {
+    /// 合流で入れる順番。小さいほど先で、最後に送ってから長いもの、先に接続したものの順になる。
+    fn merge_order(&self) -> (u64, u32) {
+        (self.last_sent, self.id.0)
     }
 }
 

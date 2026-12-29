@@ -44,6 +44,7 @@ pub fn game_of(difficulty: Difficulty, nodes: &[(&str, NodeKind, f64)]) -> Game 
     config.balance.day_seconds = f64::INFINITY;
     config.balance.node_spawn_interval_seconds = f64::INFINITY;
     config.balance.overflow_duration = f64::INFINITY;
+    config.balance.supply_truck_load = 1;
     config.balance.truck_capacity = 1;
     config.balance.truck_load_ratio = 1.0;
     config.balance.initial_trucks = 1;

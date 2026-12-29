@@ -31,9 +31,11 @@ pub struct Balance {
     pub initial_conveyor_stock: u32,
     pub initial_max_connections: u32,
     pub weekly_conveyor_stock: u32,
+    pub weekly_max_connections: u32,
     pub upgrade_conveyor_stock: u32,
-    pub upgrade_max_connections: u32,
     pub upgrade_belt_speed_multiplier: f64,
+    /// 高速コンベアで下がる、ラインに使う残量の倍率。
+    pub upgrade_line_cost_multiplier: f64,
     pub upgrade_process_speed_multiplier: f64,
     /// 追加出荷トラックで増える、出荷1か所あたりのトラックの台数。
     pub upgrade_trucks: u32,
@@ -62,11 +64,13 @@ pub struct Balance {
     #[serde(default)]
     pub spawn_assembly_interval: Option<f64>,
     pub spawn_packing_interval: f64,
-    /// トラックが1回に積める数。
+    /// 納品のトラックが、1台で積んで来る数。
+    pub supply_truck_load: u32,
+    /// 集荷のトラックが、1回に積める数。
     pub truck_capacity: u32,
     /// 出荷の能力を見積もるときの、積める数に対する、実際に積む数の割合。
     pub truck_load_ratio: f64,
-    /// 1台のトラックが来る間隔。
+    /// 1台の集荷のトラックが来る間隔。
     pub truck_interval: f64,
     /// 出荷1か所あたりの、最初のトラックの台数。
     pub initial_trucks: u32,
@@ -98,6 +102,7 @@ impl Balance {
             ("spawnSupplyInterval", self.spawn_supply_interval),
             ("spawnProcessInterval", self.spawn_process_interval),
             ("spawnPackingInterval", self.spawn_packing_interval),
+            ("supplyTruckLoad", self.supply_truck_load.into()),
             ("truckCapacity", self.truck_capacity.into()),
             ("truckLoadRatio", self.truck_load_ratio),
             ("truckInterval", self.truck_interval),
@@ -157,6 +162,16 @@ impl Balance {
                 "遅くならないように、1 以上の値が必要です",
             )?;
         }
+
+        require_positive(
+            "upgradeLineCostMultiplier",
+            self.upgrade_line_cost_multiplier,
+        )?;
+        require(
+            self.upgrade_line_cost_multiplier <= 1.0,
+            "upgradeLineCostMultiplier",
+            "高くならないように、1 以下の値が必要です",
+        )?;
 
         for (field, min, normal) in [
             (
@@ -227,13 +242,15 @@ impl Balance {
             field,
             "supplyIntervalMin 以下の値が必要です",
         )?;
-        // 満杯の仕入れは、1個送り出してから次を作るまでの間だけ空く。送り出しは、ラインの数によらず
-        // `dispatch_interval` ごとに1個なので、空いている割合は interval ÷ dispatch_interval になる。
-        // その間にゲージが減る量より、残りの間に進む量のほうが多ければ、いつかは満了する
+        // 満杯の仕入れは、1個送り出してから次のトラックが来るまでの間だけ空く。送り出しは、ラインの数に
+        // よらず `dispatch_interval` ごとに1個なので、空いている割合は、最大で「トラックの間隔 ÷
+        // dispatch_interval」になる。その間にゲージが減る量より、残りの間に進む量のほうが多ければ、
+        // いつかは満了する
+        let delivery = interval * f64::from(self.supply_truck_load);
         require(
-            interval * (1.0 + self.overflow_cooldown_rate) < self.dispatch_interval,
+            delivery * (1.0 + self.overflow_cooldown_rate) < self.dispatch_interval,
             field,
-            "いつかはパンクするように、dispatchInterval ÷ (1 + overflowCooldownRate) 未満の値が必要です",
+            "いつかはパンクするように、dispatchInterval ÷ (supplyTruckLoad × (1 + overflowCooldownRate)) 未満の値が必要です",
         )
     }
 

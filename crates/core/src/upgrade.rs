@@ -69,11 +69,12 @@ impl Game {
     fn apply_upgrade(&mut self, upgrade: Upgrade) {
         let balance = &self.balance;
         match upgrade {
-            Upgrade::ConveyorStock => {
-                self.conveyor_stock += balance.upgrade_conveyor_stock;
-                self.max_connections += balance.upgrade_max_connections;
+            Upgrade::ConveyorStock => self.conveyor_stock += balance.upgrade_conveyor_stock,
+            Upgrade::ExpressBelt => {
+                self.belt_speed *= balance.upgrade_belt_speed_multiplier;
+                self.line_cost *= balance.upgrade_line_cost_multiplier;
+                self.reprice_lines();
             }
-            Upgrade::ExpressBelt => self.belt_speed *= balance.upgrade_belt_speed_multiplier,
             Upgrade::ProcessBoost => {
                 for kind in BOOSTED {
                     *self.work_speed.get_mut(kind) *= balance.upgrade_process_speed_multiplier;

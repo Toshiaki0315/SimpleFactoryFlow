@@ -60,9 +60,9 @@ impl Game {
             let speed = *self.work_speed.get(node.kind);
             match node.kind {
                 NodeKind::Supply => {
-                    if node.supply(ItemId(self.next_item_id), speed) {
-                        self.next_item_id += 1;
-                    }
+                    let load = self.balance.supply_truck_load;
+                    let supplied = node.supply(ItemId(self.next_item_id), load, speed);
+                    self.next_item_id += u64::from(supplied);
                 }
                 NodeKind::Process | NodeKind::Assembly | NodeKind::Packing => node.process(speed),
                 NodeKind::Shipping => {
@@ -74,15 +74,31 @@ impl Game {
 }
 
 impl Node {
-    /// 仕入れを1刻み進める。`id` の原材料を作ったら `true` を返す。
-    fn supply(&mut self, id: ItemId, speed: f64) -> bool {
-        // 上限の間は作成タイマーも止める
-        if self.is_full() || !self.finish_work(speed) {
-            return false;
+    /// 仕入れを1刻み進める。`load` 個を積んだトラックが来たら、空きの分だけ下ろし、下ろした数を返す。
+    /// 下ろした原材料には、`first` から順に番号を付ける。
+    ///
+    /// トラックは時間どおりに動くので、満杯の間も時間を進める。
+    fn supply(&mut self, first: ItemId, load: u32, speed: f64) -> u32 {
+        if !self.finish_work(self.delivery_interval(load, speed)) {
+            return 0;
         }
-        let made = self.kind.product().map(|kind| Item { id, kind });
-        self.output.extend(made);
-        true
+        self.visits += 1;
+        self.moved = load.min(self.max_cap.saturating_sub(self.stored() as u32));
+        let numbers = (first.0..).take(self.moved as usize);
+        let made = self.kind.product();
+        self.output.extend(numbers.filter_map(|n| {
+            made.map(|kind| Item {
+                id: ItemId(n),
+                kind,
+            })
+        }));
+        self.moved
+    }
+
+    /// 次の納品のトラックが来るまでの間隔（秒）。最初の1台は、1個分の時間で来る。
+    pub(crate) fn delivery_interval(&self, load: u32, speed: f64) -> f64 {
+        let items = if self.visits == 0 { 1 } else { load };
+        f64::from(items) * self.interval / speed
     }
 
     /// 加工を1刻み進める。
@@ -91,7 +107,7 @@ impl Node {
             self.work_timer = 0.0;
             return;
         }
-        if !self.finish_work(speed) {
+        if !self.finish_work(self.interval / speed) {
             return;
         }
         let made = self.input.pop_front().zip(self.kind.product());
@@ -103,26 +119,25 @@ impl Node {
     ///
     /// トラックは時間どおりに動くので、箱がない間も時間を進める。
     fn ship(&mut self, capacity: u32, trucks: f64) -> u32 {
-        if !self.finish_work(trucks) {
+        if !self.finish_work(self.pickup_interval(trucks)) {
             return 0;
         }
-        self.pickups += 1;
-        self.loaded = 0;
-        while self.loaded < capacity && self.input.pop_front().is_some() {
-            self.loaded += 1;
+        self.visits += 1;
+        self.moved = 0;
+        while self.moved < capacity && self.input.pop_front().is_some() {
+            self.moved += 1;
         }
-        self.shipped += self.loaded;
-        self.loaded
+        self.shipped += self.moved;
+        self.moved
     }
 
-    /// トラックが次に来るまでの時間（秒）。
-    pub(crate) fn truck_wait(&self, trucks: f64) -> f64 {
-        (self.interval / trucks - self.work_timer).max(0.0)
+    /// 集荷のトラックが来る間隔（秒）。`trucks` 台が、交代で来る。
+    pub(crate) fn pickup_interval(&self, trucks: f64) -> f64 {
+        self.interval / trucks
     }
 
-    /// 作業の時間を1刻み進め、1個分が終わったら `true` を返す。
-    fn finish_work(&mut self, speed: f64) -> bool {
-        let interval = self.interval / speed;
+    /// 作業の時間を1刻み進め、`interval` 秒が過ぎたら `true` を返す。
+    fn finish_work(&mut self, interval: f64) -> bool {
         self.work_timer += TICK_SECONDS;
         if !has_passed(self.work_timer, interval) {
             return false;

@@ -12,7 +12,7 @@ import { lineAt, nodeAt } from "./hit";
 const ARROW_DISTANCE = NODE_RADIUS + 15;
 
 /** 保管中の物資を並べる間隔と、ノードの中心からの下がり、並べる数の上限。 */
-export const STOCK_GAP = 10;
+const STOCK_GAP = 10;
 export const STOCK_OFFSET = NODE_RADIUS + 15;
 const STOCK_SHOWN = 10;
 
@@ -107,6 +107,8 @@ export interface NodeShape extends Point {
   readonly noExit: Point | undefined;
   /** 保管中の物資。 */
   readonly stock: readonly ItemShape[];
+  /** 保管中の物資のうち、列に並んでいる数。納品のトラックから移っている途中のものを除く。 */
+  readonly landed: number;
   /** ゲームオーバーの原因になったか。 */
   readonly cause: boolean;
 }
@@ -158,16 +160,26 @@ export interface PulseShape extends Point {
   readonly progress: number;
 }
 
-/** 出荷のノードに来る、集荷のトラック。位置は、着いたときの中心。 */
+/** ノードに来るトラック。位置は、着いたときの中心。 */
 export interface TruckShape extends Point {
+  readonly node: NodeId;
+  /** 来る側。納品は左から来て荷を下ろし、集荷は右から来て荷を積む。どちらも、来た側へ去る。 */
+  readonly side: "left" | "right";
   /** 着く場所からの離れ具合。0 で着いていて、1 で見えなくなる。 */
   readonly away: number;
-  /** 積んだ箱の数。荷台へ移している途中の箱も含める。 */
-  readonly loaded: number;
-  /** 箱を荷台へ移している間の、進み具合。移していなければ `undefined`。 */
-  readonly loading: number | undefined;
-  /** 箱を保管していた場所の中央。 */
-  readonly from: Point;
+  readonly cargo: ItemKind;
+  /** 荷台に載っている荷の数。移している途中のものは含めない。 */
+  readonly kept: number;
+  /** 荷台と保管の列の間で移している荷。移していなければ `undefined`。 */
+  readonly moving: Moving | undefined;
+}
+
+/** 荷台と保管の列の間で、荷を移しているところ。 */
+export interface Moving {
+  /** 移し始めを 0、移し終わりを 1 とした進み具合。 */
+  readonly progress: number;
+  /** 移す荷ごとの、保管の列での位置。先に移すものから並ぶ。 */
+  readonly slots: readonly Point[];
 }
 
 /** 手応えとして、短い間だけ見せるもの。 */
@@ -232,7 +244,7 @@ export function sceneOf(
     lines,
     arrows,
     items,
-    nodes: snapshot.nodes.map((node) => nodeShape(node, snapshot)),
+    nodes: snapshot.nodes.map((node) => nodeShape(node, snapshot, effects.trucks)),
     upcoming: upcomingShape(snapshot),
     ...dragShapes(snapshot, overlay),
     ...effects,
@@ -348,10 +360,49 @@ function upcomingShape({ upcoming }: Snapshot): UpcomingShape | undefined {
   return upcoming ? { ...upcoming, label: `次は${NODE_NAMES[upcoming.kind]}` } : undefined;
 }
 
-function nodeShape(node: NodeView, { nodes, upcoming, overflowedNode }: Snapshot): NodeShape {
+/** 1つの荷を移すのにかける、全体に対する割合。残りの間に、順にずらして動かし始める。 */
+const CARRY_SPAN = 0.6;
+
+/** 全体の進み具合が `progress` のとき、`count` 個のうち `index` 番目の荷が、どこまで移ったか。 */
+export function carriedRatio(index: number, count: number, progress: number): number {
+  const start = (index / count) * (1 - CARRY_SPAN);
+  return Math.min(Math.max((progress - start) / CARRY_SPAN, 0), 1);
+}
+
+/** 保管中の物資を `count` 個並べたときの、`index` 番目の位置。左右の中央にそろえる。 */
+export function stockSlot(node: Point, index: number, count: number): Point {
+  return { x: node.x + (index - (count - 1) / 2) * STOCK_GAP, y: node.y + STOCK_OFFSET };
+}
+
+/**
+ * 保管の列に、最後に加わった `count` 個の位置。
+ *
+ * もう送り出した分は列の先頭に、並べきれない分は列の端に置く。
+ */
+export function newestSlots(node: NodeView, count: number): Point[] {
+  const stored = node.items.length;
+  const shown = Math.min(Math.max(stored, 1), STOCK_SHOWN);
+  return Array.from({ length: count }, (_, i) => {
+    const index = Math.min(Math.max(stored - count + i, 0), shown - 1);
+    return stockSlot(node, index, shown);
+  });
+}
+
+/** 納品のトラックから、保管の列へ移っている途中の数。 */
+function countLanding(id: NodeId, trucks: readonly TruckShape[]): number {
+  const truck = trucks.find(({ node, side }) => node === id && side === "left");
+  if (!truck?.moving) return 0;
+  const { progress, slots } = truck.moving;
+  return slots.filter((_, i) => carriedRatio(i, slots.length, progress) < 1).length;
+}
+
+function nodeShape(
+  node: NodeView,
+  { nodes, upcoming, overflowedNode }: Snapshot,
+  trucks: readonly TruckShape[],
+): NodeShape {
   const { x, y, kind, items, maxCap, overflow, warned, stranded } = node;
   const shown = items.slice(0, STOCK_SHOWN);
-  const left = x - ((shown.length - 1) * STOCK_GAP) / 2;
   return {
     x,
     y,
@@ -361,7 +412,8 @@ function nodeShape(node: NodeView, { nodes, upcoming, overflowedNode }: Snapshot
     overflow,
     warned,
     noExit: stranded ? noExitAt(node, upcoming ? [...nodes, upcoming] : nodes) : undefined,
-    stock: shown.map((item, i) => ({ x: left + i * STOCK_GAP, y: y + STOCK_OFFSET, kind: item })),
+    stock: shown.map((item, i) => ({ ...stockSlot(node, i, shown.length), kind: item })),
+    landed: Math.max(items.length - countLanding(node.id, trucks), 0),
     cause: node.id === overflowedNode,
   };
 }

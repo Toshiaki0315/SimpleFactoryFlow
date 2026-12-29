@@ -529,8 +529,8 @@ const weekend: Snapshot = {
   ...board,
   phase: "UPGRADE",
   offers: [
-    { id: "conveyor_stock", stock: 25, connections: 4 },
-    { id: "express_belt", factor: 1.4 },
+    { id: "conveyor_stock", stock: 15 },
+    { id: "express_belt", factor: 1.2, cost: 0.85 },
   ],
 };
 

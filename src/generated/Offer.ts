@@ -4,4 +4,4 @@ import type { NodeKind } from "./NodeKind";
 /**
  * 週末に提示するカイゼンと、効果の大きさ。
  */
-export type Offer = { "id": "conveyor_stock", stock: number, connections: number, } | { "id": "express_belt", factor: number, } | { "id": "process_boost", factor: number, kinds: Array<NodeKind>, } | { "id": "buffer_expand", cap: number, } | { "id": "extra_truck", trucks: number, };
+export type Offer = { "id": "conveyor_stock", stock: number, } | { "id": "express_belt", factor: number, cost: number, } | { "id": "process_boost", factor: number, kinds: Array<NodeKind>, } | { "id": "buffer_expand", cap: number, } | { "id": "extra_truck", trucks: number, };

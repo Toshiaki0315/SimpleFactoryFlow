@@ -99,10 +99,12 @@ describe("線の効果の輪", () => {
 
 describe("集荷のトラック", () => {
   test("集荷のあったノードから去り、見せ終えたら消える", () => {
-    const visited = (pickups: number) =>
-      snapshotOf({ nodes: [nodeOf({ truck: { wait: 8, pickups, loaded: 6 } })] });
+    const visited = (visits: number) => {
+      const truck = { wait: 8, visits, brought: 0, moved: 6 };
+      return snapshotOf({ nodes: [nodeOf({ kind: "SHIPPING", truck })] });
+    };
     const effects = after(visited(0), visited(1));
-    expect(effects.shapes.trucks).toMatchObject([{ away: 0, loaded: 6 }]);
+    expect(effects.shapes.trucks).toMatchObject([{ away: 0, moving: { progress: 0 } }]);
     effects.advance(1);
     expect(effects.shapes.trucks).toEqual([]);
   });

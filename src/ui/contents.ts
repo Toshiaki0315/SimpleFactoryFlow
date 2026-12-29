@@ -195,16 +195,21 @@ function upgradePanel({ week, offers }: Snapshot): PanelContent {
   };
 }
 
+/** 残量に掛ける倍率を、割引として示す。0.85 なら「15%引き」。 */
+function percentOff(multiplier: number): string {
+  return `${Math.round((1 - multiplier) * 100).toString()}%引き`;
+}
+
 /** カイゼンの名称と効果。 */
 function describe(offer: Offer): { label: string; detail: string } {
   switch (offer.id) {
     case "conveyor_stock":
-      return {
-        label: "コンベア増強",
-        detail: `残量 +${offer.stock.toString()}、接続数の上限 +${offer.connections.toString()}`,
-      };
+      return { label: "コンベア増強", detail: `残量 +${offer.stock.toString()}` };
     case "express_belt":
-      return { label: "高速コンベア", detail: `搬送の速さ ×${offer.factor.toString()}` };
+      return {
+        label: "高速コンベア",
+        detail: `搬送の速さ ×${offer.factor.toString()}、線に使う残量 ${percentOff(offer.cost)}（今の線も）`,
+      };
     case "process_boost":
       return {
         label: "工程スピードUP",

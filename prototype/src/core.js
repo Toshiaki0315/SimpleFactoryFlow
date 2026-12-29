@@ -64,10 +64,11 @@
     STOCK_UNIT_PIXELS: 35,
     INITIAL_CONVEYOR_STOCK: 90,
     INITIAL_MAX_CONNECTIONS: 12,
-    WEEKLY_CONVEYOR_STOCK: 15,
-    UPGRADE_CONVEYOR_STOCK: 25,
-    UPGRADE_MAX_CONNECTIONS: 4,
-    UPGRADE_BELT_SPEED_MULTIPLIER: 1.4,
+    WEEKLY_CONVEYOR_STOCK: 25,
+    WEEKLY_MAX_CONNECTIONS: 4,
+    UPGRADE_CONVEYOR_STOCK: 15,
+    UPGRADE_BELT_SPEED_MULTIPLIER: 1.2,
+    UPGRADE_LINE_COST_MULTIPLIER: 0.85, // 製品版だけで使う
     UPGRADE_PROCESS_SPEED_MULTIPLIER: 1.25,
     UPGRADE_TRUCKS: 1, // 製品版だけで使う
     UPGRADE_MAX_CAP: 4,
@@ -98,12 +99,13 @@
     SPAWN_SUPPLY_INTERVAL: 3.4,
     SPAWN_PROCESS_INTERVAL: 2.6,
     SPAWN_PACKING_INTERVAL: 2.1,
+    SUPPLY_TRUCK_LOAD: 3, // 製品版だけで使う
     TRUCK_CAPACITY: 6, // 製品版だけで使う
     TRUCK_LOAD_RATIO: 0.8, // 製品版だけで使う
     TRUCK_INTERVAL: 8, // 製品版だけで使う
     INITIAL_TRUCKS: 1, // 製品版だけで使う
     SUPPLY_INTERVAL_MIN: 1.4,
-    CHALLENGE_SUPPLY_INTERVAL_MIN: 0.2, // 製品版だけで使う
+    CHALLENGE_SUPPLY_INTERVAL_MIN: 0.13, // 製品版だけで使う
   };
 
   // プロトタイプだけで使う。製品版の出荷は、トラックの定期便に変えた（仕様 5.5）
@@ -541,7 +543,7 @@
         id: "conveyor_stock",
         badge: "CONVEYOR",
         title: "コンベア増強",
-        detail: "コンベア残量 +" + CONFIG.UPGRADE_CONVEYOR_STOCK + "、最大接続ライン数 +" + CONFIG.UPGRADE_MAX_CONNECTIONS + " を追加します。",
+        detail: "コンベア残量 +" + CONFIG.UPGRADE_CONVEYOR_STOCK + " を追加します。",
       },
       pool[0],
       pool[1],
@@ -554,7 +556,6 @@
     }
     if (upgradeId === "conveyor_stock") {
       state.conveyorStock += CONFIG.UPGRADE_CONVEYOR_STOCK;
-      state.maxConnections += CONFIG.UPGRADE_MAX_CONNECTIONS;
     } else if (upgradeId === "express_belt") {
       state.beltSpeedMultiplier = Number((state.beltSpeedMultiplier * CONFIG.UPGRADE_BELT_SPEED_MULTIPLIER).toFixed(2));
     } else if (upgradeId === "process_boost") {
@@ -575,6 +576,7 @@
     state.week += 1;
     state.day = 1;
     state.conveyorStock += CONFIG.WEEKLY_CONVEYOR_STOCK;
+    state.maxConnections += CONFIG.WEEKLY_MAX_CONNECTIONS;
     accelerateSupply(state);
     return { ok: true };
   }

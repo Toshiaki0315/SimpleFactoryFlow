@@ -34,7 +34,7 @@ stranded: boolean,
  */
 shipped: number, 
 /**
- * 集荷のトラック。出荷でなければ `None`。
+ * 仕入れは納品、出荷は集荷のトラック。ほかの工程では `None`。
  */
 truck: TruckView | null, 
 /**

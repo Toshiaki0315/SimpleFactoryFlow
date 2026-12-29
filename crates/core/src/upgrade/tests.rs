@@ -6,7 +6,7 @@ use crate::difficulty::Difficulty;
 use crate::item::{InTransit, ItemKind};
 use crate::node::NodeKind;
 use crate::state::{Game, GameError, Phase};
-use crate::tests::{CAP, SPEED, STOCK, game_with, id, item, node, run};
+use crate::tests::{CAP, SPEED, STOCK, UNIT, game_with, id, item, node, run};
 
 /// 週末まで進める。
 fn finish_week(game: &mut Game) {
@@ -44,18 +44,24 @@ fn upgraded(nodes: &[(&str, NodeKind, f64)], upgrades: &[Upgrade]) -> Game {
     let balance = &mut game.balance;
     balance.supply_interval_min = 0.1;
     balance.weekly_conveyor_stock = 0;
+    balance.weekly_max_connections = 0;
     balance.upgrade_conveyor_stock = 30;
-    balance.upgrade_max_connections = 2;
     balance.upgrade_belt_speed_multiplier = 1.5;
+    balance.upgrade_line_cost_multiplier = 0.5;
     balance.upgrade_process_speed_multiplier = 2.0;
     balance.upgrade_trucks = 2;
     balance.upgrade_max_cap = 4;
     for &upgrade in upgrades {
-        game.phase = Phase::Upgrade;
-        game.offers = vec![upgrade];
-        game.choose_upgrade(upgrade).unwrap();
+        choose(&mut game, upgrade);
     }
     game
+}
+
+/// 週末に `upgrade` だけが提示されたことにして、選ぶ。
+fn choose(game: &mut Game, upgrade: Upgrade) {
+    game.phase = Phase::Upgrade;
+    game.offers = vec![upgrade];
+    game.choose_upgrade(upgrade).unwrap();
 }
 
 /// 1秒に1個こなすノードが、4.1秒でこなす数。
@@ -123,12 +129,12 @@ fn 同じシードと操作なら同じ結果になり_シードが違えば変�
 }
 
 #[test]
-fn コンベア増強は残量と接続数の上限を増やす() {
+fn コンベア増強は残量だけを増やす() {
     let base = upgraded(&[], &[]).max_connections();
     for times in 0..3 {
         let game = upgraded(&[], &vec![Upgrade::ConveyorStock; times as usize]);
         assert_eq!(game.conveyor_stock(), STOCK + 30 * times);
-        assert_eq!(game.max_connections(), base + 2 * times);
+        assert_eq!(game.max_connections(), base);
     }
 }
 
@@ -154,6 +160,57 @@ fn 高速コンベアは搬送を速くする() {
         let moved = game.lines()[0].items[0].progress;
         assert!((moved - speed / 10.0).abs() < 1e-9, "{upgrades:?}: {moved}");
     }
+}
+
+/// 距離が単位の10倍になる、仕入れ2つと生産1つ。
+const TEN_UNITS: [(&str, NodeKind, f64); 3] = [
+    ("s", NodeKind::Supply, 0.0),
+    ("t", NodeKind::Supply, 0.0),
+    ("p", NodeKind::Process, UNIT * 10.0),
+];
+
+#[test]
+fn 高速コンベアは_これから引くラインに使う残量を減らす() {
+    for (upgrades, cost) in [
+        (vec![], 10),
+        (vec![Upgrade::ExpressBelt], 5),
+        // 2.5 を切り上げる
+        (vec![Upgrade::ExpressBelt; 2], 3),
+        (vec![Upgrade::ConveyorStock, Upgrade::BufferExpand], 10),
+    ] {
+        let mut game = upgraded(&TEN_UNITS, &upgrades);
+        assert_eq!(game.average_line_cost(), Some(cost.into()), "{upgrades:?}");
+        let stock = game.conveyor_stock();
+        game.connect(&id("s"), &id("p")).unwrap();
+        assert_eq!(stock - game.conveyor_stock(), cost, "{upgrades:?}");
+    }
+}
+
+#[test]
+fn 高速コンベアは_今あるラインも安くし_差額をその場で返す() {
+    let mut game = upgraded(&TEN_UNITS, &[]);
+    for from in ["s", "t"] {
+        game.connect(&id(from), &id("p")).unwrap();
+    }
+    // 片方は、流れ切るのを待って撤去する
+    game.lines[1].items.push_back(InTransit {
+        item: item(1, ItemKind::Raw),
+        progress: 0.0,
+    });
+    let draining = game.lines()[1].id;
+    game.remove(draining).unwrap();
+    assert_eq!(game.conveyor_stock(), STOCK - 20);
+
+    for (cost, stock) in [(5, STOCK - 10), (3, STOCK - 6)] {
+        choose(&mut game, Upgrade::ExpressBelt);
+        assert!(game.lines().iter().all(|line| line.cost == cost));
+        assert_eq!(game.conveyor_stock(), stock);
+        assert_eq!(game.conveyor_total(), STOCK, "持っている全量は変わらない");
+    }
+
+    run(&mut game, 10.0);
+    assert_eq!(game.lines().len(), 1, "撤去が終わる");
+    assert_eq!(game.conveyor_stock(), STOCK - 3, "引き直しても得をしない");
 }
 
 #[test]

@@ -28,19 +28,27 @@ struct Player {
     name: &'static str,
     /// 1手を打つ間隔（秒）。`None` なら何もしない。
     interval: Option<f64>,
+    picks: Picks,
+}
+
+/// カイゼンの選び方。どれも、選べなければコンベア増強にする。
+#[derive(Debug, Clone, Copy)]
+enum Picks {
+    /// 提示されたら、いつもこれを選ぶ。
+    Always(Upgrade),
     /// 残量に余裕があれば、工程スピードUPを選ぶ。
-    boosts: bool,
+    BoostIfRich,
 }
 
 const IDLE: Player = Player {
     name: "放置",
     interval: None,
-    boosts: false,
+    picks: Picks::Always(Upgrade::ConveyorStock),
 };
 const SLOW: Player = Player {
     name: "6秒に1手",
     interval: Some(6.0),
-    boosts: false,
+    picks: Picks::Always(Upgrade::ConveyorStock),
 };
 
 impl Player {
@@ -77,9 +85,13 @@ impl Player {
     }
 
     fn pick(self, game: &Game) -> Upgrade {
-        let boost = Upgrade::ProcessBoost;
-        if self.boosts && game.conveyor_stock() >= LOW_STOCK && game.offers().contains(&boost) {
-            boost
+        let wanted = match self.picks {
+            Picks::Always(upgrade) => upgrade,
+            Picks::BoostIfRich if game.conveyor_stock() >= LOW_STOCK => Upgrade::ProcessBoost,
+            Picks::BoostIfRich => Upgrade::ConveyorStock,
+        };
+        if game.offers().contains(&wanted) {
+            wanted
         } else {
             Upgrade::ConveyorStock
         }
@@ -155,30 +167,32 @@ fn score(game: &Game, from: &Node, to: &Node) -> Option<i64> {
     }
 }
 
+/// 1つのステージを `SEEDS` 回遊び、結果を返す。
+fn play_stage(config: &GameConfig, stage: usize, player: Player) -> Vec<(Game, f64)> {
+    let threads = thread::available_parallelism().map_or(1, |n| n.get() as u64);
+    thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads)
+            .map(|worker| {
+                scope.spawn(move || {
+                    (worker..SEEDS)
+                        .step_by(threads as usize)
+                        .map(|i| player.play(config, stage, 1000 + i * 7331))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|worker| worker.join().unwrap())
+            .collect()
+    })
+}
+
 /// 全ステージを `SEEDS` 回ずつ遊び、ステージごとの結果を返す。
 fn play_all(difficulty: Difficulty, player: Player) -> Vec<Vec<(Game, f64)>> {
     let config = GameConfig::embedded(difficulty).unwrap();
-    let threads = thread::available_parallelism().map_or(1, |n| n.get() as u64);
     let results: Vec<Vec<_>> = (0..config.stages.len())
-        .map(|stage| {
-            thread::scope(|scope| {
-                let workers: Vec<_> = (0..threads)
-                    .map(|worker| {
-                        let config = &config;
-                        scope.spawn(move || {
-                            (worker..SEEDS)
-                                .step_by(threads as usize)
-                                .map(|i| player.play(config, stage, 1000 + i * 7331))
-                                .collect::<Vec<_>>()
-                        })
-                    })
-                    .collect();
-                workers
-                    .into_iter()
-                    .flat_map(|worker| worker.join().unwrap())
-                    .collect()
-            })
-        })
+        .map(|stage| play_stage(&config, stage, player))
         .collect();
     for (stage, games) in config.stages.iter().zip(&results) {
         let mut times: Vec<f64> = games
@@ -242,7 +256,7 @@ fn 難易度_限界に挑戦は_必ずパンクで終わる() {
     let player = Player {
         name: "3秒に1手",
         interval: Some(3.0),
-        boosts: true,
+        picks: Picks::BoostIfRich,
     };
     for difficulty in Difficulty::ALL {
         let config = GameConfig::embedded(difficulty).unwrap();
@@ -285,5 +299,35 @@ fn 難易度_ステージ2からは_難のほうがクリアしにくく_クリ�
     let [easy, hard] = &*SLOW_CLEARS;
     for stage in 1..easy.len() {
         assert!((1..easy[stage]).contains(&hard[stage]), "{easy:?} {hard:?}");
+    }
+}
+
+#[test]
+fn 難易度_どのカイゼンを選び続けても_クリア率に大きな差がない() {
+    let others = [
+        Upgrade::ExpressBelt,
+        Upgrade::ProcessBoost,
+        Upgrade::BufferExpand,
+        Upgrade::ExtraTruck,
+    ];
+    // ステージ1はどれを選んでもクリアでき、3はクリアが少なくて差が見えない
+    let stage = 1;
+    for (difficulty, slow) in Difficulty::ALL.into_iter().zip(&*SLOW_CLEARS) {
+        let config = GameConfig::embedded(difficulty).unwrap();
+        for upgrade in others {
+            let player = Player {
+                picks: Picks::Always(upgrade),
+                ..SLOW
+            };
+            let clears = count_phase(&play_stage(&config, stage, player), Phase::Clear);
+            let steady = slow[stage];
+            println!(
+                "{difficulty:?} {upgrade:?}: クリア {clears}/{SEEDS}（増強だけなら {steady}）"
+            );
+            assert!(
+                clears * 10 >= steady * 6,
+                "{difficulty:?} {upgrade:?}: {clears} / {steady}"
+            );
+        }
     }
 }

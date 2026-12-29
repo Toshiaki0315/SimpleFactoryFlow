@@ -154,6 +154,23 @@ fn 週が変わるたびに残量が支給される() {
 }
 
 #[test]
+fn 週が変わるたびに_どれを選んでも_接続数の上限が増える() {
+    let mut game = weekly_game(&[]);
+    game.balance.weekly_max_connections = 3;
+    let before = game.max_connections();
+    run(&mut game, WEEK - MARGIN);
+    assert_eq!(
+        game.max_connections(),
+        before,
+        "日が変わっただけでは増えない"
+    );
+    for (weeks, choice) in [(1, 0), (2, 1), (3, 2)] {
+        pass_week(&mut game, choice);
+        assert_eq!(game.max_connections(), before + 3 * weeks);
+    }
+}
+
+#[test]
 fn 週が変わるたびにすべての仕入れが加速し_下限で止まる() {
     let mut game = weekly_game(&[
         ("a", NodeKind::Supply, 0.0),

@@ -15,10 +15,11 @@
   "stockUnitPixels": 35,
   "initialConveyorStock": 90,
   "initialMaxConnections": 12,
-  "weeklyConveyorStock": 15,
-  "upgradeConveyorStock": 25,
-  "upgradeMaxConnections": 4,
-  "upgradeBeltSpeedMultiplier": 1.4,
+  "weeklyConveyorStock": 25,
+  "weeklyMaxConnections": 4,
+  "upgradeConveyorStock": 15,
+  "upgradeBeltSpeedMultiplier": 1.2,
+  "upgradeLineCostMultiplier": 0.85,
   "upgradeProcessSpeedMultiplier": 1.25,
   "upgradeTrucks": 1,
   "upgradeMaxCap": 4,
@@ -52,10 +53,11 @@
   "spawnSupplyInterval": 3.4,
   "spawnProcessInterval": 2.6,
   "spawnPackingInterval": 2.1,
+  "supplyTruckLoad": 3,
   "truckCapacity": 6,
   "truckLoadRatio": 0.8,
   "truckInterval": 8,
   "initialTrucks": 1,
   "supplyIntervalMin": 1.4,
-  "challengeSupplyIntervalMin": 0.2
+  "challengeSupplyIntervalMin": 0.13
 }

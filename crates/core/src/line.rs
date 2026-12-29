@@ -27,6 +27,8 @@ pub struct Line {
     pub items: VecDeque<InTransit>,
     /// 撤去中か。新しい物資は送らず、流れ切ったら取り除く。
     pub draining: bool,
+    /// 最後に送り出したのが、ゲーム全体で何個目か。まだ送っていなければ 0。
+    pub(crate) last_sent: u64,
 }
 
 impl Line {
@@ -124,6 +126,7 @@ impl Game {
             length,
             items: VecDeque::new(),
             draining: false,
+            last_sent: 0,
         });
         Ok(id)
     }
@@ -137,7 +140,7 @@ impl Game {
 
     /// 線1本の平均の残量。今あるノードのうち、工程の順につなげる組をすべて平均する。
     ///
-    /// 残量の目安に使う。引いたラインや残量では変わらず、ノードが増えたときだけ変わる。
+    /// 残量の目安に使う。引いたラインや残量では変わらず、ノードが増えたときと、残量の割引が付いたときだけ変わる。
     pub fn average_line_cost(&self) -> Option<f64> {
         let costs: Vec<u32> = self
             .nodes
@@ -152,9 +155,30 @@ impl Game {
     }
 
     fn connection_cost(&self, from: &Node, to: &Node) -> u32 {
-        (from.distance_to(to) / self.balance.stock_unit_pixels)
+        self.cost_of(from.distance_to(to))
+    }
+
+    /// 長さ `length` px のラインに使う残量。カイゼンの割引を含める。
+    fn cost_of(&self, length: f64) -> u32 {
+        (length / self.balance.stock_unit_pixels * self.line_cost)
             .ceil()
             .max(1.0) as u32
+    }
+
+    /// 今あるライン（撤去中を含む）の残量を今の割引で計算し直し、差額を返す。
+    ///
+    /// 返さないと、古いラインを引き直すだけで得をする。
+    pub(crate) fn reprice_lines(&mut self) {
+        let costs: Vec<u32> = self
+            .lines
+            .iter()
+            .map(|line| self.cost_of(line.length))
+            .collect();
+        for (line, cost) in self.lines.iter_mut().zip(costs) {
+            self.conveyor_stock += line.cost;
+            self.conveyor_stock -= cost;
+            line.cost = cost;
+        }
     }
 }
 

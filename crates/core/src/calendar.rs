@@ -38,12 +38,13 @@ impl Game {
         }
     }
 
-    /// 次の週を始める。残量を支給し、すべての仕入れを速くする。
+    /// 次の週を始める。残量と接続数の上限を支給し、すべての仕入れを速くする。
     pub(crate) fn start_next_week(&mut self) {
         self.phase = Phase::Playing;
         self.week += 1;
         self.day = 1;
         self.conveyor_stock += self.balance.weekly_conveyor_stock;
+        self.max_connections += self.balance.weekly_max_connections;
         let shortest = self.supply_interval_min();
         let supplies = self.nodes.iter_mut().filter(|n| n.kind == NodeKind::Supply);
         for node in supplies {

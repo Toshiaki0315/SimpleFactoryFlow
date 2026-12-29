@@ -18,7 +18,7 @@ import type {
   TruckShape,
   UpcomingShape,
 } from "./scene";
-import { STOCK_GAP } from "./scene";
+import { carriedRatio } from "./scene";
 
 type Context = CanvasRenderingContext2D;
 
@@ -82,15 +82,13 @@ const PULSE_SPREAD = 18;
 /** 手応えの文が、浮かび上がる高さ。 */
 const FLOAT_RISE = 18;
 
-/** 集荷のトラックの、中心から縁までの長さと、消えるまでに走る長さ。 */
+/** トラックの、中心から縁までの長さと、消えるまでに走る長さ。 */
 const TRUCK_SIZE = 22;
 const TRUCK_DRIVE = 80;
-/** 荷台の箱の並べ方。左下の箱の、トラックの中心からのずれと、箱の間隔と、1段の数。 */
+/** 荷台の荷の並べ方。右向きのとき、左下の荷の、トラックの中心からのずれと、荷の間隔と、1段の数。 */
 const CARGO_AT: Point = { x: -18, y: -1 };
 const CARGO_GAP = 8.5;
 const CARGO_COLUMNS = 3;
-/** 1つの箱を荷台へ移すのにかける、全体に対する割合。残りの間に、順にずらして動かし始める。 */
-const CARGO_MOVE = 0.6;
 
 /** 強調した矢印が点滅する速さ（ラジアン／秒）。 */
 const BLINK_SPEED = 8;
@@ -130,7 +128,7 @@ export function drawScene(
   if (scene.upcoming) drawUpcoming(context, scene.upcoming);
   const moving = motion !== undefined;
   for (const pulse of scene.pulses) drawPulse(context, pulse, moving);
-  for (const node of scene.nodes) drawNode(context, node);
+  for (const node of scene.nodes) drawNode(context, node, moving);
   // 近くのノードに隠れないようにする
   for (const { noExit } of scene.nodes) if (noExit) drawNoExit(context, noExit);
   for (const truck of scene.trucks) drawTruck(context, truck, moving);
@@ -261,34 +259,50 @@ function drawPulse(context: Context, { x, y, progress }: PulseShape, moving: boo
   context.restore();
 }
 
-/** 集荷のトラックと、荷台の箱を描く。動かさないときは、着く場所に描き、移す途中の箱も荷台に置く。 */
+/** トラックと荷を描く。動かさないときは、着く場所に描き、移す途中の荷も、移し終えたものとして扱う。 */
 function drawTruck(context: Context, truck: TruckShape, moving: boolean): void {
+  const { side, cargo, kept } = truck;
+  const slots = truck.moving?.slots ?? [];
+  const progress = moving ? (truck.moving?.progress ?? 1) : 1;
   const away = moving ? truck.away : 0;
-  const x = truck.x + TRUCK_DRIVE * away;
+  const unloading = side === "left";
+  // 後ろ向きに着くので、来た側を向いている
+  const facing = unloading ? -1 : 1;
+  const x = truck.x + facing * TRUCK_DRIVE * away;
+  /** 荷台の `index` 番目の位置。積むときは後ろから詰め、下ろすときは後ろから減らす。 */
+  const bed = (index: number): Point => {
+    const place = index % CARGO_COLUMNS;
+    const column = unloading ? CARGO_COLUMNS - 1 - place : place;
+    const row = Math.floor(index / CARGO_COLUMNS);
+    return {
+      x: x + facing * (CARGO_AT.x + column * CARGO_GAP),
+      y: truck.y + CARGO_AT.y - row * CARGO_GAP,
+    };
+  };
+  const put = (at: Point) => {
+    drawItem(context, { ...at, kind: cargo }, STOCK_SIZE);
+  };
+
   context.save();
   // 前半は、はっきり見せる
   context.globalAlpha = Math.min(1, 2 * (1 - away));
   context.save();
   context.translate(x, truck.y);
+  context.scale(facing, 1);
   drawFlatbed(context, TRUCK_SIZE);
   context.restore();
-  const { from, loaded } = truck;
-  const loading = moving ? (truck.loading ?? 1) : 1;
-  for (let i = 0; i < loaded; i += 1) {
-    const start = (i / loaded) * (1 - CARGO_MOVE);
-    const ratio = Math.min(Math.max((loading - start) / CARGO_MOVE, 0), 1);
-    const row = Math.floor(i / CARGO_COLUMNS);
-    const box: ItemShape = {
-      kind: "packed",
-      x: between(
-        from.x + (i - (loaded - 1) / 2) * STOCK_GAP,
-        x + CARGO_AT.x + (i % CARGO_COLUMNS) * CARGO_GAP,
-        ratio,
-      ),
-      // 荷台の下から潜り込まないように、先に高さを合わせる
-      y: between(from.y, truck.y + CARGO_AT.y - row * CARGO_GAP, 1 - (1 - ratio) ** 2),
-    };
-    drawItem(context, box, STOCK_SIZE);
+  for (let i = 0; i < kept; i += 1) put(bed(i));
+  for (const [i, slot] of slots.entries()) {
+    const carried = carriedRatio(i, slots.length, progress);
+    // 下ろし終えた荷は、保管の列に描いてある
+    if (unloading && carried === 1) continue;
+    const aboard = unloading ? 1 - carried : carried;
+    const from = bed(kept + (unloading ? slots.length - 1 - i : i));
+    put({
+      x: between(slot.x, from.x, aboard),
+      // 荷台を突き抜けないように、積むときは先に高さを合わせ、下ろすときは先に横へ動かす
+      y: between(slot.y, from.y, 1 - (1 - aboard) ** 2),
+    });
   }
   context.restore();
 }
@@ -397,7 +411,7 @@ function drawItem(context: Context, { x, y, kind }: ItemShape, size: number): vo
   context.restore();
 }
 
-function drawNode(context: Context, node: NodeShape): void {
+function drawNode(context: Context, node: NodeShape, moving: boolean): void {
   context.save();
   context.translate(node.x, node.y);
   // 赤は黒より明るいため、色が分からないと薄く見える。その分を太さで補う
@@ -415,7 +429,8 @@ function drawNode(context: Context, node: NodeShape): void {
   if (node.warned) drawWarning(context);
   context.restore();
 
-  for (const item of node.stock) drawItem(context, item, STOCK_SIZE);
+  const stock = moving ? node.stock.slice(0, node.landed) : node.stock;
+  for (const item of stock) drawItem(context, item, STOCK_SIZE);
 }
 
 /** 次に出るノードを、破線の輪郭と薄い絵で示す。出たときと、位置と大きさを変えない。 */

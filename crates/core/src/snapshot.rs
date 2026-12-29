@@ -80,10 +80,10 @@ pub struct StageSummary {
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(tag = "id", rename_all = "snake_case")]
 pub enum Offer {
-    /// 残量と、接続数の上限に足す数。
-    ConveyorStock { stock: u32, connections: u32 },
-    /// 搬送の速さに掛ける倍率。
-    ExpressBelt { factor: f64 },
+    /// 残量に足す数。
+    ConveyorStock { stock: u32 },
+    /// 搬送の速さに掛ける倍率と、ラインに使う残量に掛ける倍率。
+    ExpressBelt { factor: f64, cost: f64 },
     /// `kinds` の工程の速さに掛ける倍率。
     ProcessBoost { factor: f64, kinds: Vec<NodeKind> },
     /// すべてのノードの保管上限に足す数。
@@ -121,22 +121,24 @@ pub struct NodeView {
     pub stranded: bool,
     /// 出荷した数。
     pub shipped: u32,
-    /// 集荷のトラック。出荷でなければ `None`。
+    /// 仕入れは納品、出荷は集荷のトラック。ほかの工程では `None`。
     pub truck: Option<TruckView>,
     /// 引いたラインが効いて、滞留が減った回数。
     pub relieved: u32,
 }
 
-/// 出荷のノードに来る、集荷のトラック。
+/// ノードに来るトラック。仕入れには納品、出荷には集荷のトラックが来る。
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct TruckView {
     /// 次に来るまでの時間（秒）。
     pub wait: f64,
     /// これまでに来た回数。
-    pub pickups: u32,
-    /// 最後に来たときに積んだ数。
-    pub loaded: u32,
+    pub visits: u32,
+    /// 積んで来る数。集荷のトラックは、空で来る。
+    pub brought: u32,
+    /// 最後に来たときに、仕入れでは下ろした数、出荷では積んだ数。
+    pub moved: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -192,10 +194,10 @@ impl Offer {
         match upgrade {
             Upgrade::ConveyorStock => Self::ConveyorStock {
                 stock: balance.upgrade_conveyor_stock,
-                connections: balance.upgrade_max_connections,
             },
             Upgrade::ExpressBelt => Self::ExpressBelt {
                 factor: balance.upgrade_belt_speed_multiplier,
+                cost: balance.upgrade_line_cost_multiplier,
             },
             Upgrade::ProcessBoost => Self::ProcessBoost {
                 factor: balance.upgrade_process_speed_multiplier,
@@ -217,7 +219,7 @@ impl Offer {
 }
 
 impl NodeView {
-    fn new(node: &Node, stranded: bool, speed: f64) -> Self {
+    fn new(node: &Node, stranded: bool, truck: Option<TruckView>) -> Self {
         let items = node.input.iter().chain(&node.output);
         Self {
             id: node.id.clone(),
@@ -230,11 +232,7 @@ impl NodeView {
             warned: node.warned,
             stranded,
             shipped: node.shipped,
-            truck: (node.kind == NodeKind::Shipping).then(|| TruckView {
-                wait: node.truck_wait(speed),
-                pickups: node.pickups,
-                loaded: node.loaded,
-            }),
+            truck,
             relieved: node.relieved,
         }
     }
@@ -265,6 +263,26 @@ impl LineView {
 }
 
 impl Game {
+    /// ノードに来るトラック。来ない工程なら `None`。
+    fn truck(&self, node: &Node) -> Option<TruckView> {
+        let speed = *self.work_speed.get(node.kind);
+        let (interval, brought) = match node.kind {
+            NodeKind::Supply => {
+                let load = self.balance.supply_truck_load;
+                (node.delivery_interval(load, speed), load)
+            }
+            NodeKind::Shipping => (node.pickup_interval(speed), 0),
+            NodeKind::Process | NodeKind::Assembly | NodeKind::Packing => return None,
+        };
+        Some(TruckView {
+            // カイゼンや週の加速で間隔が縮むと、もう過ぎていることがある
+            wait: (interval - node.work_timer).max(0.0),
+            visits: node.visits,
+            brought,
+            moved: node.moved,
+        })
+    }
+
     /// 今の状態を、画面に渡す形で写し取る。
     pub fn snapshot(&self) -> Snapshot {
         let next: Vec<LineId> = self
@@ -296,10 +314,7 @@ impl Game {
             nodes: self
                 .nodes
                 .iter()
-                .map(|node| {
-                    let speed = *self.work_speed.get(node.kind);
-                    NodeView::new(node, self.is_stranded(node), speed)
-                })
+                .map(|node| NodeView::new(node, self.is_stranded(node), self.truck(node)))
                 .collect(),
             upcoming: self.upcoming().copied(),
             lines: self

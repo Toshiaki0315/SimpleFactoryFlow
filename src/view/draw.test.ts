@@ -76,6 +76,7 @@ function nodeShape(changes: Partial<NodeShape> = {}): NodeShape {
     warned: false,
     noExit: undefined,
     stock: [],
+    landed: 10,
     cause: false,
     ...changes,
   };
@@ -914,13 +915,25 @@ describe("手応え", () => {
 
 describe("集荷のトラック", () => {
   const truckShape = (changes: Partial<TruckShape> = {}): TruckShape => ({
+    node: "t1",
+    side: "right",
     x: 255,
     y: 306,
     away: 0,
-    loaded: 0,
-    loading: undefined,
-    from: { x: 200, y: 336 },
+    cargo: "packed",
+    kept: 0,
+    moving: undefined,
     ...changes,
+  });
+  /** 保管していた `count` 個を、荷台へ移しているところ。 */
+  const loading = (progress: number, count = 3): Partial<TruckShape> => ({
+    moving: {
+      progress,
+      slots: Array.from({ length: count }, (_, i) => ({
+        x: 200 + (i - (count - 1) / 2) * 10,
+        y: 336,
+      })),
+    },
   });
   const drawn = (changes: Partial<TruckShape> = {}) => draw({ trucks: [truckShape(changes)] });
   const still = (changes: Partial<TruckShape> = {}) => drawStill({ trucks: [truckShape(changes)] });
@@ -960,9 +973,9 @@ describe("集荷のトラック", () => {
   test("積んだ数だけ、荷台に箱を並べ、互いに重ねない", () => {
     expect(boxesOf(drawn())).toEqual([]);
     const { left, right } = boxOf(drawn());
-    for (const loaded of [1, 3, balance.truckCapacity]) {
-      const boxes = boxesOf(drawn({ loaded }));
-      expect(boxes).toHaveLength(loaded);
+    for (const kept of [1, 3, balance.truckCapacity]) {
+      const boxes = boxesOf(drawn({ kept }));
+      expect(boxes).toHaveLength(kept);
       for (const [i, { x, y }] of boxes.entries()) {
         expect(x).toBeGreaterThan(left);
         // 運転席には載せない
@@ -977,27 +990,34 @@ describe("集荷のトラック", () => {
 
   test("満載でも、上に出る「+6」と重ならない", () => {
     const at = { x: 200, y: 300 };
-    const board = (shipped: number, pickups: number) =>
+    const moved = balance.truckCapacity;
+    const board = (shipped: number, visits: number) =>
       snapshotOf({
         nodes: [
-          nodeOf({ ...at, shipped, truck: { wait: 8, pickups, loaded: balance.truckCapacity } }),
+          nodeOf({
+            ...at,
+            kind: "SHIPPING",
+            shipped,
+            truck: { wait: 8, visits, brought: 0, moved },
+          }),
         ],
       });
     const effects = new Effects();
     effects.push(board(0, 0));
     effects.push(board(balance.truckCapacity, 1));
-    const { floats, trucks } = effects.shapes;
-    const boxes = boxesOf(
-      draw({ trucks: trucks.map((truck) => ({ ...truck, loading: undefined })) }),
-    );
+    const { floats } = effects.shapes;
+    // 積み終えて、去り始めるところ
+    effects.advance(0.45);
+    const boxes = boxesOf(draw({ trucks: effects.shapes.trucks }));
+    expect(boxes).toHaveLength(moved);
     // 文字の下端は、浮かべる位置そのもの。縁取りの分も空ける
     expect(floats[0]?.y).toBeLessThan(Math.min(...boxes.map(({ y }) => y)) - 9);
   });
 
   test("箱は、保管していた場所から、順に荷台へ動く", () => {
-    const at = (loading: number) => boxesOf(drawn({ loaded: 3, loading }));
+    const at = (progress: number) => boxesOf(drawn(loading(progress)));
     const [start, middle, end] = [at(0), at(0.5), at(1)];
-    const bed = boxesOf(drawn({ loaded: 3 }));
+    const bed = boxesOf(drawn({ kept: 3 }));
     expect(start).toEqual([190, 200, 210].map((x) => ({ x, y: 336 })));
     const moved = middle.map(({ x }, i) => (x - (start[i]?.x ?? NaN)) / 50);
     expect(moved).toEqual([...moved].sort((a, b) => b - a));
@@ -1009,27 +1029,139 @@ describe("集荷のトラック", () => {
   });
 
   test("荷台の下から潜り込まないように、先に高さを合わせる", () => {
-    const [box] = boxesOf(drawn({ loaded: 1, loading: 0.4 }));
-    const [bed] = boxesOf(drawn({ loaded: 1 }));
+    const [box] = boxesOf(drawn(loading(0.4, 1)));
+    const [bed] = boxesOf(drawn({ kept: 1 }));
     const ratio = (from: number, to = NaN, now = NaN) => (now - from) / (to - from);
     expect(ratio(336, bed?.y, box?.y)).toBeGreaterThan(ratio(200, bed?.x, box?.x) + 0.1);
   });
 
   test("「視差効果を減らす」の間は、着く場所に、薄くせずに描く", () => {
-    for (const loaded of [0, 4]) {
-      const [near, far] = [still({ loaded }), still({ loaded, away: 0.9 })];
+    for (const kept of [0, 4]) {
+      const [near, far] = [still({ kept }), still({ kept, away: 0.9 })];
       expect(near.length).toBeGreaterThan(0);
       expect(far).toEqual(near);
       expect(opaque(near)).toBe(true);
     }
-    expect(still({ loaded: 4, loading: 0.2 })).toEqual(still({ loaded: 4 }));
+    expect(still(loading(0.2, 4))).toEqual(still({ kept: 4 }));
   });
 
   test("危険と見間違えないように、赤を使わない", () => {
-    const styles = named(drawn({ loaded: 4 }), "fill", "stroke").map(({ name, style }) =>
+    const styles = named(drawn({ kept: 4 }), "fill", "stroke").map(({ name, style }) =>
       name === "stroke" ? style.strokeStyle : style.fillStyle,
     );
     expect(styles.filter(isRed)).toEqual([]);
+  });
+});
+
+describe("納品のトラック", () => {
+  /** 仕入れの左に着いたトラック。集荷のトラックと、ノードの中心をはさんで向かい合う。 */
+  const truckShape = (changes: Partial<TruckShape> = {}): TruckShape => ({
+    node: "s1",
+    side: "left",
+    x: 145,
+    y: 306,
+    away: 0,
+    cargo: "raw",
+    kept: 0,
+    moving: undefined,
+    ...changes,
+  });
+  /** 荷台から保管の列へ、3個を移しているところ。 */
+  const slots = [190, 200, 210].map((x) => ({ x, y: 336 }));
+  const drawn = (changes: Partial<TruckShape> = {}) => draw({ trucks: [truckShape(changes)] });
+  const still = (changes: Partial<TruckShape> = {}) => drawStill({ trucks: [truckShape(changes)] });
+  const rocksOf = (calls: Call[]) =>
+    named(calls.slice(drawn().length - 1), "translate").map(({ args }) => {
+      const [x = NaN, y = NaN] = args as number[];
+      return { x, y };
+    });
+
+  test("集荷のトラックを左右に返した形で、ノードと重ならない所に描く", () => {
+    const [left, right] = [
+      boxOf(drawn()),
+      boxOf(draw({ trucks: [truckShape({ side: "right", x: 255 })] })),
+    ];
+    expect(left.right).toBeLessThan(200 - NODE_RADIUS);
+    expect(right.left).toBeGreaterThan(200 + NODE_RADIUS);
+    const points = (truck: Partial<TruckShape>) => tracedPoints(drawn(truck));
+    const mirrored = points({ side: "right", x: 255 }).map(({ x, y }) => ({ x: 400 - x, y }));
+    const facingLeft = points({});
+    // 車輪は円なので、たどる向きが逆になる。輪郭と窓だけを比べる
+    const count = 7 + 4;
+    expect(facingLeft).toHaveLength(mirrored.length);
+    for (const [i, { x, y }] of facingLeft.slice(0, count).entries()) {
+      expect(x).toBeCloseTo(mirrored[i]?.x ?? NaN);
+      expect(y).toBeCloseTo(mirrored[i]?.y ?? NaN);
+    }
+  });
+
+  test("離れるほど左に描く", () => {
+    const [near, far] = [boxOf(drawn()), boxOf(drawn({ away: 0.5 }))];
+    expect(far.left).toBeLessThan(near.left - 20);
+    expect(far.top).toBeCloseTo(near.top);
+  });
+
+  test("荷台の原材料は、互いに重ねず、運転席には載せない", () => {
+    const { left, right } = boxOf(drawn());
+    const rocks = rocksOf(drawn({ kept: balance.supplyTruckLoad }));
+    expect(rocks).toHaveLength(balance.supplyTruckLoad);
+    for (const [i, { x }] of rocks.entries()) {
+      expect(x).toBeGreaterThan((left + right) / 2 - 4);
+      expect(x).toBeLessThan(right);
+      for (const other of rocks.slice(i + 1)) {
+        expect(Math.abs(other.x - x)).toBeGreaterThanOrEqual(8);
+      }
+    }
+  });
+
+  test("原材料は、荷台の後ろから順に、保管の列へ動く", () => {
+    const at = (progress: number) => rocksOf(drawn({ moving: { progress, slots } }));
+    const [start, middle] = [at(0), at(0.5)];
+    // 後ろは、ノードに近い側
+    expect(start.map(({ x }) => x)).toEqual(start.map(({ x }) => x).sort((a, b) => b - a));
+    expect([...start].sort((a, b) => a.x - b.x)).toEqual(
+      [...rocksOf(drawn({ kept: 3 }))].sort((a, b) => a.x - b.x),
+    );
+    const left = middle.map(({ y }) => 336 - y);
+    expect(left).toEqual([...left].sort((a, b) => a - b));
+    expect(left[0]).toBeLessThan(left[2] ?? NaN);
+  });
+
+  test("荷台を突き抜けないように、先に横へ動かす", () => {
+    const [slot] = slots.slice(1);
+    const moving = (progress: number) => ({ moving: { progress, slots: slots.slice(1, 2) } });
+    const [[start], [now]] = [rocksOf(drawn(moving(0))), rocksOf(drawn(moving(0.4)))];
+    const ratio = (from = NaN, to = NaN, at = NaN) => (at - from) / (to - from);
+    expect(ratio(start?.x, slot?.x, now?.x)).toBeGreaterThan(
+      ratio(start?.y, slot?.y, now?.y) + 0.1,
+    );
+  });
+
+  test("移り終えたものは、保管の列に任せて描かない", () => {
+    const at = (progress: number) => rocksOf(drawn({ moving: { progress, slots } })).length;
+    expect([0, 0.7, 1].map(at)).toEqual([3, 2, 0]);
+  });
+
+  test("下ろせない分は、移している間も、去るときも、同じ場所に残す", () => {
+    const moving = { progress: 0.5, slots: slots.slice(0, 1) };
+    const unloading = rocksOf(drawn({ kept: 2, moving }));
+    const leaving = rocksOf(drawn({ kept: 2 }));
+    expect(leaving).toHaveLength(2);
+    expect(unloading).toEqual(expect.arrayContaining(leaving));
+  });
+
+  test("「視差効果を減らす」の間は、着く場所に描き、下ろす分は荷台から除く", () => {
+    expect(still({ away: 0.9, kept: 3 })).toEqual(still({ kept: 3 }));
+    const moving = { progress: 0.2, slots: slots.slice(0, 1) };
+    expect(still({ kept: 2, moving })).toEqual(still({ kept: 2 }));
+  });
+
+  test("保管の列には、移り終えたものだけを描き、動かさない間はすべて描く", () => {
+    const stock = slots.map((at) => ({ ...at, kind: "raw" as const }));
+    const node = nodeShape({ stock });
+    const landed = (count: number) => ({ nodes: [{ ...node, landed: count }] });
+    expect(draw(landed(1))).toEqual(draw({ nodes: [{ ...node, stock: stock.slice(0, 1) }] }));
+    expect(drawStill(landed(1))).toEqual(drawStill(landed(3)));
   });
 });
 
@@ -1059,7 +1191,18 @@ describe("重ね方", () => {
     preview: undefined,
     floats: [{ x: 8, y: 8, text: "+1", progress: 0.5 }],
     pulses: [{ x: 6, y: 6, progress: 0.5 }],
-    trucks: [{ x: 9, y: 9, away: 0, loaded: 2, loading: undefined, from: { x: 1, y: 2 } }],
+    trucks: [
+      {
+        node: "t1",
+        side: "right",
+        x: 9,
+        y: 9,
+        away: 0,
+        cargo: "packed",
+        kept: 2,
+        moving: undefined,
+      },
+    ],
   };
 
   test("強調、ライン、矢印、物資、次に出るノード、輪、ノード、トラック、浮かぶ文の順に重ねる", () => {

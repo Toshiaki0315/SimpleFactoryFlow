@@ -14,18 +14,32 @@ const MARGIN: f64 = 0.1;
 /// 十分に長い時間（秒）。間隔の整数倍を避け、止まるはずのタイマーが動けば気づけるようにする。
 const LONG: f64 = 30.3;
 
-#[test]
-fn 仕入れは間隔ごとに原材料を1個作る() {
+/// 納品のトラックが `load` 個ずつ積んで来る、仕入れだけのゲーム。
+fn delivered(load: u32) -> Game {
     let mut game = game_with(&[("s", NodeKind::Supply, 0.0)]);
+    game.balance.supply_truck_load = load;
+    game
+}
+
+#[test]
+fn 納品のトラックは_積んだ数の分の間隔で来て_原材料をまとめて下ろす() {
+    let mut game = delivered(3);
+    node_mut(&mut game, "s").max_cap = 100;
     run(&mut game, INTERVAL - MARGIN);
     assert_eq!(node(&game, "s").stored(), 0);
     run(&mut game, 2.0 * MARGIN);
-    assert_eq!(node(&game, "s").output, [item(1, ItemKind::Raw)]);
-    run(&mut game, INTERVAL);
+    let raw = |n| item(n, ItemKind::Raw);
     assert_eq!(
         node(&game, "s").output,
-        [item(1, ItemKind::Raw), item(2, ItemKind::Raw)]
+        [1, 2, 3].map(raw),
+        "最初の1台は、1個分の時間で来る"
     );
+    run(&mut game, INTERVAL * 3.0 - 2.0 * MARGIN);
+    assert_eq!(node(&game, "s").stored(), 3);
+    run(&mut game, 2.0 * MARGIN);
+    assert_eq!(node(&game, "s").output, [1, 2, 3, 4, 5, 6].map(raw));
+    run(&mut game, INTERVAL * 30.0);
+    assert_eq!(node(&game, "s").stored(), 36, "平均では、1個ずつと同じ");
 }
 
 #[test]
@@ -36,18 +50,21 @@ fn 上限に達すると仕入れが止まる() {
 }
 
 #[test]
-fn 上限の間は作成タイマーも止まり_空くと続きから再開する() {
-    let mut game = game_with(&[("s", NodeKind::Supply, 0.0)]);
-    let supply = node_mut(&mut game, "s");
-    supply.output = (1..=CAP.into()).map(|n| item(n, ItemKind::Raw)).collect();
-    supply.work_timer = INTERVAL / 2.0;
-    run(&mut game, LONG);
-
-    node_mut(&mut game, "s").output.pop_front();
-    run(&mut game, INTERVAL / 2.0 - MARGIN);
-    assert_eq!(node(&game, "s").stored(), CAP as usize - 1);
-    run(&mut game, 2.0 * MARGIN);
+fn 納品のトラックは_満杯でも時間どおりに来て_空きの分だけ下ろす() {
+    let mut game = delivered(3);
+    let visits = |game: &Game| (node(game, "s").visits, node(game, "s").moved);
+    run(&mut game, INTERVAL * 7.0 + MARGIN);
     assert_eq!(node(&game, "s").stored(), CAP as usize);
+    assert_eq!(visits(&game), (3, 0), "満杯なら、1個も下ろさない");
+
+    node_mut(&mut game, "s").output.drain(..2);
+    run(&mut game, INTERVAL * 3.0 - 2.0 * MARGIN);
+    assert_eq!(node(&game, "s").stored(), CAP as usize - 2);
+    run(&mut game, 2.0 * MARGIN);
+    assert_eq!(visits(&game), (4, 2), "空いてから数え直さない");
+    let numbers: Vec<u64> = node(&game, "s").output.iter().map(|i| i.id.0).collect();
+    assert_eq!(numbers, [3, 4, 5, 6, 7, 8]);
+    assert_eq!(game.next_item_id, 9, "残りは、仕入れた数に入れない");
 }
 
 #[test]
@@ -114,7 +131,7 @@ fn トラックは間隔ごとに来て_積める数まで_届いた順に積む
 fn トラックは荷物がなくても_時間どおりに来る() {
     let mut game = game_with(&[("t", NodeKind::Shipping, 0.0)]);
     run(&mut game, INTERVAL * 3.0 + INTERVAL / 2.0);
-    let visits = |game: &Game| (node(game, "t").pickups, node(game, "t").loaded);
+    let visits = |game: &Game| (node(game, "t").visits, node(game, "t").moved);
     assert_eq!(visits(&game), (3, 0));
     store(&mut game, "t", 1);
     run(&mut game, INTERVAL / 2.0 - MARGIN);

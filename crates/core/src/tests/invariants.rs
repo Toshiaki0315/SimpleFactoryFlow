@@ -73,7 +73,7 @@ fn case() -> impl Strategy<Value = Case> {
         0.5..6.0,
         1.0..24.0,
         1.0..25.0,
-        1..40_u32,
+        1..25_u32,
         3..13_u32,
         prop::collection::vec(op(), 1..200),
     )

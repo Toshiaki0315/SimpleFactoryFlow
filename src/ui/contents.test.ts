@@ -25,7 +25,7 @@ test("プレイ中は、何も出さない", () => {
 
 describe("週末カイゼン", () => {
   const offers: Offer[] = [
-    { id: "conveyor_stock", stock: 25, connections: 4 },
+    { id: "conveyor_stock", stock: 15 },
     { id: "extra_truck", trucks: 1 },
     { id: "buffer_expand", cap: 4 },
   ];
@@ -37,7 +37,7 @@ describe("週末カイゼン", () => {
     expect(panel?.cards).toEqual([
       {
         label: "コンベア増強",
-        detail: "残量 +25、接続数の上限 +4",
+        detail: "残量 +15",
         action: { type: "upgrade", id: "conveyor_stock" },
       },
       {
@@ -55,12 +55,12 @@ describe("週末カイゼン", () => {
 
   test("ほかの種類にも、名称と効果がある", () => {
     const others: Offer[] = [
-      { id: "express_belt", factor: 1.4 },
+      { id: "express_belt", factor: 1.2, cost: 0.85 },
       { id: "process_boost", factor: 1.25, kinds: ["PROCESS", "PACKING"] },
     ];
     const panel = phasePanel(snapshotOf({ phase: "UPGRADE", offers: others }), stages);
     expect(panel?.cards).toMatchObject([
-      { label: "高速コンベア", detail: "搬送の速さ ×1.4" },
+      { label: "高速コンベア", detail: "搬送の速さ ×1.2、線に使う残量 15%引き（今の線も）" },
       { label: "工程スピードUP", detail: "生産と梱包の速さ ×1.25" },
     ]);
   });

@@ -71,6 +71,8 @@ pub struct Game {
     pub(crate) next_line_id: u32,
     pub(crate) shipped_count: u32,
     pub(crate) next_item_id: u64,
+    /// ラインへ送り出した物資の、延べの数。
+    pub(crate) sent_count: u64,
     pub(crate) rng: Rng,
     pub(crate) week: u32,
     pub(crate) day: u32,
@@ -84,6 +86,8 @@ pub struct Game {
     pub(crate) has_spawned: bool,
     /// カイゼンで上がった搬送の速さの倍率。
     pub(crate) belt_speed: f64,
+    /// カイゼンで下がった、ラインに使う残量の倍率。
+    pub(crate) line_cost: f64,
     /// カイゼンで上がった作業の速さの倍率。出荷は、1か所あたりのトラックの台数。
     pub(crate) work_speed: PerKind<f64>,
     /// カイゼンで増えた保管数の上限。以後に出るノードにも加える。
@@ -117,6 +121,7 @@ impl Game {
             next_line_id: 1,
             shipped_count: 0,
             next_item_id: 1,
+            sent_count: 0,
             rng: Rng::new(seed),
             week: 1,
             day: 1,
@@ -126,6 +131,7 @@ impl Game {
             next_spawn: NextSpawn::Undecided,
             has_spawned: false,
             belt_speed: 1.0,
+            line_cost: 1.0,
             work_speed: PerKind {
                 supply: 1.0,
                 process: 1.0,

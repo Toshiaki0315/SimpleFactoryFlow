@@ -5,7 +5,7 @@ import type { ItemKind } from "../generated/ItemKind";
 import type { NodeKind } from "../generated/NodeKind";
 import type { Snapshot } from "../generated/Snapshot";
 import { NODE_RADIUS, type Point } from "./board";
-import { type Overlay, sceneOf } from "./scene";
+import { type Overlay, sceneOf, type TruckShape } from "./scene";
 
 const from = nodeOf({ id: "n1", x: 100, y: 100 });
 const right = nodeOf({ id: "n2", x: 500, y: 100 });
@@ -169,6 +169,34 @@ describe("物資", () => {
     const node = sceneOf(snapshotOf({ nodes: [nodeOf({ items, maxCap: 18 })] })).nodes[0];
     expect(node?.stock).toHaveLength(10);
     expect(node?.label).toContain("14/18");
+  });
+
+  test("納品のトラックから移っている途中の数を除いて、列に移り終えた数を示す", () => {
+    const items = Array.from({ length: 5 }, (): ItemKind => "raw");
+    const nodes = [nodeOf({ id: "s1", items }), nodeOf({ id: "s2", items })];
+    const landed = (changes: Partial<TruckShape>) => {
+      const truck: TruckShape = {
+        node: "s1",
+        side: "left",
+        x: 0,
+        y: 0,
+        away: 0,
+        cargo: "raw",
+        kept: 0,
+        moving: undefined,
+        ...changes,
+      };
+      const effects = { floats: [], pulses: [], trucks: [truck] };
+      return sceneOf(snapshotOf({ nodes }), {}, effects).nodes.map((node) => node.landed);
+    };
+    const moving = (progress: number, count = 3) => ({
+      moving: { progress, slots: Array.from({ length: count }, () => ({ x: 0, y: 0 })) },
+    });
+    expect(landed({})).toEqual([5, 5]);
+    expect([0, 0.7, 1].map((progress) => landed(moving(progress))[0])).toEqual([2, 3, 5]);
+    expect(landed(moving(0))[1], "ほかの仕入れには関係しない").toBe(5);
+    expect(landed(moving(0, 6))[0], "移る前に送り出された分がある").toBe(0);
+    expect(landed({ ...moving(0), side: "right" })[0], "集荷では除かない").toBe(5);
   });
 });
 

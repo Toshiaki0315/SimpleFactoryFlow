@@ -3,8 +3,8 @@ use crate::node::{Node, NodeKind};
 use crate::removal::Removal;
 use crate::state::Game;
 use crate::tests::{
-    DISPATCH, FULL, INTERVAL, branching, game_with, id, in_transit, item, node, node_mut, send,
-    send_from, store,
+    DISPATCH, FULL, INTERVAL, branching, game_with, id, in_transit, item, node, node_mut, run,
+    send, send_from, store,
 };
 
 #[test]
@@ -112,6 +112,108 @@ fn 残り1枠へ同時に送ろうとしても1個だけ送る() {
     store(&mut game, "p1", FULL - 1);
     send_from(&mut game, &["s1", "s2"]);
     assert_eq!(in_transit(&game), 1);
+}
+
+/// 仕入れ `s1` と `s2` が、`p1` へ合流する。
+fn merging() -> Game {
+    branching(&[("s1", "p1"), ("s2", "p1")])
+}
+
+/// `p1` の空きを `room` にし、`names` を同時に送り出させて、`p1` へ送れた送り元を返す。
+fn merge(game: &mut Game, room: usize, names: &[&str]) -> Vec<String> {
+    for line in &mut game.lines {
+        line.items.clear();
+    }
+    store(game, "p1", FULL - room);
+    send_from(game, names);
+    game.lines()
+        .iter()
+        .filter(|line| line.to == id("p1") && !line.items.is_empty())
+        .map(|line| line.from.0.clone())
+        .collect()
+}
+
+#[test]
+fn 合流で空きが足りなければ_送り出しの時刻がずれていても_交互に入れる() {
+    for shift in [0.0, 0.1, 0.25, 0.4] {
+        let mut game = game_with(&[
+            ("p1", NodeKind::Process, 0.0),
+            ("p2", NodeKind::Process, 10.0),
+            ("k", NodeKind::Packing, 100.0),
+            ("t", NodeKind::Shipping, 200.0),
+        ]);
+        let made: Vec<_> = (0..200).map(|n| item(n, ItemKind::Processed)).collect();
+        for name in ["p1", "p2"] {
+            game.connect(&id(name), &id("k")).unwrap();
+            node_mut(&mut game, name).output = made.clone().into();
+        }
+        game.connect(&id("k"), &id("t")).unwrap();
+        node_mut(&mut game, "p2").dispatch_timer = shift;
+
+        run(&mut game, 60.0);
+        let [first, second] = ["p1", "p2"].map(|name| 200 - node(&game, name).output.len());
+        assert!(first + second > 50, "{shift}: {first} と {second}");
+        assert!(first.abs_diff(second) <= 1, "{shift}: {first} と {second}");
+    }
+}
+
+#[test]
+fn 合流の番でなければ_先に送り出しの時刻が来ても待つ() {
+    let mut game = merging();
+    assert_eq!(merge(&mut game, 1, &["s1"]), ["s1"]);
+    assert!(merge(&mut game, 1, &["s1"]).is_empty(), "s2 の番");
+    assert_eq!(merge(&mut game, 1, &["s2"]), ["s2"]);
+    assert!(merge(&mut game, 1, &["s2"]).is_empty(), "s1 の番");
+    assert_eq!(merge(&mut game, 1, &["s1", "s2"]), ["s1"]);
+}
+
+#[test]
+fn 合流では_まだ送っていないラインを先に入れ_同じなら接続した順にする() {
+    // ノードを置いた順ではなく、接続した順になること
+    let mut game = branching(&[("s2", "p1"), ("s1", "p1")]);
+    assert_eq!(merge(&mut game, 1, &["s1", "s2"]), ["s2"]);
+    assert_eq!(merge(&mut game, 1, &["s1", "s2"]), ["s1"]);
+
+    let mut game = branching(&[("s1", "p1")]);
+    assert_eq!(merge(&mut game, 1, &["s1"]), ["s1"]);
+    game.connect(&id("s2"), &id("p1")).unwrap();
+    assert_eq!(merge(&mut game, 1, &["s1", "s2"]), ["s2"], "足したライン");
+}
+
+#[test]
+fn 合流でも空きが足りれば_順番を待たない() {
+    let mut game = merging();
+    assert_eq!(merge(&mut game, 1, &["s1"]), ["s1"]);
+    assert_eq!(merge(&mut game, 2, &["s1"]), ["s1"], "s2 の分も空いている");
+    assert_eq!(merge(&mut game, 2, &["s1", "s2"]), ["s1", "s2"]);
+}
+
+#[test]
+fn 合流では_送るものがないラインと撤去中のラインを待たない() {
+    let mut game = merging();
+    assert_eq!(merge(&mut game, 1, &["s1"]), ["s1"]);
+    store(&mut game, "s2", 0);
+    assert_eq!(merge(&mut game, 1, &["s1"]), ["s1"], "s2 に物資がない");
+
+    store(&mut game, "s2", 5);
+    assert!(merge(&mut game, 1, &["s1"]).is_empty(), "s2 に物資が出来た");
+    assert_eq!(merge(&mut game, 2, &["s2"]), ["s2"]);
+    assert_eq!(merge(&mut game, 1, &["s1"]), ["s1"]);
+    assert!(merge(&mut game, 1, &["s1"]).is_empty(), "s2 の番");
+    for line in &mut game.lines {
+        line.draining = line.from == id("s2");
+    }
+    assert_eq!(merge(&mut game, 1, &["s1"]), ["s1"], "s2 は撤去中");
+}
+
+#[test]
+fn 合流の番でないラインは_満杯と同じように飛ばして_ほかのラインへ送る() {
+    let mut game = branching(&[("s1", "p1"), ("s1", "p2"), ("s2", "p1")]);
+    store(&mut game, "p1", FULL - 2);
+    assert_eq!(send(&mut game, 2), ["p1", "p2"]);
+    // p1 の残り1枠は、まだ送っていない s2 の番
+    assert_eq!(send(&mut game, 1), ["p2"]);
+    assert_eq!(send_from(&mut game, &["s2"]), ["p1"]);
 }
 
 #[test]
