@@ -61,3 +61,19 @@ describe("ラインの当たり判定", () => {
     expect(lineAt(broken, { x: 0, y: 0 })).toBeUndefined();
   });
 });
+
+test("届く範囲を広げても、ノードの上と、一番近いラインを選ぶことは変わらない", () => {
+  const [a, b, c] = [
+    nodeOf({ id: "a", x: 0, y: 0 }),
+    nodeOf({ id: "b", x: 400, y: 0 }),
+    nodeOf({ id: "c", x: 400, y: 100 }),
+  ];
+  const board = snapshotOf({
+    nodes: [a, b, c],
+    lines: [lineOf({ id: 1, from: "a", to: "b" }), lineOf({ id: 2, from: "a", to: "c" })],
+  });
+  expect(lineAt(board, { x: 200, y: -30 })).toBeUndefined();
+  expect(lineAt(board, { x: 200, y: -30 }, 40)?.id).toBe(1);
+  expect(lineAt(board, { x: 200, y: 40 }, 60)?.id).toBe(2);
+  expect(lineAt(board, { x: 10, y: 0 }, 60)).toBeUndefined();
+});

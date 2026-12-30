@@ -88,15 +88,17 @@ async function opened() {
   };
   const speeds = [0, 1, 2].map(() => new FakeElement("button"));
   const [notice, menu, dialog] = [new FakeElement(), new FakeElement(), new FakeElement("dialog")];
+  const remove = new FakeElement("button");
+  remove.hidden = true;
   const zoom = {
     out: new FakeElement("button"),
     whole: new FakeElement("button"),
     in: new FakeElement("button"),
   };
-  const parts = { canvas: element, notice, menu, dialog, hud: { ...texts, speeds }, zoom };
+  const parts = { canvas: element, notice, menu, dialog, remove, hud: { ...texts, speeds }, zoom };
   const app = new App(parts as unknown as AppParts);
   await app.open();
-  return { app, canvas, notice, menu, dialog, hud: { ...texts, speeds }, zoom };
+  return { app, canvas, notice, menu, dialog, remove, hud: { ...texts, speeds }, zoom };
 }
 
 /** 始めた直後のアプリ。 */
@@ -155,6 +157,39 @@ describe("ゲームの操作", () => {
       args: { stageId: "stage-1", seed: 42 },
     });
     expect(drawn(canvas)).toContain("fillText");
+  });
+
+  test("ラインをタップするとボタンが出て、押すと撤去を指示して隠れる", async () => {
+    const { canvas, pointer, remove } = await started();
+    const touch = { pointerType: "touch" };
+    drawn(canvas);
+    expect(remove.hidden).toBe(true);
+    pointer("pointerdown", 300, 110, touch);
+    pointer("pointerup", 300, 110, touch);
+    drawn(canvas, 16);
+    expect(remove.hidden).toBe(false);
+    expect(commands()).toEqual([]);
+    remove.click();
+    drawn(canvas, 32);
+    expect(remove.hidden).toBe(true);
+    expect(commands()).toEqual([{ command: "remove_line", args: { lineId: 7 } }]);
+  });
+
+  test("ステージの選択を開くと、撤去のボタンを隠す", async () => {
+    const { canvas, pointer, remove, menu } = await started();
+    const touch = { pointerType: "touch" };
+    pointer("pointerdown", 300, 110, touch);
+    pointer("pointerup", 300, 110, touch);
+    menu.click();
+    drawn(canvas);
+    expect(remove.hidden).toBe(true);
+  });
+
+  test("初回の案内を、指で操作する端末に合わせる", async () => {
+    records = { tutorialSeen: false, stages: {}, challenges: {} };
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(pointer: coarse)" }));
+    const { dialog } = await started();
+    expect(dialog.textContent).toContain("線をタップ");
   });
 
   test("ノードからノードへドラッグすると、接続を指示する", async () => {

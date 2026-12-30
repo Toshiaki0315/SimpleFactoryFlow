@@ -108,8 +108,8 @@ export function phasePanel(
   }
 }
 
-/** 初めて遊ぶときの案内。`stage` は、始めたステージ。 */
-export function guidePanel({ flow }: StageSummary): PanelContent {
+/** 初めて遊ぶときの案内。`stage` は、始めたステージ。`touch` は、指で操作する端末か。 */
+export function guidePanel({ flow }: StageSummary, touch = false): PanelContent {
   return {
     tone: "plain",
     kicker: "はじめての方へ",
@@ -123,7 +123,9 @@ export function guidePanel({ flow }: StageSummary): PanelContent {
       { label: "分岐する", detail: "1つの工程から2本以上つなぐと、物資を順番に振り分けます。" },
       {
         label: "撤去する",
-        detail: "線の上で右クリック（2本指クリック）か、Shift+クリック。使った残量は戻ります。",
+        detail: touch
+          ? "線をタップし、出てきたボタンを押します。使った残量は戻ります。"
+          : "線の上で右クリック（2本指クリック）か、Shift+クリック。使った残量は戻ります。",
       },
     ],
     cards: [],

@@ -33,6 +33,11 @@ export function toBoard(fit: BoardFit, point: Point): Point {
   return { x: (point.x - fit.offsetX) / fit.scale, y: (point.y - fit.offsetY) / fit.scale };
 }
 
+/** 盤面の座標を、画面の左上から測った位置に直す。 */
+export function toScreen(fit: BoardFit, point: Point): Point {
+  return { x: point.x * fit.scale + fit.offsetX, y: point.y * fit.scale + fit.offsetY };
+}
+
 /** 表示の大きさから、Canvas に必要な画素数を求める。`ratio` は画素の密度（Retina は 2）。 */
 export function pixelSize(view: Size, ratio: number): Size {
   return { width: Math.round(view.width * ratio), height: Math.round(view.height * ratio) };

@@ -378,6 +378,28 @@ main:has(~ #panel[open]) #paused {
   color: #9fa3a7;
 }
 
+/* タッチで選んだラインの、撤去のボタン。位置は src/ui/removal.ts で決め、画面からはみ出さないようにする。
+   端末の画面が小さくても押せるように、大きさは縮めない */
+#remove {
+  --half: 66px;
+
+  position: absolute;
+  top: clamp(8px, var(--y), 100% - 52px);
+  left: clamp(var(--half) + 8px, var(--x), 100% - var(--half) - 8px);
+  width: calc(2 * var(--half));
+  height: 44px;
+  padding: 0;
+  border: 2px solid var(--ink);
+  font-size: 16px;
+  font-weight: 700;
+  transform: translateX(-50%);
+  touch-action: manipulation;
+}
+
+#remove[hidden] {
+  display: none;
+}
+
 /* ゲージの上に出す */
 #notice {
   position: fixed;

@@ -16,6 +16,8 @@ const wiring = {
   release: vi.fn<Wiring["release"]>(),
   cancel: vi.fn<Wiring["cancel"]>(),
   remove: vi.fn<Wiring["remove"]>(),
+  select: vi.fn<Wiring["select"]>(),
+  deselect: vi.fn<Wiring["deselect"]>(),
 };
 const asWiring = wiring as unknown as Wiring;
 
@@ -38,6 +40,83 @@ beforeEach(() => {
   wiring.press.mockImplementation(() => {
     wiring.dragging = true;
     return true;
+  });
+});
+
+describe("指とペンの操作", () => {
+  const touch = { ...at, pointerType: "touch" };
+  let canvas = new FakeCanvas(600, 340);
+
+  beforeEach(() => {
+    canvas = new FakeCanvas(600, 340);
+    listenPointer(canvas as unknown as HTMLCanvasElement, view, asWiring);
+    wiring.press.mockReturnValue(false);
+  });
+
+  test.each(["touch", "pen"])("ノードのない所を軽く触れると、ラインを選ぶ（%s）", (pointerType) => {
+    fire(canvas, "pointerdown", { ...at, pointerType });
+    fire(canvas, "pointermove", { ...at, pointerType, offsetX: 16 });
+    expect(wiring.select).not.toHaveBeenCalled();
+    fire(canvas, "pointerup", { ...at, pointerType });
+    // 画面の上で 22px まで届く。盤面の座標は、画面の2倍
+    expect(wiring.select.mock.calls).toEqual([[point, 44]]);
+  });
+
+  test("拡大しているときも、マウスより狭くはしない", () => {
+    view.locate.mockImplementation(({ x, y }) => ({ x: x / 2, y: y / 2 }));
+    fire(canvas, "pointerdown", touch);
+    fire(canvas, "pointerup", touch);
+    expect(wiring.select.mock.calls).toEqual([[{ x: 5, y: 10 }, 14]]);
+  });
+
+  test("指をすべらせたら、盤面を動かすだけで選ばない", () => {
+    fire(canvas, "pointerdown", touch);
+    fire(canvas, "pointermove", { ...touch, offsetX: 40 });
+    fire(canvas, "pointermove", touch);
+    fire(canvas, "pointerup", touch);
+    expect(view.pan).toHaveBeenCalledTimes(2);
+    expect(wiring.select).not.toHaveBeenCalled();
+  });
+
+  test("2本の指で触れたら選ばない", () => {
+    const second = { ...touch, pointerId: 6 };
+    fire(canvas, "pointerdown", touch);
+    fire(canvas, "pointerdown", second);
+    fire(canvas, "pointerup", touch);
+    fire(canvas, "pointerup", second);
+    expect(wiring.select).not.toHaveBeenCalled();
+  });
+
+  test("途中で取り上げられたら選ばない", () => {
+    fire(canvas, "pointerdown", touch);
+    fire(canvas, "pointercancel", touch);
+    fire(canvas, "pointerup", touch);
+    expect(wiring.select).not.toHaveBeenCalled();
+  });
+
+  test("ノードの上からは、マウスと同じようにつなぐ", () => {
+    wiring.press.mockReturnValue(true);
+    fire(canvas, "pointerdown", touch);
+    fire(canvas, "pointerup", touch);
+    expect(wiring.release).toHaveBeenCalledOnce();
+    expect(wiring.select).not.toHaveBeenCalled();
+  });
+
+  test("長押しのメニューは出さず、撤去もしない。そのあとの右クリックは受け取る", () => {
+    fire(canvas, "pointerdown", touch);
+    expect(fire(canvas, "contextmenu", at).defaultPrevented).toBe(true);
+    expect(wiring.remove).not.toHaveBeenCalled();
+    fire(canvas, "pointerdown", { ...at, pointerType: "mouse", button: 2 });
+    fire(canvas, "contextmenu", at);
+    expect(wiring.remove).toHaveBeenCalledOnce();
+  });
+
+  test("マウスのクリックでは選ばず、選択を外す", () => {
+    const mouse = { ...at, pointerType: "mouse" };
+    fire(canvas, "pointerdown", mouse);
+    fire(canvas, "pointerup", mouse);
+    expect(wiring.select).not.toHaveBeenCalled();
+    expect(wiring.deselect).toHaveBeenCalledOnce();
   });
 });
 

@@ -261,6 +261,13 @@ describe("限界に挑戦のゲームオーバー", () => {
 });
 
 describe("初回の案内", () => {
+  test("指で操作する端末では、タップでの撤去を案内する", () => {
+    const detail = (touch?: boolean) => guidePanel(stageOf(), touch).notes?.at(-1)?.detail;
+    expect(detail(true)).toContain("線をタップ");
+    expect(detail(true)).not.toContain("クリック");
+    expect(detail()).toContain("右クリック");
+  });
+
   test("接続、分岐、撤去を順に示し、閉じるボタンだけを置く", () => {
     const { title, notes, cards, buttons } = guidePanel(first);
     expect(title).toBe("遊び方");

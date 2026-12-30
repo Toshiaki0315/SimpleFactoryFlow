@@ -22,11 +22,17 @@ import { Hud, type HudParts } from "./ui/hud";
 import { messageOf } from "./ui/messages";
 import { Notice } from "./ui/notice";
 import { Panel } from "./ui/panel";
+import { RemoveButton } from "./ui/removal";
 import { ZoomControl, type ZoomParts } from "./ui/zoom";
 import { BoardScreen } from "./view/screen";
 
 /** 起動したときに選んでおく難易度。 */
 const FIRST_DIFFICULTY: Difficulty = "EASY";
+
+/** 主に指で操作する端末か。操作そのものは、触れたかどうかで見分ける。 */
+function isTouchDevice(): boolean {
+  return matchMedia("(pointer: coarse)").matches;
+}
 
 /** 画面の部品。 */
 export interface AppParts {
@@ -36,6 +42,8 @@ export interface AppParts {
   readonly zoom: ZoomParts;
   /** ステージの選択を開くボタン。 */
   readonly menu: HTMLButtonElement;
+  /** タッチで選んだラインを撤去するボタン。 */
+  readonly remove: HTMLButtonElement;
   readonly dialog: HTMLDialogElement;
 }
 
@@ -53,7 +61,7 @@ export class App {
   /** 進行中のゲームの、最後に届いた状態。 */
   #latest: Snapshot | undefined;
 
-  constructor({ canvas, notice, hud, zoom, menu, dialog }: AppParts) {
+  constructor({ canvas, notice, hud, zoom, menu, remove, dialog }: AppParts) {
     this.#notice = new Notice(notice);
     this.#screen = new BoardScreen(canvas);
     this.#wiring = new Wiring(game, (message) => {
@@ -83,6 +91,13 @@ export class App {
     this.#screen.moved = (scale) => {
       zoomControl.show(scale);
       repoint();
+    };
+    const removeButton = new RemoveButton(remove, () => {
+      this.#wiring.removeSelected();
+    });
+    this.#screen.drawn = () => {
+      const selection = this.#wiring.selection;
+      removeButton.show(selection?.line, selection && this.#screen.place(selection.at));
     };
     menu.addEventListener("click", () => {
       if (this.#latest && this.#operable) {
@@ -155,7 +170,8 @@ export class App {
     if (snapshot.phase === "CLEAR" || recorded) void this.#showResult(snapshot);
     else this.#showPhase(snapshot);
     if (snapshot.phase !== "PLAYING") return;
-    if (this.#records?.tutorialSeen === false) this.#interrupt(guidePanel(snapshot.stage));
+    if (this.#records?.tutorialSeen === false)
+      this.#interrupt(guidePanel(snapshot.stage, isTouchDevice()));
     this.#pauseIfHidden();
   };
 

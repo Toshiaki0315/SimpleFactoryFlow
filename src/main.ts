@@ -13,6 +13,7 @@ const app = new App({
   canvas: part("board", HTMLCanvasElement),
   notice: part("notice", HTMLElement),
   menu: part("menu", HTMLButtonElement),
+  remove: part("remove", HTMLButtonElement),
   dialog: part("panel", HTMLDialogElement),
   hud: {
     stage: part("stage", HTMLElement),

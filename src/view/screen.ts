@@ -1,6 +1,6 @@
 import type { Snapshot } from "../generated/Snapshot";
 import type { Speed } from "../generated/Speed";
-import { pixelSize, type Point, type Size, toBoard } from "./board";
+import { pixelSize, type Point, type Size, toBoard, toScreen } from "./board";
 import { Camera } from "./camera";
 import { drawScene, type Motion } from "./draw";
 import { Effects } from "./effects";
@@ -17,6 +17,9 @@ export class BoardScreen {
 
   /** 写す範囲が変わったら、今の倍率を添えて呼ぶ。 */
   moved: (zoom: number) => void = () => undefined;
+
+  /** 盤面を描くたびに呼ぶ。盤面に重ねる部品を、同じ場所に保つために使う。 */
+  drawn: () => void = () => undefined;
 
   readonly #canvas: HTMLCanvasElement;
   readonly #context: CanvasRenderingContext2D;
@@ -53,6 +56,12 @@ export class BoardScreen {
   locate(offset: Point): Point | undefined {
     const board = this.#playback.frame()?.board;
     return board && toBoard(this.#camera.fit(this.#view, board), offset);
+  }
+
+  /** 盤面の座標が写っている、Canvas の左上から測った位置を返す。まだ盤面がなければ `undefined`。 */
+  place(point: Point): Point | undefined {
+    const board = this.#playback.frame()?.board;
+    return board && toScreen(this.#camera.fit(this.#view, board), point);
   }
 
   /** `at` に写っている位置を動かさずに、倍率を `factor` 倍にする。 */
@@ -113,6 +122,7 @@ export class BoardScreen {
       : { seconds: now / 1000, travel: this.#playback.travel };
     const scene = sceneOf(frame, this.overlay(), this.#effects.shapes);
     drawScene(this.#context, this.#canvas, fit, scene, motion);
+    this.drawn();
   };
 
   /** Canvas の画素を、画面の画素と1対1にする。大きさを変えると絵が消えるため、違うときだけ直す。 */

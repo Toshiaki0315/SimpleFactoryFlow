@@ -7,7 +7,7 @@ import { NODE_RADIUS, type Point } from "./board";
 const NODE_REACH = NODE_RADIUS + 17;
 
 /** ラインを拾う、帯の中心からの距離（盤面の px）。 */
-const LINE_REACH = 14;
+export const LINE_REACH = 14;
 
 /** その位置にあるノードを返す。 */
 export function nodeAt(snapshot: Snapshot, point: Point): NodeView | undefined {
@@ -17,20 +17,20 @@ export function nodeAt(snapshot: Snapshot, point: Point): NodeView | undefined {
 /**
  * その位置にあるラインのうち、一番近いものを返す。
  *
- * ノードの上では、つながるラインがすべて重なって選べないため、何も返さない。
+ * `reach` は、拾う距離（盤面の px）。ノードの上では、つながるラインがすべて重なって選べないため、何も返さない。
  */
-export function lineAt(snapshot: Snapshot, point: Point): LineView | undefined {
+export function lineAt(snapshot: Snapshot, point: Point, reach = LINE_REACH): LineView | undefined {
   if (snapshot.nodes.some((node) => distance(node, point) <= NODE_RADIUS)) return undefined;
   const nodes = new Map(snapshot.nodes.map((node) => [node.id, node]));
   let nearest: LineView | undefined;
-  let reach = LINE_REACH;
+  let limit = reach;
   for (const line of snapshot.lines) {
     const [from, to] = [nodes.get(line.from), nodes.get(line.to)];
     if (!from || !to) continue;
     const away = distanceToSegment(point, from, to);
-    if (away > reach) continue;
+    if (away > limit) continue;
     nearest = line;
-    reach = away;
+    limit = away;
   }
   return nearest;
 }

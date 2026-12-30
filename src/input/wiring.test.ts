@@ -269,3 +269,90 @@ describe("撤去", () => {
     expect(notify.mock.calls).toEqual([["すでに撤去中です"]]);
   });
 });
+
+describe("タッチでのラインの選択", () => {
+  const line = lineOf({ id: 7, from: "s1", to: "p1", refund: 9 });
+  const near = { x: 300, y: 130 };
+
+  test("届く範囲のラインを選び、触れた位置と一緒に示す", () => {
+    const wiring = wiringOn({ lines: [line] });
+    wiring.select(near, 14);
+    expect(wiring.selection).toBeUndefined();
+    wiring.select(near, 40);
+    expect(wiring.selection).toEqual({ line, at: near });
+    expect(wiring.overlay.selected).toBe(7);
+    expect(commands.removeLine).not.toHaveBeenCalled();
+  });
+
+  test("何もない所に触れると、選択を外す", () => {
+    const wiring = wiringOn({ lines: [line] });
+    wiring.select(onLine, 14);
+    wiring.select(empty, 14);
+    expect(wiring.selection).toBeUndefined();
+  });
+
+  test("選んだラインの撤去を指示し、選択を外す。続けて押しても1回だけ", () => {
+    const wiring = wiringOn({ lines: [line] });
+    wiring.select(onLine, 14);
+    wiring.removeSelected();
+    wiring.removeSelected();
+    expect(commands.removeLine.mock.calls).toEqual([[7]]);
+    expect(wiring.selection).toBeUndefined();
+  });
+
+  test("撤去中のラインなら、引き直して撤去を取り消す", () => {
+    const wiring = wiringOn({ lines: [{ ...line, draining: true }] });
+    wiring.select(onLine, 14);
+    wiring.removeSelected();
+    expect(commands.connectNodes.mock.calls).toEqual([["s1", "p1"]]);
+    expect(commands.removeLine).not.toHaveBeenCalled();
+  });
+
+  test.each([{ draining: false }, { draining: true }])(
+    "断られたら、理由を知らせる（$draining）",
+    async ({ draining }) => {
+      commands.removeLine.mockRejectedValue({ kind: "unknown_line" });
+      commands.connectNodes.mockRejectedValue({ kind: "unknown_line" });
+      const wiring = wiringOn({ lines: [{ ...line, draining }] });
+      wiring.select(onLine, 14);
+      wiring.removeSelected();
+      await settled();
+      expect(notify.mock.calls).toEqual([["ラインはもうありません"]]);
+    },
+  );
+
+  test("届いた盤面に合わせ、ラインがなくなるか、プレイ中でなくなると外す", () => {
+    const wiring = wiringOn({ lines: [line] });
+    wiring.select(onLine, 14);
+    const drained = { ...line, draining: true };
+    wiring.update(snapshotOf({ nodes, lines: [drained] }));
+    expect(wiring.selection?.line).toBe(drained);
+    wiring.update(snapshotOf({ nodes, lines: [] }));
+    expect(wiring.selection).toBeUndefined();
+
+    wiring.update(snapshotOf({ nodes, lines: [line] }));
+    expect(wiring.selection).toBeUndefined();
+    wiring.select(onLine, 14);
+    wiring.update(snapshotOf({ nodes, lines: [line], phase: "UPGRADE" }));
+    expect(wiring.selection).toBeUndefined();
+    wiring.select(onLine, 14);
+    expect(wiring.selection).toBeUndefined();
+  });
+
+  test("ドラッグを始めるか、取り消すと外す。何もない所を押して離しただけでは外さない", () => {
+    const wiring = wiringOn({ lines: [line] });
+    wiring.select(onLine, 14);
+    wiring.press(empty);
+    wiring.release(empty);
+    expect(wiring.selection).toBeDefined();
+    wiring.press(supply);
+    expect(wiring.selection).toBeUndefined();
+    wiring.select(onLine, 14);
+    expect(wiring.selection).toBeUndefined();
+    wiring.cancel();
+
+    wiring.select(onLine, 14);
+    wiring.cancel();
+    expect(wiring.selection).toBeUndefined();
+  });
+});
