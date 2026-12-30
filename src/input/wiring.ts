@@ -1,5 +1,7 @@
 import type * as game from "../bridge/game";
 import type { Candidate } from "../generated/Candidate";
+import type { LineId } from "../generated/LineId";
+import type { LineView } from "../generated/LineView";
 import type { NodeId } from "../generated/NodeId";
 import type { Snapshot } from "../generated/Snapshot";
 import { messageOf } from "../ui/messages";
@@ -21,6 +23,12 @@ interface Drag {
   requests: number;
 }
 
+/** タッチで選んだラインと、触れた盤面の位置。 */
+export interface Selection {
+  readonly line: LineView;
+  readonly at: Point;
+}
+
 /**
  * ポインタの動きを、ラインの接続と撤去に変える。位置はすべて盤面の座標で受け取る。
  *
@@ -32,6 +40,7 @@ export class Wiring {
   #latest: Snapshot | undefined;
   #pointer: Point | undefined;
   #drag: Drag | undefined;
+  #selected: { readonly id: LineId; readonly at: Point } | undefined;
 
   /** 操作が断られたら、理由を `notify` で知らせる。 */
   constructor(commands: WiringCommands, notify: (message: string) => void) {
@@ -55,7 +64,15 @@ export class Wiring {
     return {
       pointer: this.#pointer,
       drag: drag && { from: drag.from, candidates: drag.candidates },
+      selected: this.#selected?.id,
     };
+  }
+
+  /** タッチで選んだラインの、今の様子。 */
+  get selection(): Selection | undefined {
+    const selected = this.#selected;
+    const line = selected && this.#latest?.lines.find(({ id }) => id === selected.id);
+    return line && { line, at: selected.at };
   }
 
   /** 新しいゲームに備え、前の盤面を操作できないようにする。 */
@@ -69,6 +86,7 @@ export class Wiring {
     const before = this.#latest;
     this.#latest = snapshot;
     if (!this.playing) this.cancel();
+    if (!this.selection) this.deselect();
     if (this.#drag && before && affectsCandidates(before, snapshot)) this.#ask(this.#drag);
   }
 
@@ -77,6 +95,7 @@ export class Wiring {
     this.#pointer = point;
     const node = this.#latest && this.playing ? nodeAt(this.#latest, point) : undefined;
     if (!node) return false;
+    this.deselect();
     this.#drag = { from: node.id, candidates: undefined, requests: 0 };
     this.#ask(this.#drag);
     return true;
@@ -95,16 +114,17 @@ export class Wiring {
   release(point: Point): void {
     this.#pointer = point;
     const from = this.#drag?.from;
-    this.cancel();
+    this.#drag = undefined;
     if (from === undefined || !this.#latest) return;
     const to = nodeAt(this.#latest, point)?.id;
     if (to === undefined || to === from) return;
     this.#commands.connectNodes(from, to).catch(this.#refused);
   }
 
-  /** ドラッグを取り消す。 */
+  /** ドラッグを取り消し、ラインの選択も外す。 */
   cancel(): void {
     this.#drag = undefined;
+    this.deselect();
   }
 
   /** その位置のラインの撤去を指示する。 */
@@ -112,6 +132,29 @@ export class Wiring {
     if (!this.#latest || !this.playing || this.#drag) return;
     const line = lineAt(this.#latest, point);
     if (line) this.#commands.removeLine(line.id).catch(this.#refused);
+  }
+
+  /** その位置から `reach`（盤面の px）までにあるラインを選ぶ。なければ、選択を外す。 */
+  select(point: Point, reach: number): void {
+    if (!this.#latest || !this.playing || this.#drag) return;
+    const line = lineAt(this.#latest, point, reach);
+    this.#selected = line && { id: line.id, at: point };
+  }
+
+  /** ラインの選択を外す。 */
+  deselect(): void {
+    this.#selected = undefined;
+  }
+
+  /** 選んだラインの撤去を指示し、選択を外す。撤去中なら、引き直して撤去を取り消す。 */
+  removeSelected(): void {
+    const line = this.selection?.line;
+    this.deselect();
+    if (!line) return;
+    const work: Promise<unknown> = line.draining
+      ? this.#commands.connectNodes(line.from, line.to)
+      : this.#commands.removeLine(line.id);
+    work.catch(this.#refused);
   }
 
   /** つなげる相手を問い合わせる。前の答えは、新しい答えが届くまで見せておく。 */

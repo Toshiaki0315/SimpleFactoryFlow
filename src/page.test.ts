@@ -43,6 +43,11 @@ describe("読み上げ", () => {
     expect(tagOf("menu")).toContain('aria-haspopup="dialog"');
   });
 
+  test("撤去のボタンは、ラインを選ぶまで隠し、指で押せる大きさにする", () => {
+    expect(tagOf("remove")).toContain("hidden");
+    expect(/#remove\s*{([^}]*)}/.exec(style)?.[1]).toContain("height: 44px");
+  });
+
   test("お知らせは、空の間も読み上げの対象から外さない", () => {
     expect(tagOf("notice")).toContain('role="status"');
     const rule = /#notice:empty\s*{([^}]*)}/.exec(style)?.[1];

@@ -383,6 +383,18 @@ describe("操作の途中の様子", () => {
     expect(onSelf).toEqual({ from: { x: 100, y: 100 }, to: { x: 100, y: 100 } });
   });
 
+  test("タッチで選んだラインを、撤去中でも示す。プレイ中以外は示さない", () => {
+    const lines = [lineOf({ id: 1, draining: true }), lineOf({ id: 2 })];
+    const board = snapshotOf({
+      nodes: [nodeOf({ id: "n1" }), nodeOf({ id: "n2", x: 500 })],
+      lines,
+    });
+    const hovered = (snapshot: Snapshot) =>
+      sceneOf(snapshot, { selected: 1 }).lines.map((line) => line.hovered);
+    expect(hovered(board)).toEqual([true, false]);
+    expect(hovered({ ...board, phase: "CLEAR" })).toEqual([false, false]);
+  });
+
   test("指しているラインを示す。ドラッグ中、撤去中、プレイ中以外は示さない", () => {
     const pointer = { x: 300, y: 104 };
     const hovered = (snapshot: Snapshot, overlay: Overlay) =>

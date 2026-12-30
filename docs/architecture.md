@@ -23,7 +23,7 @@ SimpleFactoryFlow/
 │   ├── main.ts             # 起動と組み立てだけ
 │   ├── app.ts              # 表示と操作を Rust 側のゲームにつなぐ
 │   ├── bridge/             # game（Rust 側を呼ぶ窓口）、host（つなぐ先の形）、tauri（アプリ）、web と open-web（Web 版）
-│   ├── input/              # listen（ポインタ・キーの受け取り）、wiring（接続と撤去）、speed（再生速度）
+│   ├── input/              # listen（ポインタ・キーの受け取り）、wiring（接続と撤去、タッチでの選択）、speed（再生速度）
 │   ├── view/               # board（座標変換）、camera（盤面の拡大と移動）、playback（補間）、scene（描く内容）、draw（Canvas）、icons（物資と工程の絵）、path（形をたどる部品）、screen（描画の繰り返し）、effects（手応えの表示）、trucks（集荷のトラック）、hit（当たり判定）
 │   ├── ui/                 # hud（上の帯）、difficulty（難易度の名前）、contents（各画面に出す内容）、panel（ダイアログ）、zoom（拡大縮小のボタン）、notice（お知らせ）、messages（エラーの文言）
 │   └── generated/          # Rust から生成した型（手で編集しない）

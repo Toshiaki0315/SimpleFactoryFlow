@@ -145,6 +145,8 @@ export interface Overlay {
         readonly candidates: readonly Candidate[] | undefined;
       }
     | undefined;
+  /** タッチで選んだライン。 */
+  readonly selected?: LineId | undefined;
 }
 
 /** 手応えとして、浮かべて見せる短い文。 */
@@ -251,9 +253,11 @@ export function sceneOf(
   };
 }
 
-/** 撤去できるラインを指していれば、その ID を返す。 */
-function hoveredLine(snapshot: Snapshot, { pointer, drag }: Overlay): LineId | undefined {
-  if (!pointer || drag || snapshot.phase !== "PLAYING") return undefined;
+/** 太く示すラインの ID を返す。タッチで選んだラインか、指している撤去できるライン。 */
+function hoveredLine(snapshot: Snapshot, { pointer, drag, selected }: Overlay): LineId | undefined {
+  if (drag || snapshot.phase !== "PLAYING") return undefined;
+  if (selected !== undefined) return selected;
+  if (!pointer) return undefined;
   const line = lineAt(snapshot, pointer);
   return line?.draining ? undefined : line?.id;
 }

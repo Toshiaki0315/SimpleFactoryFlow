@@ -324,3 +324,29 @@ test("「視差効果を減らす」の間は点滅を止め、設定を戻す�
   motion.matches = false;
   expect(new Set(sizes(900)).size).toBe(3);
 });
+
+describe("盤面に重ねる部品", () => {
+  test("盤面の位置が、今どこに写っているかを返す。盤面がなければ返さない", () => {
+    const { element } = fakeCanvas(600, 340);
+    const screen = new BoardScreen(element);
+    expect(screen.place({ x: 300, y: 340 })).toBeUndefined();
+    screen.show(snapshotOf());
+    expect(screen.place({ x: 300, y: 340 })).toEqual({ x: 150, y: 170 });
+    screen.zoomBy(2, { x: 150, y: 170 });
+    screen.pan({ x: -20, y: 0 });
+    expect(screen.place({ x: 300, y: 340 })).toEqual({ x: 130, y: 170 });
+  });
+
+  test("描くたびに知らせる", () => {
+    const { element } = fakeCanvas(600, 340);
+    const screen = new BoardScreen(element);
+    const drawn = vi.fn();
+    screen.drawn = drawn;
+    nextFrame(0);
+    expect(drawn).not.toHaveBeenCalled();
+    screen.show(snapshotOf());
+    nextFrame(16);
+    nextFrame(32);
+    expect(drawn).toHaveBeenCalledTimes(2);
+  });
+});

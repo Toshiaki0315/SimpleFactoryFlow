@@ -1,4 +1,5 @@
 import type { Point } from "../view/board";
+import { LINE_REACH } from "../view/hit";
 import type { BoardScreen } from "../view/screen";
 import type { SpeedControl } from "./speed";
 import type { Wiring } from "./wiring";
@@ -16,8 +17,19 @@ const ZOOM_PER_PIXEL = 0.01;
 /** 1回のスクロールで倍率に使う長さの上限（px）。マウスのホイールは、1目盛りが大きい。 */
 const MAX_ZOOM_SCROLL = 25;
 
+/** 指でラインを拾う距離（画面の px）。盤面が小さく写っていても、触れやすさを変えない。 */
+const TOUCH_REACH = 22;
+
+/** 触れてから離すまでに、これより動いたら（画面の px）、タップではなく盤面の移動とみなす。 */
+const TAP_SLOP = 10;
+
+/** 指やペンの操作か。右クリックや Shift キーを使えないため、撤去の方法を変える。 */
+function isTouch({ pointerType }: PointerEvent): boolean {
+  return pointerType === "touch" || pointerType === "pen";
+}
+
 /**
- * マウスとトラックパッドの操作を受け取る。
+ * マウスとトラックパッド、指とペンの操作を受け取る。
  *
  * 盤面の写す範囲が変わったら、返した関数を呼ぶ。止まっているポインタの、盤面での位置を伝え直す。
  */
@@ -34,10 +46,21 @@ export function listenPointer(
   let hold: { readonly pointerId: number; readonly at: Point } | undefined;
   /** ドラッグを始めたポインタ。 */
   let owner: number | undefined;
+  /** タップになりうる操作。動かすか、ほかの指が触れたら取りやめる。 */
+  let tap: { readonly pointerId: number; readonly at: Point } | undefined;
+  /** 最後に押したのが、指かペンか。長押しでも contextmenu が届くため、右クリックと見分ける。 */
+  let touched = false;
+  /** 指の届く距離を、盤面の座標に直す。 */
+  const reachAt = (at: Point, point: Point): number => {
+    const edge = view.locate({ x: at.x + TOUCH_REACH, y: at.y });
+    return Math.max(edge ? edge.x - point.x : 0, LINE_REACH);
+  };
   /** ドラッグ中に届いた、ほかのポインタの操作か。混ざると、意図しない相手につながる。 */
   const isStray = ({ pointerId }: PointerEvent) => wiring.dragging && pointerId !== owner;
 
   canvas.addEventListener("pointerdown", (event) => {
+    touched = isTouch(event);
+    tap = undefined;
     if (isStray(event)) return;
     // 右クリックと Control+クリックは、contextmenu で受け取る
     if (event.button !== 0 || event.ctrlKey) return;
@@ -47,13 +70,22 @@ export function listenPointer(
     // ウィンドウの外で離しても、終わりを受け取れるようにする
     else {
       if (wiring.press(point)) owner = event.pointerId;
-      else hold = { pointerId: event.pointerId, at: offsetOf(event) };
+      else {
+        const start = { pointerId: event.pointerId, at: offsetOf(event) };
+        if (!touched) wiring.deselect();
+        else if (!hold) tap = start;
+        hold = start;
+      }
       canvas.setPointerCapture(event.pointerId);
     }
   });
   canvas.addEventListener("pointermove", (event) => {
     if (isStray(event)) return;
     last = offsetOf(event);
+    if (tap?.pointerId === event.pointerId) {
+      const { at } = tap;
+      if (Math.hypot(last.x - at.x, last.y - at.y) > TAP_SLOP) tap = undefined;
+    }
     if (hold?.pointerId === event.pointerId) {
       const { at } = hold;
       hold = { pointerId: event.pointerId, at: last };
@@ -71,9 +103,13 @@ export function listenPointer(
       return;
     }
     const point = pointOf(event);
-    if (point) wiring.release(point);
+    if (!point) return;
+    wiring.release(point);
+    if (tap?.pointerId === event.pointerId) wiring.select(point, reachAt(offsetOf(event), point));
+    tap = undefined;
   });
   canvas.addEventListener("pointercancel", (event) => {
+    tap = undefined;
     if (isStray(event)) return;
     hold = undefined;
     wiring.cancel();
@@ -85,6 +121,7 @@ export function listenPointer(
   });
   canvas.addEventListener("contextmenu", (event) => {
     event.preventDefault();
+    if (touched) return;
     const point = pointOf(event);
     if (point) wiring.remove(point);
   });
